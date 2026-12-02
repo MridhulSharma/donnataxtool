@@ -59,6 +59,12 @@ describe('finding the right fiscal year table', () => {
     expect(createdYearOf('2020-01-01T23:59')).toBe(2020)
   })
 
+  it('accepts offsets up to exactly 14:00 either way', () => {
+    for (const offset of ['+14:00', '-14:00', '+1400', '-1400', '+13:59', '-13:59', '+1359', '-00:00']) {
+      expect(createdYearOf(`2020-01-01T00:00:00${offset}`), offset).toBe(2020)
+    }
+  })
+
   it('has no year when the time or offset after a real date is malformed', () => {
     for (const created of [
       '2020-01-01T',
@@ -79,6 +85,11 @@ describe('finding the right fiscal year table', () => {
       '2020-01-01T12:00:00+05:60',
       '2020-01-01T12:00:00+5:00',
       '2020-01-01T12:00:00+05',
+      // Past 14:00 either way, however the minutes are written.
+      '2020-01-01T12:00:00+14:01',
+      '2020-01-01T12:00:00-14:01',
+      '2020-01-01T12:00:00+1459',
+      '2020-01-01T12:00:00-1459',
       '2020-01-01T12:00:00Zgarbage',
       '2020-01-01T12:00:00ZZ',
       '2020-01-01T12:00:00 Z',
@@ -225,6 +236,8 @@ describe('fetching a whole cohort', () => {
               { id: 'real', name: 'fy2026-property-assessment.csv', datastore_active: true },
               { id: 'bad', name: 'fullpropassess.csv', created: '2027-01-01Tgarbage', datastore_active: true },
               { id: 'worse', name: 'fullpropassess.csv', created: '2028-02-30', datastore_active: true },
+              { id: 'offset', name: 'fullpropassess.csv', created: '2029-01-01T00:00:00+14:01', datastore_active: true },
+              { id: 'offset2', name: 'fullpropassess.csv', created: '2030-01-01T00:00:00-1459', datastore_active: true },
             ],
           },
         }),

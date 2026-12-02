@@ -146,7 +146,7 @@ export function fiscalYearOf(resource: PackageResource, now: Date = new Date()):
  *   2018-07-02T14:22:11Z, ...+09:00, ...-0500
  *
  * The whole value must match. Hours, minutes and seconds are range-checked
- * below, and so is the offset (at most 14 hours, as real zones are).
+ * below, and so is the offset (at most 14:00 either way, as real zones are).
  */
 const CREATED_FORMAT =
   /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|([+-])(\d{2}):?(\d{2}))?)?$/
@@ -175,7 +175,11 @@ export function createdYearOf(created: string | null | undefined): number | null
   }
   const [hour, minute, second] = [match[4], match[5], match[6]].map((part) => Number(part ?? 0))
   if (hour > 23 || minute > 59 || second > 59) return null
-  if (match[7] !== undefined && (Number(match[8]) > 14 || Number(match[9]) > 59)) return null
+  if (match[7] !== undefined) {
+    const [offsetHours, offsetMinutes] = [Number(match[8]), Number(match[9])]
+    // At most 14:00 either way: +14:00 is accepted, +14:01 is not.
+    if (offsetMinutes > 59 || offsetHours * 60 + offsetMinutes > 14 * 60) return null
+  }
   return year
 }
 
