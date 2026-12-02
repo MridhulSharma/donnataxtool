@@ -85,6 +85,7 @@ enforces both.
 | `f17b-unsupported-not-found-claim` | Claim | "not found" resting on f07e's unestablished absence |
 | `f17c-not-found-rejection` | VerificationResult | C-02 rejects f17b: `unsupported-conclusion` |
 | `f18-insufficient-sales-verified-result` | AgentEvent | "too few sales to estimate", published |
+| `f19-year-search-unresolved` (+ `b` outcome, `c` published) | ToolResult / Evidence / AgentEvent | FY2027 asked: not in the local extract, citywide unreachable → `absence-not-established`, published as unresolved |
 
 ```ts
 import { FIXTURES, loadFixture, loadFixtureMany } from '../../shared/fixtures'
@@ -243,9 +244,16 @@ Rendering rules:
 
    | `conclusion` | Say |
    | --- | --- |
-   | `absent-from-authoritative-source` | "not in the City of Boston's assessment records for FY…" |
-   | `requested-year-unavailable` | "the records for FY… are not published yet; FY… is" (from `availableFiscalYears`) |
-   | `absence-not-established` | "we could not complete the search; try again" — never "not found" |
+   | `absent-from-authoritative-source` | "This parcel is not in the City of Boston's assessment records for FY…" |
+   | `requested-year-unavailable` | "FY… is not available from the sources Donna examined (the Allston records and the City's assessment records)." You may add the years they do hold, from `availableFiscalYears`. |
+   | `absence-not-established` | "Donna could not confirm records for this parcel and fiscal year from the sources examined." Offer a retry. Never "not found". |
+
+   For one source's own result (evidence `sources[]`), when you show it:
+   "The requested fiscal year is not available from this source."
+
+   **Never say a year's records "have not been published" or "are not released
+   yet".** What a source holds says nothing about what the City has published,
+   and no conclusion establishes it.
 
    An `insufficient-evidence` claim says what is missing and gives the counts
    (`found` of `needed`), never an estimate.
@@ -364,15 +372,25 @@ Every "cannot" claim cites evidence, and C-02 checks the pairing:
 | --- | --- | --- | --- |
 | `parcel-lookup-outcome`, `absent-from-authoritative-source` | `parcel-lookup-outcome` evidence | evidence `conclusion` is the same, and parcel and year match | `unsupported-conclusion` if the evidence concluded `absence-not-established` (f17b → f17c); `wrong-parcel` / `wrong-fiscal-year` on mismatch |
 | `parcel-lookup-outcome`, `requested-year-unavailable` | the same | conclusions equal and `availableFiscalYears` equal | `mismatched-value` if the years differ |
-| `parcel-lookup-outcome`, `absence-not-established` | the same | conclusions equal | `unsupported-conclusion` |
+| `parcel-lookup-outcome`, `absence-not-established` | the same | conclusions equal (f19c) | `unsupported-conclusion` |
+
+The conclusion a claim may state is never stronger than its outcome's. In
+particular, `requested-year-unavailable` needs an outcome in which **both** the
+local extract and the citywide records were reached and lack the year. An outcome
+where one source lacks the year and the other was not searched, was disabled, was
+unreachable or was searched incompletely concludes `absence-not-established`
+(f19b). A claim of `requested-year-unavailable` citing it is `unsupported-conclusion`.
+Prose saying a year "has not been published" is a semantic `unsupported-conclusion`
+whatever the outcome says.
 | `insufficient-evidence`, `sales-valuation` | `sales-valuation` `insufficient-sales` (f05b, published in f18), or a no-sales `property-record` | `found`/`needed` equal the record's `found`/`minimumRequired` (both null for a no-sales record) | `mismatched-value`; `insufficient-evidence` if the cited valuation was `valued` |
 | `insufficient-evidence`, `equity-comparison` | `equity-comparison` `insufficient-data` | counts equal (`comparableCount`/`minimumRequired`), or both null for `no-floor-area` | `mismatched-value` |
 | `insufficient-evidence`, `appeal-timeline` | `appeal-timeline` `awaiting-filing-date` (f11d) | counts null | `unsupported-conclusion` if the timeline was `computed` |
 
 The schema already guarantees that the evidence side is internally honest:
 
-- an outcome's `conclusion` is the one its source results imply (a local miss
-  alone cannot conclude absence);
+- an outcome's `conclusion` is the one its source results imply: a local miss
+  alone cannot conclude absence, and a source that was not searched, unreachable
+  or incomplete never supports a negative conclusion;
 - abstention records satisfy `found < needed` with the pinned minimum;
 - a lookup failure cites its outcome.
 
@@ -408,6 +426,28 @@ Two of its "deliberately deferred" assertions still hold as written:
 
 - a claim citing an unrelated but well-formed evidence id parses (C-02 resolves ids);
 - a case state whose requested year differs from its dataset parses (A-05/A-07).
+
+### The second audit's reproductions
+
+The second independent audit (of `48afcea`) found three defects. Each is closed,
+with permanent tests in `shared/tests/audit-r2-regressions.test.ts`:
+
+| Finding | Closed by |
+| --- | --- |
+| R2-B1: `Array(4294967295)` hung the parser; small sparse arrays reached the validator | Declared array lengths and key counts are charged against the value budget before iteration; arrays must be dense with no extra properties (`not_plain_data`). Extreme cases are tested through a trap-counting Proxy, so a regression fails fast instead of hanging. |
+| R2-B2: a not-searched local source let one source's missing year conclude `requested-year-unavailable` | That conclusion now needs both sources reached and both lacking the year; anything unresolved is `absence-not-established`. Truth table A–M; fixtures f19–f19c. |
+| R2-N1: canonical JSON accepted unpaired surrogates, against RFC 8785 | `canonicalJson`/`contentDigest` throw on them in strings and keys; the parsers refuse them first (`invalid_unicode`). |
+
+Two of that audit's 185 tests cannot pass against any corrected tree and are
+reported, not edited:
+
+- *"huge sparse array cannot bypass structural resource bounds"* runs a pre-built
+  bundle of the `48afcea` parser (`/tmp/donna-a01-r2-parser.cjs`), so it tests that
+  frozen build. Run against a bundle of the current code, its exact command exits
+  0 in about 0 ms.
+- *"lone surrogate is accepted in contract text, so RFC discrepancy reaches
+  allowed data"* asserts the R2-N1 discrepancy itself. Its replacement, named
+  `REPLACES audit …`, asserts that such text is refused and cannot be hashed.
 
 ### Tool, claim, evidence and verification schemas
 
@@ -540,8 +580,10 @@ GC-07 (+$1,182), GC-09 (record 1,405 sq ft), GC-14 (8 digits rejected), GC-15
 6. **GC-11:** correct for the local extract. Note that by 2027-01-05 the citywide
    source may already publish FY2027 assessments, so the expected outcome depends on
    the source. In the contract it is `year-mismatch` with `availableFiscalYears` and
-   outcome `requested-year-unavailable` when neither source holds FY2027 (`f06`),
-   or a citywide success when only CKAN does (`f06c`).
+   outcome `requested-year-unavailable` when both sources were reached and neither
+   holds FY2027 (`f06`); a citywide success when only CKAN holds it (`f06c`); and
+   `unavailable` with `absence-not-established` when either source cannot be
+   reached (`f19`). It never says FY2027 "has not been published".
 7. **Minor, GC-08:** `2201373000` is also valued, **below** its range
    ($753,100 against $1,038,226–$1,673,842), so an agent that runs `valueBySales`
    there must not describe the jump as evidence of over-assessment.

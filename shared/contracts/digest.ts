@@ -21,6 +21,18 @@
  * properties whose value is `undefined` omitted. A non-JavaScript
  * implementation must follow RFC 8785 to reproduce the same digest.
  *
+ * Input domain and errors. RFC 8785 §3.2.2.2 requires canonicalization to
+ * FAIL on invalid Unicode. `canonicalJson` and `contentDigest` therefore
+ * throw a TypeError for an unpaired UTF-16 surrogate in any string or
+ * property name, at any depth, as they do for NaN, ±Infinity, a cycle or a
+ * value JSON cannot represent. Nothing is normalised or replaced. The public
+ * parsers refuse such strings before any digest is computed
+ * (`invalid_unicode`), so contract content is always inside this domain.
+ *
+ * `utf8Bytes` and `sha256Hex` are lower-level byte helpers, not canonical
+ * JSON: `utf8Bytes` encodes exactly as TextEncoder does (an unpaired
+ * surrogate becomes U+FFFD) and `sha256Hex` hashes whatever bytes it is given.
+ *
  * Pure arithmetic: no WebCrypto, no node:crypto, so it runs synchronously
  * in the browser, Node and serverless alike.
  */
@@ -34,9 +46,36 @@ export const Sha256Hex = z
   .brand<'Sha256Hex'>()
 export type Sha256Hex = z.infer<typeof Sha256Hex>
 
-/** RFC 8785 canonical JSON. Throws on values JSON cannot represent (NaN, functions, cycles). */
+/**
+ * True when `text` is well-formed UTF-16: every high surrogate is followed by a
+ * low surrogate and every low surrogate follows a high one. (String.prototype
+ * .isWellFormed, written out so the contracts need only ES2023.)
+ */
+export function isWellFormedUnicode(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i)
+    if (unit < 0xd800 || unit > 0xdfff) continue
+    if (unit > 0xdbff) return false // low surrogate with no high one before it
+    const next = text.charCodeAt(i + 1) // NaN past the end
+    if (!(next >= 0xdc00 && next <= 0xdfff)) return false
+    i++
+  }
+  return true
+}
+
+function canonicalString(text: string): string {
+  if (!isWellFormedUnicode(text)) throw new TypeError('Invalid Unicode (an unpaired surrogate) has no canonical JSON form (RFC 8785 §3.2.2.2).')
+  return JSON.stringify(text)
+}
+
+/**
+ * RFC 8785 canonical JSON. Throws a TypeError on anything outside its domain:
+ * an unpaired surrogate in a string or key, NaN, ±Infinity, a cycle, or a value
+ * JSON cannot represent (function, symbol, bigint, undefined at the root).
+ */
 export function canonicalJson(value: unknown, seen: Set<object> = new Set()): string {
-  if (value === null || typeof value === 'boolean' || typeof value === 'string') return JSON.stringify(value)
+  if (typeof value === 'string') return canonicalString(value)
+  if (value === null || typeof value === 'boolean') return JSON.stringify(value)
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw new TypeError('Non-finite number has no canonical JSON form.')
     return JSON.stringify(value)
@@ -53,7 +92,7 @@ export function canonicalJson(value: unknown, seen: Set<object> = new Set()): st
     for (const key of Object.keys(record).sort()) {
       const child = record[key]
       if (child === undefined) continue
-      parts.push(`${JSON.stringify(key)}:${canonicalJson(child, seen)}`)
+      parts.push(`${canonicalString(key)}:${canonicalJson(child, seen)}`)
     }
     return `{${parts.join(',')}}`
   } finally {
@@ -141,7 +180,7 @@ export function sha256Hex(bytes: Uint8Array): string {
   return Array.from(h, (x) => x.toString(16).padStart(8, '0')).join('')
 }
 
-/** The digest that binds verification to content: SHA-256 of the canonical JSON. */
+/** The digest that binds verification to content: SHA-256 of the canonical JSON. Throws as canonicalJson does. */
 export function contentDigest(value: unknown): Sha256Hex {
   return sha256Hex(utf8Bytes(canonicalJson(value))) as Sha256Hex
 }

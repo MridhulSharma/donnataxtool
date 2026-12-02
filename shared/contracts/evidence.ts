@@ -826,13 +826,21 @@ export type SourceOutcome = z.infer<typeof SourceOutcome>
 
 /**
  * What the lookup established, derived from the source outcomes by a fixed rule
- * the schema enforces:
+ * the schema enforces. Each conclusion is scoped to what was actually observed:
  *
- *   found                            any source found it
- *   absent-from-authoritative-source the citywide source was searched completely and it is not there
- *   requested-year-unavailable       the citywide source was reached and lacks the year, and no source
- *                                    was unreachable, incomplete or absent-for-that-year
- *   absence-not-established          anything else (e.g. local miss + citywide unreachable)
+ *   found                            some source returned the record for the requested year
+ *   absent-from-authoritative-source the citywide source was searched completely for the requested
+ *                                    year and the parcel is not there. Scoped by its name to that
+ *                                    source; the local extract is a subset of it.
+ *   requested-year-unavailable       BOTH applicable sources (the local extract and the citywide
+ *                                    records) were reached and neither holds the requested year.
+ *                                    It says "not available from the sources examined", never "not
+ *                                    published": a source's holdings establish nothing about
+ *                                    publication.
+ *   absence-not-established          anything else. A source that was not searched (for any reason,
+ *                                    including `outside-coverage` or `disabled`), unreachable or
+ *                                    incompletely searched is UNRESOLVED: it may hold the record or
+ *                                    the year, so it can never support a negative conclusion.
  *
  * Absence from the local extract alone NEVER establishes absence: it covers a few ZIPs.
  */
@@ -848,9 +856,10 @@ export function deriveLookupConclusion(sources: readonly SourceOutcome[]): Looku
   if (sources.some((o) => o.status === 'found')) return 'found'
   const city = sources.find((o) => o.source === 'analyze-boston-ckan')
   if (city?.status === 'absent') return 'absent-from-authoritative-source'
-  if (city?.status === 'year-unavailable' && sources.every((o) => o.status === 'year-unavailable' || o.status === 'not-searched')) {
-    return 'requested-year-unavailable'
-  }
+  // Every applicable source must have been reached and lack the year. An unresolved
+  // source (not searched, disabled, unreachable, incomplete) leaves the year unresolved.
+  const local = sources.find((o) => o.source === 'local-extract')
+  if (city?.status === 'year-unavailable' && local?.status === 'year-unavailable') return 'requested-year-unavailable'
   return 'absence-not-established'
 }
 

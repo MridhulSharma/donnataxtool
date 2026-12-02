@@ -88,9 +88,21 @@ that `findComps` is absent from `valuation.ts`.
   | local `absent`, citywide `found` | `success`, `coverage: 'citywide-assessment'` | `found` | `f07b` |
   | local `absent`, citywide `unavailable` | `unavailable: source-unreachable`, `retryable: true` | `absence-not-established` | `f07e` |
   | both `year-unavailable` | `year-mismatch` with `availableFiscalYears` | `requested-year-unavailable` | `f06`, `f06b` |
+  | local `year-unavailable`, citywide `unavailable` | `unavailable: source-unreachable`, `retryable: true` | `absence-not-established` | `f19`, `f19b` |
   | local `year-unavailable`, citywide `found` | `success`, citywide | `found` | `f06c` |
 
-  A local miss alone is never `not-found`: the extract covers a few ZIPs.
+  A local miss alone is never `not-found`: the extract covers a few ZIPs. One
+  source lacking the year is never `year-mismatch` on its own either: both
+  sources must have been reached and both must lack it. A source the adapter did
+  not query is listed as `not-searched`, never left out, and counts as unresolved.
+
+  The result status follows the outcome's conclusion, never the other way round:
+  `not-found` only with `absent-from-authoritative-source`, `year-mismatch` only
+  with `requested-year-unavailable`, `success` only with `found`. Every
+  `absence-not-established` outcome is `unavailable`, with the reason of the
+  unresolved source (`source-unreachable`, `rate-limited`, or `not-implemented`
+  for a disabled one). The schema cannot see the cited evidence from the result,
+  so A-05 must keep this pairing and C-02 checks claims against the outcome.
 - **Data:** `parcels.json`, `details.json`; Analyze Boston CKAN.
 - **Limitations:** citywide records have no sales, no history and no permits.
   Citywide fiscal-year detection goes through `ckan.ts` `fiscalYearOf`, which has

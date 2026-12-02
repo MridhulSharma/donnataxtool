@@ -105,6 +105,21 @@ built against the audited draft can never be mistaken for a current one.
 | Ordering | events in time order; a verification is not checked after the event that carries it | — |
 | Fixtures | 11 new; f10 and f11c corrected; every verification carries its binding | N3 |
 
+**Corrections after the second audit (still 0.2).** The second audit found three
+defects in 0.2: sparse arrays escaped the inspection budget, a source that was
+never searched could support `requested-year-unavailable`, and canonical JSON
+accepted invalid Unicode. They are fixed **within 0.2**, without a bump:
+
+- 0.2 has not been published, pushed or consumed: it exists only on the local
+  feature branch, so there is no receiver that could mistake one 0.2 for another.
+  The versioning policy governs changes between versions others rely on.
+- No wire shape, field or enumeration changes. Each fix makes a rule enforce what
+  0.2 already documented: arrays as JSON data, RFC 8785 as named in
+  `DIGEST_METHOD`, and conclusions supported by their sources.
+- Every fixture except the three new `f19` ones is byte-identical before and after.
+
+Once 0.2 is published, a change like these would bump the minor version.
+
 ---
 
 ## 3. Inventory
@@ -223,7 +238,8 @@ audit finding.
 | | `safeParseContract` | `parseContractJson` |
 | --- | --- | --- |
 | Never throws, for any input | yes | yes |
-| Refuses before validating | anything that is not plain JSON-shaped data: accessors (refused by descriptor, **never run**), symbol keys, class instances, `Date`, `Map`, functions, `bigint`, cycles, nesting deeper than 32, more than 300,000 values | the same, after parsing |
+| Refuses before validating (`not_plain_data`) | anything that is not plain JSON-shaped data: accessors (refused by descriptor, **never run**), symbol keys, class instances, `Date`, `Map`, functions, `bigint`, cycles, **sparse arrays or arrays with extra properties**, nesting deeper than 32, more than 300,000 values | the same, after parsing (JSON never yields a sparse array) |
+| Refuses before validating (`invalid_unicode`) | any string or property name with an unpaired UTF-16 surrogate | the same, including one written as a JSON escape (`"\ud800"`) |
 | Unsupported version vs malformed | `unsupported-contract-version` vs `invalid-schema` | the same, plus `invalid-json` |
 | Per-field bounds (`LIMITS`) | yes | yes |
 | **Aggregate size limit** | **no** | **yes**: UTF-8 bytes measured before `JSON.parse` (16 KiB for `ClientRequest`, 512 KiB otherwise) |
@@ -236,6 +252,19 @@ Consequences:
   size limit. The direct-object API is for values your own code built. A large
   object handed to `safeParseContract` is bounded field by field (50 evidence
   items × 50 permits × 500 characters each still fits), but not in total.
+- **Arrays must be dense and bounded.** Before anything iterates an array, its
+  declared `length` is charged against the remaining 300,000-value budget, so
+  `Array(4294967295)` is refused at once, without a loop. The array must then
+  hold exactly its indices `0 … length-1` as enumerable data properties, plus
+  `length`, and nothing else: no holes, no accessor elements, no named
+  properties. Object key counts are charged the same way. Everything after the
+  inspection (version scan, validation) sees only arrays that passed it.
+- **Strings are well-formed Unicode.** An unpaired surrogate cannot be hashed
+  under RFC 8785 (§8), so contract text and canonical JSON share one domain: the
+  parsers refuse such text with `invalid_unicode` before any digest is computed.
+  Valid supplementary-plane characters, emoji, combining marks and escaped
+  control characters (including `\u0000`) are accepted unchanged; nothing is
+  normalised.
 - An exception thrown while inspecting the input becomes `invalid-schema` with
   issue code `uninspectable_input`. The exception itself is discarded and never
   reported.
@@ -365,10 +394,29 @@ schema refuses any other:
 
 | Conclusion | When |
 | --- | --- |
-| `found` | any source found it |
-| `absent-from-authoritative-source` | the citywide source was searched completely and the parcel is not there |
-| `requested-year-unavailable` | the citywide source lacks the year, and no source was absent, unreachable or incomplete |
-| `absence-not-established` | anything else, e.g. a local miss with the citywide source unreachable |
+| `found` | some source returned the record for the requested year |
+| `absent-from-authoritative-source` | the citywide source was searched completely for the requested year and the parcel is not there (scoped, by its name, to that source; the local extract is a subset of it) |
+| `requested-year-unavailable` | **both** applicable sources, the local extract and the citywide records, were reached and neither holds the requested year |
+| `absence-not-established` | anything else |
+
+**Unresolved sources never support a negative conclusion.** A source that was
+`not-searched` (for any reason, `outside-coverage` and `disabled` included),
+`unavailable` or `incomplete` may hold the record or the year, so it is treated as
+unresolved. Hence:
+
+- one source lacking the year is a **source-specific** fact ("not available from
+  this source"); it becomes `requested-year-unavailable` only when the other
+  applicable source was also reached and also lacks it;
+- local `year-unavailable` with citywide unreachable, or citywide
+  `year-unavailable` with local not searched, is `absence-not-established`
+  (fixtures `f19`, `f19b`, `f19c`);
+- `requested-year-unavailable` means "not available from the sources examined".
+  It says nothing about publication: what a source holds does not establish
+  whether the City has published or released a year, and nothing may say so.
+
+The full truth table is tested in `shared/tests/audit-r2-regressions.test.ts`
+(cases A–M), including that no conclusion stronger than the derived one is
+accepted.
 
 **Absence from the local extract never establishes absence.** It covers a few
 ZIPs. An outcome with a local miss and no `found` must carry
@@ -377,7 +425,8 @@ so. Examples: fixtures `f07a-parcel-not-found-outcome` (absent from both),
 `f07b-citywide-lookup` (local miss, citywide hit), `f07e-citywide-unreachable-outcome`
 (local miss, citywide down: **not** a not-found), `f06b-year-mismatch-outcome`
 (neither holds FY2027) and `f06c-source-year-unavailable-lookup` (FY2027 only
-citywide).
+citywide), and `f19b-year-search-unresolved-outcome` (FY2027 missing locally,
+citywide unreachable: unresolved).
 
 ---
 
@@ -544,6 +593,19 @@ What the schema proves about a `verified-result` or `partial-result`:
 no whitespace, absent optionals omitted), in pure TypeScript, so it runs the same
 in the browser, Node and serverless.
 
+**Input domain.** RFC 8785 §3.2.2.2 requires canonicalization to fail on invalid
+Unicode, so `canonicalJson` and `contentDigest` throw a `TypeError` for an
+unpaired surrogate in any string or property name, at any depth, as they do for
+`NaN`, `Infinity` and cycles. Nothing is normalised or replaced, so `"e\u0301"`
+and `"é"` have different digests. The public parsers refuse such text first
+(`invalid_unicode`, §4), and the publication rules use a non-throwing wrapper,
+so a schema called directly reports an issue rather than throwing.
+`utf8Bytes` and `sha256Hex` are lower-level byte helpers, not canonical JSON:
+`utf8Bytes` encodes as `TextEncoder` does (an unpaired surrogate becomes
+U+FFFD), and `sha256Hex` hashes whatever bytes it is given. Matching another
+SHA-256 implementation shows only that the hashing is right; compliance with
+RFC 8785 is a property of the serialization, tested separately.
+
 **What the binding does not prove.** A digest is not a signature. Anyone who can
 write the event can recompute every digest over altered content, and the schema
 will accept the result as consistent (a regression test demonstrates exactly
@@ -629,7 +691,8 @@ cannot hold them. Each is assigned:
 | A tool call's `parcelId` equals the case's confirmed parcel; `fiscalYear` equals the requested year | A-05 |
 | Evidence ids and provenance are issued only by the registry; the store is per investigation | A-05 |
 | An evidence id is issued once, for one content; the store refuses to re-issue it with other content | A-05 |
-| Each lookup issues one `parcel-lookup-outcome` recording every source's result honestly (`absent` only after a complete search) | A-05 |
+| Each lookup issues one `parcel-lookup-outcome` recording every source's result honestly: `absent` and `year-unavailable` only after a search that reached the source and completed; a source not queried is listed as `not-searched`, never omitted or reported as absent | A-05 |
+| A lookup result's status matches its outcome's conclusion (`not-found` ⇔ `absent-from-authoritative-source`, `year-mismatch` ⇔ `requested-year-unavailable`, otherwise `unavailable`) | A-05 |
 | Claim ids are unique within an investigation and never reused for other content in a later message | A-07 / A-08 |
 | Mapping core outputs to evidence (cents rounding, confidence via `scoreConfidence`, structured record-check facts) | A-05 |
 | `asOf` is Boston's date from the server; `analysisMode` is derived from it with `deadline.ts` | A-07 |
@@ -641,5 +704,5 @@ cannot hold them. Each is assigned:
 | Every claim value equals its evidence value; parcel and fiscal year agree | C-02 |
 | Prose agrees with the typed values and gives no advice or prediction | C-03 |
 | Only passing, verifier-produced results publish, matched to the trusted store by digest and published once; `synthetic-fixture` data never publishes | A-08 |
-| An abstention or not-found claim cites the right kind of evidence, and a not-found claim's conclusion equals its outcome's | C-02 |
+| An abstention or not-found claim cites the right kind of evidence, and a not-found claim's conclusion equals its outcome's (never stronger: an unresolved outcome supports only `absence-not-established`) | C-02 |
 | Disclaimer and navigator path present on every result screen | A-08 / Mridhul |

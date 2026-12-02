@@ -45,6 +45,10 @@ describe('fixtures', () => {
       'f17a-not-found-verified-result', // a supported not-found, published
       'f17c-not-found-rejection', // an unsupported not-found, refused
       'f18-insufficient-sales-verified-result', // a sales abstention, published
+      // conservative source coverage (audit R2-B2)
+      'f19-year-search-unresolved', // year missing locally, citywide unreachable
+      'f19b-year-search-unresolved-outcome', // ...so absence-not-established
+      'f19c-year-search-unresolved-verified-result', // published as unresolved
     ]
     for (const id of required) expect(() => fixtureById(id)).not.toThrow()
   })

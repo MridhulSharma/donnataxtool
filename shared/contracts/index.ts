@@ -13,6 +13,7 @@ import { CaseState } from './case'
 import { Claim } from './claims'
 import { AgentEvent, AgentEventStream, ApiErrorResponse, ClientRequest } from './events'
 import { Evidence } from './evidence'
+import { isWellFormedUnicode } from './digest'
 import { LIMITS } from './primitives'
 import { ToolCallRequest, ToolResult } from './tools'
 import { VerificationResult } from './verification'
@@ -83,45 +84,81 @@ function fail(code: ParseFailureCode, issues: ValidationIssue[] = []): { ok: fal
 
 /** Nesting deeper than any contract needs. */
 const MAX_DEPTH = 32
-/** More nodes than any 512 KiB message can hold. */
+/** Values (including containers) inspected in total. More than any 512 KiB message can hold. */
 const MAX_NODES = 300_000
 
+type Inspection = 'ok' | 'not_plain_data' | 'invalid_unicode'
+
 /**
- * True when `input` is plain JSON-shaped data: null, booleans, finite or
- * non-finite numbers (the schema judges those), strings, arrays, and objects
- * whose prototype is Object.prototype or null, holding only enumerable own
- * DATA properties with string keys, no cycles, within depth and size bounds.
+ * Inspects `input` before any validator sees it, and returns:
  *
- * It reads property DESCRIPTORS and never a property value through a getter,
- * so an accessor is refused without being run. It cannot see through a
- * Proxy: a Proxy's traps run during inspection, which is why the caller
- * wraps this in try/catch and why untrusted input should arrive as JSON text.
+ *   'ok'               plain JSON-shaped data within bounds
+ *   'invalid_unicode'  a string or key holds an unpaired UTF-16 surrogate
+ *   'not_plain_data'   anything else outside the JSON data model
+ *
+ * Plain JSON-shaped data is: null, booleans, numbers (the schema judges NaN
+ * and Infinity), well-formed strings, DENSE arrays, and objects whose
+ * prototype is Object.prototype or null holding only enumerable own data
+ * properties with string keys; no cycles; at most 32 levels deep and
+ * 300,000 values in total.
+ *
+ * Resource bounds are checked against DECLARED sizes before iterating: an
+ * array's `length` and an object's key count are charged against the
+ * remaining value budget first, so `Array(4294967295)` is refused in
+ * constant time. An array must then have exactly `length` own index
+ * properties plus `length` itself, each index an enumerable data property:
+ * no holes, no accessor elements, no extra named properties.
+ *
+ * Property values are read from DESCRIPTORS, never through a getter, so an
+ * accessor is refused without being run. A Proxy's traps do run during
+ * inspection; the caller catches whatever they throw.
  */
-function isPlainData(input: unknown): boolean {
+function inspect(input: unknown): Inspection {
   let nodes = 0
   const stack = new Set<object>()
-  const visit = (value: unknown, depth: number): boolean => {
-    if (++nodes > MAX_NODES || depth > MAX_DEPTH) return false
-    if (value === null) return true
+  const visit = (value: unknown, depth: number): Inspection => {
+    if (++nodes > MAX_NODES || depth > MAX_DEPTH) return 'not_plain_data'
+    if (value === null) return 'ok'
     const kind = typeof value
-    if (kind === 'string' || kind === 'number' || kind === 'boolean') return true
-    if (kind !== 'object') return false // undefined, bigint, symbol, function
+    if (kind === 'string') return isWellFormedUnicode(value as string) ? 'ok' : 'invalid_unicode'
+    if (kind === 'number' || kind === 'boolean') return 'ok'
+    if (kind !== 'object') return 'not_plain_data' // undefined, bigint, symbol, function
     const object = value as object
-    if (stack.has(object)) return false
+    if (stack.has(object)) return 'not_plain_data'
     const isArray = Array.isArray(object)
     const proto = Object.getPrototypeOf(object)
-    if (isArray ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) return false
+    if (isArray ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) return 'not_plain_data'
     stack.add(object)
     try {
-      for (const key of Reflect.ownKeys(object)) {
-        if (typeof key !== 'string') return false
-        const descriptor = Object.getOwnPropertyDescriptor(object, key)
-        if (!descriptor || !('value' in descriptor)) return false // accessor: refuse, never call it
-        if (isArray && key === 'length') continue
-        if (!descriptor.enumerable) return false
-        if (!visit(descriptor.value, depth + 1)) return false
+      if (isArray) {
+        const lengthDescriptor = Object.getOwnPropertyDescriptor(object, 'length')
+        const length: unknown = lengthDescriptor && 'value' in lengthDescriptor ? lengthDescriptor.value : undefined
+        // Charge the declared length first: never iterate a length the budget cannot pay for.
+        if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0 || length > MAX_NODES - nodes) {
+          return 'not_plain_data'
+        }
+        // Dense, and nothing but indices: own keys are exactly 0..length-1 plus 'length'.
+        // ownKeys lists only properties that exist, so a sparse array costs no more than a dense one.
+        if (Reflect.ownKeys(object).length !== length + 1) return 'not_plain_data'
+        for (let i = 0; i < length; i++) {
+          const descriptor = Object.getOwnPropertyDescriptor(object, String(i))
+          if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) return 'not_plain_data'
+          const result = visit(descriptor.value, depth + 1)
+          if (result !== 'ok') return result
+        }
+        return 'ok'
       }
-      return true
+      const keys = Reflect.ownKeys(object)
+      if (keys.length > MAX_NODES - nodes) return 'not_plain_data'
+      for (const key of keys) {
+        if (typeof key !== 'string') return 'not_plain_data'
+        if (!isWellFormedUnicode(key)) return 'invalid_unicode'
+        const descriptor = Object.getOwnPropertyDescriptor(object, key)
+        if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) return 'not_plain_data' // accessor: refused, never run
+        const result = visit(descriptor.value, depth + 1)
+        if (result !== 'ok') return result
+      }
+      return 'ok'
     } finally {
       stack.delete(object)
     }
@@ -132,7 +169,13 @@ function isPlainData(input: unknown): boolean {
 const NOT_PLAIN: ValidationIssue = {
   path: '',
   code: 'not_plain_data',
-  message: 'Input must be plain JSON data: no accessors, symbols, class instances, cycles or excessive nesting.',
+  message: 'Input must be plain JSON data: dense arrays, no accessors, symbols, class instances or cycles, within depth and size bounds.',
+}
+
+const INVALID_UNICODE: ValidationIssue = {
+  path: '',
+  code: 'invalid_unicode',
+  message: 'A string or key contains an unpaired UTF-16 surrogate, which is not valid Unicode.',
 }
 
 /** Finds a `contractVersion` that is present but not supported, anywhere a top-level message keeps one. */
@@ -142,7 +185,7 @@ function unsupportedVersion(name: ContractName, input: unknown): ValidationIssue
   for (let i = 0; i < items.length; i++) {
     const item: unknown = items[i]
     if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
-    // Already proven a data property by isPlainData, so reading it runs no code.
+    // Already proven a data property by inspect(), so reading it runs no code; arrays are dense and bounded.
     if (!Object.prototype.hasOwnProperty.call(item, 'contractVersion')) continue
     const version = (item as { contractVersion: unknown }).contractVersion
     if (!isSupportedContractVersion(version)) {
@@ -201,6 +244,11 @@ function redact(issue: z.core.$ZodIssue): ValidationIssue {
  *     NaN or Infinity is an error;
  *   - it never invokes a getter on a plain object (accessors are refused by
  *     inspecting descriptors);
+ *   - arrays are dense and bounded: a declared length is charged against the
+ *     value budget before any iteration, so a sparse or huge array is refused
+ *     in constant time (`not_plain_data`);
+ *   - strings and keys are well-formed Unicode (`invalid_unicode` otherwise),
+ *     so every accepted value can be hashed with contentDigest;
  *   - issues never contain input values or input key names;
  *   - on success, `value` is a fresh copy built by the validator, not the
  *     caller's object.
@@ -214,7 +262,9 @@ function redact(issue: z.core.$ZodIssue): ValidationIssue {
  */
 export function safeParseContract<N extends ContractName>(name: N, input: unknown): ParseResult<ContractOf<N>> {
   try {
-    if (!isPlainData(input)) return fail('invalid-schema', [NOT_PLAIN])
+    const inspection = inspect(input)
+    if (inspection === 'invalid_unicode') return fail('invalid-schema', [INVALID_UNICODE])
+    if (inspection !== 'ok') return fail('invalid-schema', [NOT_PLAIN])
     const version = unsupportedVersion(name, input)
     if (version) return fail('unsupported-contract-version', [version])
 

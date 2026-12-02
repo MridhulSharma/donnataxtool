@@ -51,6 +51,9 @@ import f17aNotFoundVerifiedResult from './f17a-not-found-verified-result.json'
 import f17bUnsupportedNotFoundClaim from './f17b-unsupported-not-found-claim.json'
 import f17cNotFoundRejection from './f17c-not-found-rejection.json'
 import f18InsufficientSalesVerifiedResult from './f18-insufficient-sales-verified-result.json'
+import f19YearSearchUnresolved from './f19-year-search-unresolved.json'
+import f19bYearSearchUnresolvedOutcome from './f19b-year-search-unresolved-outcome.json'
+import f19cYearSearchUnresolvedVerifiedResult from './f19c-year-search-unresolved-verified-result.json'
 
 export interface FixtureMeta {
   id: string
@@ -103,6 +106,9 @@ export const FIXTURES: readonly Fixture[] = [
   f17bUnsupportedNotFoundClaim,
   f17cNotFoundRejection,
   f18InsufficientSalesVerifiedResult,
+  f19YearSearchUnresolved,
+  f19bYearSearchUnresolvedOutcome,
+  f19cYearSearchUnresolvedVerifiedResult,
 ] as unknown as readonly Fixture[]
 
 export function fixtureById(id: string): Fixture {

@@ -46,6 +46,20 @@ import {
 } from './primitives'
 import { ToolName } from './tools'
 import { contentDigest } from './digest'
+
+/**
+ * contentDigest, or null when the value is outside canonical JSON's domain
+ * (an unpaired surrogate). A refinement must never throw, even when a schema
+ * is called directly rather than through safeParseContract; null matches no
+ * recorded digest, so the publication is refused with an ordinary issue.
+ */
+function digestOrNull(value: unknown): string | null {
+  try {
+    return contentDigest(value)
+  } catch {
+    return null
+  }
+}
 import { VerificationResult, type ClaimFinding } from './verification'
 import { ContractVersion } from './version'
 
@@ -149,12 +163,12 @@ function checkPublication(
   for (const f of v.findings) if (f.layer === 'semantic') semantic.set(f.claimId, f)
 
   e.claims.forEach((c, i) => {
-    if (claimDigest.get(c.claimId) !== contentDigest(c)) {
+    if (claimDigest.get(c.claimId) !== digestOrNull(c)) {
       ctx.addIssue({ code: 'custom', path: ['claims', i], message: 'Claim content differs from the content that was verified.' })
     }
     c.evidenceIds.forEach((id, j) => {
       const item = evidenceById.get(id)
-      if (item && evidenceDigest.get(id) !== contentDigest(item)) {
+      if (item && evidenceDigest.get(id) !== digestOrNull(item)) {
         ctx.addIssue({
           code: 'custom',
           path: ['claims', i, 'evidenceIds', j],
@@ -169,7 +183,7 @@ function checkPublication(
       }
       return
     }
-    if (!finding || finding.verdict !== 'pass' || finding.explanationDigest !== contentDigest(c.explanation)) {
+    if (!finding || finding.verdict !== 'pass' || finding.explanationDigest !== digestOrNull(c.explanation)) {
       ctx.addIssue({
         code: 'custom',
         path: ['claims', i, 'explanation'],
