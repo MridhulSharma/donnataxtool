@@ -1,0 +1,34 @@
+{
+  "fixture": {
+    "id": "f13-clarification-event",
+    "contract": "AgentEvent",
+    "synthetic": true,
+    "description": "clarification-required: an address search matched two parcels; the homeowner chooses. Nothing runs until they do."
+  },
+  "data": {
+    "contractVersion": "0.1",
+    "eventId": "evt_fixture0002",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "sequence": 2,
+    "emittedAt": "2026-12-02T15:00:14-05:00",
+    "type": "clarification-required",
+    "question": {
+      "questionId": "qst_fixture0001",
+      "kind": "choose-parcel",
+      "blocking": true
+    },
+    "candidates": [
+      {
+        "parcelId": "2209990000",
+        "address": "10 Example St",
+        "zip": "02134"
+      },
+      {
+        "parcelId": "2209990010",
+        "address": "10 Example St Unit 2",
+        "zip": "02134"
+      }
+    ]
+  }
+}

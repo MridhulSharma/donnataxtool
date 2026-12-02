@@ -1,0 +1,22 @@
+{
+  "fixture": {
+    "id": "f06-year-mismatch",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "The homeowner asked about FY2027; the data holds FY2026. Nothing is relabelled."
+  },
+  "data": {
+    "contractVersion": "0.1",
+    "toolCallId": "call_fixture0006",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "lookupParcel",
+    "result": {
+      "status": "year-mismatch",
+      "requestedFiscalYear": 2027,
+      "availableFiscalYears": [
+        2026
+      ]
+    }
+  }
+}

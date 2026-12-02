@@ -1,0 +1,22 @@
+{
+  "fixture": {
+    "id": "f11a-timeline-needs-filing-date",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "appealTimeline before a filing date is known: no projected dates, an ask for the date instead."
+  },
+  "data": {
+    "contractVersion": "0.1",
+    "toolCallId": "call_fixture0012",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "appealTimeline",
+    "result": {
+      "status": "insufficient-evidence",
+      "reason": "filing-date-required",
+      "found": null,
+      "needed": null,
+      "evidenceIds": []
+    }
+  }
+}

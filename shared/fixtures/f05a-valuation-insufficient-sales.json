@@ -1,0 +1,24 @@
+{
+  "fixture": {
+    "id": "f05a-valuation-insufficient-sales",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "valueBySales abstains: 2 comparable sales found, 3 needed (TUNING.minComps). No estimate or range is carried."
+  },
+  "data": {
+    "contractVersion": "0.1",
+    "toolCallId": "call_fixture0005",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "valueBySales",
+    "result": {
+      "status": "insufficient-evidence",
+      "reason": "too-few-comparables",
+      "found": 2,
+      "needed": 3,
+      "evidenceIds": [
+        "ev_f05_abstention"
+      ]
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "fixture": {
+    "id": "f09a-case-state-conflict",
+    "contract": "CaseState",
+    "synthetic": true,
+    "description": "Case state: the homeowner says 1,100 sq ft; the record says 2,800. The statement is kept apart from the record, unverified. FY2026 on 2026-12-02 is historical."
+  },
+  "data": {
+    "contractVersion": "0.1",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "requestedFiscalYear": 2026,
+    "fiscalYearConfirmed": true,
+    "parcel": {
+      "status": "confirmed",
+      "parcelId": "2209990040",
+      "confirmedOn": "2026-12-02"
+    },
+    "analysisMode": "historical",
+    "asOf": "2026-12-02",
+    "dataset": {
+      "source": "synthetic-fixture",
+      "datasetVersion": "synthetic.local-02134.fy2026",
+      "fiscalYear": 2026,
+      "valuationDate": "2025-01-01",
+      "hasSalePrices": true
+    },
+    "homeownerStatements": [
+      {
+        "statementId": "stm_fixture0001",
+        "recordedOn": "2026-12-02",
+        "parcelId": "2209990040",
+        "verification": "unverified",
+        "topic": "floor-area",
+        "value": {
+          "squareFeet": 1100
+        }
+      },
+      {
+        "statementId": "stm_fixture0002",
+        "recordedOn": "2026-12-02",
+        "parcelId": "2209990040",
+        "verification": "unverified",
+        "topic": "owner-occupied",
+        "value": {
+          "occupies": true
+        }
+      }
+    ],
+    "unresolvedQuestions": [],
+    "status": "investigating"
+  }
+}

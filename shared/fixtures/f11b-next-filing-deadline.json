@@ -1,0 +1,56 @@
+{
+  "fixture": {
+    "id": "f11b-next-filing-deadline",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "nextFilingDeadline on 2026-12-02: 2027-02-01, which is the FY2027 deadline, not FY2026's."
+  },
+  "data": {
+    "contractVersion": "0.1",
+    "toolCallId": "call_fixture0013",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "nextFilingDeadline",
+    "result": {
+      "status": "success",
+      "evidence": [
+        {
+          "evidenceId": "ev_f11_deadline",
+          "investigationId": "inv_fixture0001",
+          "issuedOn": "2026-12-02",
+          "limitations": [
+            "synthetic-data",
+            "holidays-not-modelled",
+            "confirm-date-on-bill"
+          ],
+          "type": "filing-deadline",
+          "scope": {
+            "kind": "fiscal-year",
+            "fiscalYear": 2027
+          },
+          "provenance": {
+            "kind": "deterministic-calculation",
+            "calculation": "deadline.nextFilingDeadline",
+            "dataset": null,
+            "legalSource": {
+              "legalSourceId": "legal.FILING_CUTOFF_HOUR_ET",
+              "factsChecked": "2026-11-15"
+            },
+            "inputs": []
+          },
+          "data": {
+            "deadline": "2027-02-01",
+            "nominal": "2027-02-01",
+            "rolled": false,
+            "cutoff": {
+              "hour": 17,
+              "timeZone": "America/New_York"
+            },
+            "timing": "upcoming",
+            "computedFrom": "2026-12-02"
+          }
+        }
+      ]
+    }
+  }
+}

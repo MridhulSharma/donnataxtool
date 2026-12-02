@@ -1,0 +1,103 @@
+{
+  "fixture": {
+    "id": "f04-valuation-below-range",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "valueBySales: the assessment sits below the range. No overvaluation claim is supported."
+  },
+  "data": {
+    "contractVersion": "0.1",
+    "toolCallId": "call_fixture0004",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "valueBySales",
+    "result": {
+      "status": "success",
+      "evidence": [
+        {
+          "evidenceId": "ev_f04_valuation",
+          "investigationId": "inv_fixture0001",
+          "issuedOn": "2026-12-02",
+          "limitations": [
+            "synthetic-data",
+            "estimate-not-appraisal",
+            "range-not-point-value",
+            "unadjusted-comparison"
+          ],
+          "type": "sales-valuation",
+          "scope": {
+            "kind": "parcel",
+            "parcelId": "2209990020",
+            "fiscalYear": 2026
+          },
+          "provenance": {
+            "kind": "deterministic-calculation",
+            "calculation": "valuation.valueBySales",
+            "dataset": {
+              "source": "synthetic-fixture",
+              "datasetVersion": "synthetic.local-02134.fy2026",
+              "fiscalYear": 2026,
+              "valuationDate": "2025-01-01",
+              "hasSalePrices": true
+            },
+            "legalSource": null,
+            "inputs": []
+          },
+          "data": {
+            "status": "valued",
+            "valuationDate": "2025-01-01",
+            "method": "unadjusted",
+            "comparableCount": 4,
+            "minimumRequired": 3,
+            "windowMonths": 24,
+            "range": {
+              "low": 760000,
+              "high": 840000
+            },
+            "indicatedValue": 800000,
+            "assessedValue": 700000,
+            "position": "below-range",
+            "assessedMinusHigh": -140000,
+            "aboveRangeBy": 0,
+            "confidence": "weak",
+            "taxAtStake": null,
+            "comparables": [
+              {
+                "parcelId": "2209903000",
+                "saleDate": "2024-11-15",
+                "salePrice": 728000,
+                "adjustedPrice": 750000,
+                "monthsBeforeValuation": 1.6,
+                "miles": 0.2
+              },
+              {
+                "parcelId": "2209903010",
+                "saleDate": "2024-09-03",
+                "salePrice": 766000,
+                "adjustedPrice": 790000,
+                "monthsBeforeValuation": 4,
+                "miles": 0.35
+              },
+              {
+                "parcelId": "2209903020",
+                "saleDate": "2024-06-20",
+                "salePrice": 786000,
+                "adjustedPrice": 810000,
+                "monthsBeforeValuation": 6.4,
+                "miles": 0.4
+              },
+              {
+                "parcelId": "2209903030",
+                "saleDate": "2024-04-02",
+                "salePrice": 825000,
+                "adjustedPrice": 850000,
+                "monthsBeforeValuation": 9,
+                "miles": 0.55
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

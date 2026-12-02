@@ -1,0 +1,22 @@
+{
+  "fixture": {
+    "id": "f07a-parcel-not-found",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "A well-formed parcel id (ward 01, leading zero kept) found in neither the local extract nor the citywide records."
+  },
+  "data": {
+    "contractVersion": "0.1",
+    "toolCallId": "call_fixture0007",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "lookupParcel",
+    "result": {
+      "status": "not-found",
+      "searched": [
+        "local-extract",
+        "analyze-boston-ckan"
+      ]
+    }
+  }
+}

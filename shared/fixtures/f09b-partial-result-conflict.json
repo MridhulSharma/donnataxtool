@@ -1,0 +1,164 @@
+{
+  "fixture": {
+    "id": "f09b-partial-result-conflict",
+    "contract": "AgentEvent",
+    "synthetic": true,
+    "description": "partial-result: the record figure and the homeowner figure are both stated, each attributed. A valuation recomputed on the homeowner figure was withheld."
+  },
+  "data": {
+    "contractVersion": "0.1",
+    "eventId": "evt_fixture0005",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "sequence": 5,
+    "emittedAt": "2026-12-02T15:00:35-05:00",
+    "type": "partial-result",
+    "claims": [
+      {
+        "claimId": "clm_f09_record_area",
+        "evidenceIds": [
+          "ev_f09_record"
+        ],
+        "type": "recorded-attribute",
+        "parcelId": "2209990040",
+        "fiscalYear": 2026,
+        "attribute": {
+          "field": "floor-area",
+          "value": {
+            "unit": "sq-ft",
+            "amount": 2800
+          },
+          "areaSource": "living"
+        }
+      },
+      {
+        "claimId": "clm_f09_stated_area",
+        "evidenceIds": [
+          "ev_f09_statement"
+        ],
+        "type": "homeowner-statement",
+        "topic": "floor-area",
+        "attribution": "homeowner-reported",
+        "verified": false
+      }
+    ],
+    "evidence": [
+      {
+        "evidenceId": "ev_f09_record",
+        "investigationId": "inv_fixture0001",
+        "issuedOn": "2026-12-02",
+        "limitations": [
+          "synthetic-data"
+        ],
+        "type": "property-record",
+        "scope": {
+          "kind": "parcel",
+          "parcelId": "2209990040",
+          "fiscalYear": 2026
+        },
+        "provenance": {
+          "kind": "public-record",
+          "dataset": {
+            "source": "synthetic-fixture",
+            "datasetVersion": "synthetic.local-02134.fy2026",
+            "fiscalYear": 2026,
+            "valuationDate": "2025-01-01",
+            "hasSalePrices": true
+          }
+        },
+        "data": {
+          "address": "synthetic address",
+          "zip": "02134",
+          "landUse": "R1",
+          "landUseDescription": "SINGLE FAM DWELLING",
+          "floorArea": 2800,
+          "areaSource": "living",
+          "yearBuilt": 1910,
+          "yearRemodelled": null,
+          "condition": "A",
+          "assessedTotal": 750000,
+          "assessedLand": null,
+          "assessedBuilding": null,
+          "grossTax": null,
+          "residentialExemptionApplied": false,
+          "ownerOccupiedOnRecord": false,
+          "lotArea": 3000,
+          "bedrooms": 3,
+          "bathrooms": 1.5,
+          "units": 1,
+          "valuationDate": "2025-01-01"
+        }
+      },
+      {
+        "evidenceId": "ev_f09_statement",
+        "investigationId": "inv_fixture0001",
+        "issuedOn": "2026-12-02",
+        "limitations": [
+          "synthetic-data",
+          "unverified-homeowner-statement"
+        ],
+        "type": "homeowner-statement",
+        "scope": {
+          "kind": "parcel",
+          "parcelId": "2209990040",
+          "fiscalYear": 2026
+        },
+        "provenance": {
+          "kind": "homeowner-statement",
+          "statementId": "stm_fixture0001"
+        },
+        "data": {
+          "statementId": "stm_fixture0001",
+          "recordedOn": "2026-12-02",
+          "parcelId": "2209990040",
+          "verification": "unverified",
+          "topic": "floor-area",
+          "value": {
+            "squareFeet": 1100
+          }
+        }
+      }
+    ],
+    "verification": {
+      "contractVersion": "0.1",
+      "verificationId": "ver_fixture0009",
+      "investigationId": "inv_fixture0001",
+      "status": "pass",
+      "claimIds": [
+        "clm_f09_record_area",
+        "clm_f09_stated_area"
+      ],
+      "deterministic": {
+        "status": "pass",
+        "verifierVersion": "c02-fixture"
+      },
+      "semantic": {
+        "status": "not-run",
+        "criticVersion": null
+      },
+      "findings": [
+        {
+          "claimId": "clm_f09_record_area",
+          "layer": "deterministic",
+          "verdict": "pass",
+          "reasons": [],
+          "evidenceIds": []
+        },
+        {
+          "claimId": "clm_f09_stated_area",
+          "layer": "deterministic",
+          "verdict": "pass",
+          "reasons": [],
+          "evidenceIds": []
+        }
+      ],
+      "checkedAt": "2026-12-02T15:04:05-05:00"
+    },
+    "incomplete": {
+      "reasons": [
+        "claims-withheld"
+      ],
+      "withheldClaimCount": 1
+    }
+  }
+}

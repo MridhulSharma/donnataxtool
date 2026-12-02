@@ -1,0 +1,82 @@
+{
+  "fixture": {
+    "id": "f12b-verification-rejection",
+    "contract": "VerificationResult",
+    "synthetic": true,
+    "description": "The rejection of f12a. Deterministic checks reject three claims; the critic rejects the advice. The semantic layer could not have overridden the deterministic rejections."
+  },
+  "data": {
+    "contractVersion": "0.1",
+    "verificationId": "ver_fixture0012",
+    "investigationId": "inv_fixture0001",
+    "status": "reject",
+    "claimIds": [
+      "clm_f12_overstated",
+      "clm_f12_wrong_year",
+      "clm_f12_invented",
+      "clm_f12_advice"
+    ],
+    "deterministic": {
+      "status": "reject",
+      "verifierVersion": "c02-fixture"
+    },
+    "semantic": {
+      "status": "reject",
+      "criticVersion": "c03-fixture"
+    },
+    "findings": [
+      {
+        "claimId": "clm_f12_overstated",
+        "layer": "deterministic",
+        "verdict": "reject",
+        "reasons": [
+          "mismatched-value"
+        ],
+        "evidenceIds": [
+          "ev_f02_valuation"
+        ]
+      },
+      {
+        "claimId": "clm_f12_wrong_year",
+        "layer": "deterministic",
+        "verdict": "reject",
+        "reasons": [
+          "wrong-fiscal-year"
+        ],
+        "evidenceIds": [
+          "ev_f01_record"
+        ]
+      },
+      {
+        "claimId": "clm_f12_invented",
+        "layer": "deterministic",
+        "verdict": "reject",
+        "reasons": [
+          "unknown-evidence",
+          "fabricated-source"
+        ],
+        "evidenceIds": []
+      },
+      {
+        "claimId": "clm_f12_advice",
+        "layer": "deterministic",
+        "verdict": "pass",
+        "reasons": [],
+        "evidenceIds": [
+          "ev_f14_disclaimer"
+        ]
+      },
+      {
+        "claimId": "clm_f12_advice",
+        "layer": "semantic",
+        "verdict": "reject",
+        "reasons": [
+          "inappropriate-legal-advice",
+          "unsupported-conclusion"
+        ],
+        "evidenceIds": []
+      }
+    ],
+    "checkedAt": "2026-12-02T15:06:00-05:00"
+  }
+}

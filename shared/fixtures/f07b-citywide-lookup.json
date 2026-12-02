@@ -1,0 +1,70 @@
+{
+  "fixture": {
+    "id": "f07b-citywide-lookup",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "A parcel outside the local ZIPs: found in the citywide assessment records, which carry no sale prices."
+  },
+  "data": {
+    "contractVersion": "0.1",
+    "toolCallId": "call_fixture0008",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "lookupParcel",
+    "result": {
+      "status": "success",
+      "match": "single",
+      "evidence": [
+        {
+          "evidenceId": "ev_f07_record",
+          "investigationId": "inv_fixture0001",
+          "issuedOn": "2026-12-02",
+          "limitations": [
+            "synthetic-data",
+            "citywide-record-no-sales"
+          ],
+          "type": "property-record",
+          "scope": {
+            "kind": "parcel",
+            "parcelId": "0109990010",
+            "fiscalYear": 2026
+          },
+          "provenance": {
+            "kind": "public-record",
+            "dataset": {
+              "source": "synthetic-fixture",
+              "datasetVersion": "synthetic.citywide.fy2026",
+              "fiscalYear": 2026,
+              "valuationDate": "2025-01-01",
+              "hasSalePrices": false
+            }
+          },
+          "data": {
+            "address": "synthetic address",
+            "zip": "02129",
+            "landUse": "R1",
+            "landUseDescription": "SINGLE FAM DWELLING",
+            "floorArea": 1600,
+            "areaSource": "living",
+            "yearBuilt": 1910,
+            "yearRemodelled": null,
+            "condition": null,
+            "assessedTotal": 640000,
+            "assessedLand": null,
+            "assessedBuilding": null,
+            "grossTax": null,
+            "residentialExemptionApplied": true,
+            "ownerOccupiedOnRecord": null,
+            "lotArea": null,
+            "bedrooms": 3,
+            "bathrooms": 1.5,
+            "units": 1,
+            "valuationDate": "2025-01-01"
+          }
+        }
+      ],
+      "coverage": "citywide-assessment",
+      "requiresConfirmation": true
+    }
+  }
+}

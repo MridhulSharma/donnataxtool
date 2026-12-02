@@ -1,0 +1,83 @@
+{
+  "fixture": {
+    "id": "f11c-timeline-from-filing-date",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "appealTimeline once the homeowner reports filing on 2027-01-20: every date counts from that day, not from February 1."
+  },
+  "data": {
+    "contractVersion": "0.1",
+    "toolCallId": "call_fixture0014",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "appealTimeline",
+    "result": {
+      "status": "success",
+      "evidence": [
+        {
+          "evidenceId": "ev_f11_timeline",
+          "investigationId": "inv_fixture0001",
+          "issuedOn": "2026-12-02",
+          "limitations": [
+            "synthetic-data",
+            "unverified-homeowner-statement"
+          ],
+          "type": "appeal-timeline",
+          "scope": {
+            "kind": "parcel",
+            "parcelId": "2209990000",
+            "fiscalYear": 2027
+          },
+          "provenance": {
+            "kind": "deterministic-calculation",
+            "calculation": "deadline.appealTimeline",
+            "dataset": null,
+            "legalSource": {
+              "legalSourceId": "legal.ASSESSORS_MONTHS",
+              "factsChecked": "2026-11-15"
+            },
+            "inputs": [
+              "ev_f11_filed"
+            ]
+          },
+          "data": {
+            "filedOn": "2027-01-20",
+            "deemedDeniedOn": "2027-04-20",
+            "writtenDenialOn": null,
+            "atbPetitionBy": "2027-07-20",
+            "atbCountedFrom": "deemed-denial"
+          }
+        },
+        {
+          "evidenceId": "ev_f11_filed",
+          "investigationId": "inv_fixture0001",
+          "issuedOn": "2027-01-21",
+          "limitations": [
+            "synthetic-data",
+            "unverified-homeowner-statement"
+          ],
+          "type": "homeowner-statement",
+          "scope": {
+            "kind": "parcel",
+            "parcelId": "2209990000",
+            "fiscalYear": 2027
+          },
+          "provenance": {
+            "kind": "homeowner-statement",
+            "statementId": "stm_fixture0003"
+          },
+          "data": {
+            "statementId": "stm_fixture0003",
+            "recordedOn": "2027-01-21",
+            "parcelId": "2209990000",
+            "verification": "unverified",
+            "topic": "filed-on",
+            "value": {
+              "date": "2027-01-20"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

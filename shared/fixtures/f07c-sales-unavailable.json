@@ -1,0 +1,20 @@
+{
+  "fixture": {
+    "id": "f07c-sales-unavailable",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "valueBySales for a citywide-only parcel: unavailable, because no sales are held for its ZIP. Not an estimate of zero, not a failure of the parcel."
+  },
+  "data": {
+    "contractVersion": "0.1",
+    "toolCallId": "call_fixture0009",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "valueBySales",
+    "result": {
+      "status": "unavailable",
+      "reason": "no-sales-coverage",
+      "retryable": false
+    }
+  }
+}
