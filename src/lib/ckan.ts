@@ -138,25 +138,44 @@ export function fiscalYearOf(resource: PackageResource, now: Date = new Date()):
 }
 
 /**
- * The calendar year written in a CKAN `created` value, e.g. `2018-07-02` or
- * `2018-07-02T14:22:11.123456`, or null if it is missing or not a real date.
+ * A CKAN `created` value: a date, optionally followed by a time and an offset.
+ *
+ *   2018-07-02
+ *   2018-07-02T14:22:11.123456      (CKAN's own form: no offset)
+ *   2018-07-02 14:22:11
+ *   2018-07-02T14:22:11Z, ...+09:00, ...-0500
+ *
+ * The whole value must match. Hours, minutes and seconds are range-checked
+ * below, and so is the offset (at most 14 hours, as real zones are).
+ */
+const CREATED_FORMAT =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|([+-])(\d{2}):?(\d{2}))?)?$/
+
+/**
+ * The calendar year written in a CKAN `created` value, or null if the value is
+ * missing, malformed anywhere, or names a date or time that does not exist.
  *
  * The year is taken from the text, never through `new Date(...)`, because the
  * result of that depends on the reader's zone: a date-only string is parsed as
- * UTC midnight (so `getFullYear()` gives the year before, anywhere west of
- * UTC), and a timestamp without an offset is parsed as local time (so
- * `getUTCFullYear()` gives the year after, anywhere east of UTC on 1 January).
+ * UTC midnight, so `getFullYear()` gives the year before anywhere west of UTC;
+ * and a timestamp without an offset is parsed as local time, so
+ * `getUTCFullYear()` gives the year before anywhere east of UTC (1 January at
+ * 00:00 in Tokyo is still 31 December in UTC). An offset, when present, is
+ * validated but not applied: the year is the one the source wrote.
  */
 export function createdYearOf(created: string | null | undefined): number | null {
   if (typeof created !== 'string') return null
-  const match = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/.exec(created.trim())
+  const match = CREATED_FORMAT.exec(created.trim())
   if (!match) return null
-  const [year, month, day] = match.slice(1).map(Number)
-  // Reject a day that does not exist, e.g. 2020-02-30 or 2020-13-01.
+  const [year, month, day] = match.slice(1, 4).map(Number)
+  // Reject a day that does not exist, e.g. 2021-02-29 or 2020-13-01.
   const probe = new Date(Date.UTC(year, month - 1, day))
   if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) {
     return null
   }
+  const [hour, minute, second] = [match[4], match[5], match[6]].map((part) => Number(part ?? 0))
+  if (hour > 23 || minute > 59 || second > 59) return null
+  if (match[7] !== undefined && (Number(match[8]) > 14 || Number(match[9]) > 59)) return null
   return year
 }
 

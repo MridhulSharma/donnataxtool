@@ -38,7 +38,8 @@ describe('finding the right fiscal year table', () => {
     // Date only: was parsed as UTC midnight, so the year before west of UTC.
     expect(fiscalYearOf({ ...noYear, created: '2020-01-01' }, at)).toBe(2020)
     // No offset: parsed as local time, so reading it with getUTCFullYear()
-    // instead would give the year before east of UTC (e.g. Asia/Tokyo).
+    // would give the year before east of UTC (00:00 in Tokyo is still
+    // 31 December in UTC).
     expect(fiscalYearOf({ ...noYear, created: '2020-01-01T00:00:00' }, at)).toBe(2020)
     expect(fiscalYearOf({ ...noYear, created: '2020-01-01T00:00:00.000000' }, at)).toBe(2020)
     // The last moment of a year stays in that year.
@@ -49,6 +50,44 @@ describe('finding the right fiscal year table', () => {
     expect(createdYearOf('2020-01-01T00:30:00Z')).toBe(2020)
     expect(createdYearOf('2019-12-31T22:00:00-05:00')).toBe(2019)
     expect(createdYearOf('2024-02-29')).toBe(2024)
+    // Offsets east and west at the limits of real zones, both offset spellings,
+    // and fractional seconds with or without a zone.
+    expect(createdYearOf('2020-01-01T00:30:00+14:00')).toBe(2020)
+    expect(createdYearOf('2019-12-31T23:30:00-12:00')).toBe(2019)
+    expect(createdYearOf('2019-12-31T23:59:59-0500')).toBe(2019)
+    expect(createdYearOf('2020-01-01T00:00:00.123456Z')).toBe(2020)
+    expect(createdYearOf('2020-01-01T23:59')).toBe(2020)
+  })
+
+  it('has no year when the time or offset after a real date is malformed', () => {
+    for (const created of [
+      '2020-01-01T',
+      '2020-01-01 ',
+      '2020-01-01Tgarbage',
+      '2020-01-01 garbage',
+      '2020-01-01T12',
+      '2020-01-01T1:00:00',
+      '2020-01-01T24:00:00',
+      '2020-01-01T99:99:99',
+      '2020-01-01T12:60:00',
+      '2020-01-01T12:00:60',
+      '2020-01-01T12:00:99',
+      '2020-01-01T12:00:00.',
+      '2020-01-01T12:00:00.1234567890',
+      '2020-01-01T12:00:00+99:99',
+      '2020-01-01T12:00:00+15:00',
+      '2020-01-01T12:00:00+05:60',
+      '2020-01-01T12:00:00+5:00',
+      '2020-01-01T12:00:00+05',
+      '2020-01-01T12:00:00Zgarbage',
+      '2020-01-01T12:00:00ZZ',
+      '2020-01-01T12:00:00 Z',
+    ]) {
+      // A trailing space alone is trimmed, so '2020-01-01 ' is valid; the
+      // rest name a time or offset that is not one.
+      if (created === '2020-01-01 ') expect(createdYearOf(created)).toBe(2020)
+      else expect(createdYearOf(created), created).toBeNull()
+    }
   })
 
   it('has no year when the created date is missing', () => {
@@ -169,6 +208,30 @@ describe('fetching a whole cohort', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('a malformed created date cannot outrank a table named for its fiscal year', async () => {
+    // Before the full format was checked, '2027-01-01Tgarbage' read as 2027
+    // and this unnamed table won over the real FY2026 one.
+    vi.resetModules()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          success: true,
+          result: {
+            resources: [
+              { id: 'real', name: 'fy2026-property-assessment.csv', datastore_active: true },
+              { id: 'bad', name: 'fullpropassess.csv', created: '2027-01-01Tgarbage', datastore_active: true },
+              { id: 'worse', name: 'fullpropassess.csv', created: '2028-02-30', datastore_active: true },
+            ],
+          },
+        }),
+      })),
+    )
+    const { resolveAssessmentResource } = await import('../ckan')
+    expect(await resolveAssessmentResource()).toEqual({ resourceId: 'real', fiscalYear: 2026 })
   })
 
   it('pages until the match is exhausted', async () => {
