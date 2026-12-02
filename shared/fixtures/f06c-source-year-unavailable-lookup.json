@@ -1,0 +1,112 @@
+{
+  "fixture": {
+    "id": "f06c-source-year-unavailable-lookup",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "FY2027 requested: the local extract holds only FY2026, the citywide records hold FY2027. Found citywide, without sale prices; the local FY2026 record is not relabelled."
+  },
+  "data": {
+    "contractVersion": "0.2",
+    "toolCallId": "call_fixture0016",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "lookupParcel",
+    "result": {
+      "status": "success",
+      "match": "single",
+      "coverage": "citywide-assessment",
+      "requiresConfirmation": true,
+      "evidence": [
+        {
+          "evidenceId": "ev_f06c_record",
+          "investigationId": "inv_fixture0001",
+          "issuedOn": "2026-12-02",
+          "limitations": [
+            "synthetic-data",
+            "citywide-record-no-sales"
+          ],
+          "type": "property-record",
+          "scope": {
+            "kind": "parcel",
+            "parcelId": "2209990000",
+            "fiscalYear": 2027
+          },
+          "provenance": {
+            "kind": "public-record",
+            "dataset": {
+              "source": "synthetic-fixture",
+              "datasetVersion": "synthetic.citywide.fy2027",
+              "fiscalYear": 2027,
+              "valuationDate": "2026-01-01",
+              "hasSalePrices": false
+            }
+          },
+          "data": {
+            "address": "synthetic address",
+            "zip": "02134",
+            "landUse": "R1",
+            "landUseDescription": "SINGLE FAM DWELLING",
+            "floorArea": 1600,
+            "areaSource": "living",
+            "yearBuilt": 1910,
+            "yearRemodelled": null,
+            "condition": null,
+            "assessedTotal": 1190000,
+            "assessedLand": null,
+            "assessedBuilding": null,
+            "grossTax": null,
+            "residentialExemptionApplied": true,
+            "ownerOccupiedOnRecord": null,
+            "lotArea": null,
+            "bedrooms": 3,
+            "bathrooms": 1.5,
+            "units": 1,
+            "valuationDate": "2026-01-01"
+          }
+        },
+        {
+          "evidenceId": "ev_f06c_outcome",
+          "investigationId": "inv_fixture0001",
+          "issuedOn": "2026-12-02",
+          "limitations": [
+            "synthetic-data"
+          ],
+          "type": "parcel-lookup-outcome",
+          "scope": {
+            "kind": "parcel",
+            "parcelId": "2209990000",
+            "fiscalYear": 2027
+          },
+          "provenance": {
+            "kind": "tool-outcome",
+            "toolCallId": "call_fixture0016",
+            "tool": "lookupParcel"
+          },
+          "data": {
+            "sources": [
+              {
+                "source": "local-extract",
+                "status": "year-unavailable",
+                "availableFiscalYears": [
+                  2026
+                ]
+              },
+              {
+                "source": "analyze-boston-ckan",
+                "status": "found",
+                "dataset": {
+                  "source": "synthetic-fixture",
+                  "datasetVersion": "synthetic.citywide.fy2027",
+                  "fiscalYear": 2027,
+                  "valuationDate": "2026-01-01",
+                  "hasSalePrices": false
+                }
+              }
+            ],
+            "conclusion": "found"
+          }
+        }
+      ]
+    }
+  }
+}

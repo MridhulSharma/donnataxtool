@@ -1,0 +1,50 @@
+{
+  "fixture": {
+    "id": "f07e-citywide-unreachable-outcome",
+    "contract": "Evidence",
+    "synthetic": true,
+    "description": "The outcome f07e cites: a local miss and an unreachable citywide source. Conclusion absence-not-established."
+  },
+  "data": {
+    "evidenceId": "ev_f07e_outcome",
+    "investigationId": "inv_fixture0001",
+    "issuedOn": "2026-12-02",
+    "limitations": [
+      "synthetic-data",
+      "local-absence-not-citywide",
+      "absence-not-established"
+    ],
+    "type": "parcel-lookup-outcome",
+    "scope": {
+      "kind": "parcel",
+      "parcelId": "0109990020",
+      "fiscalYear": 2026
+    },
+    "provenance": {
+      "kind": "tool-outcome",
+      "toolCallId": "call_fixture0017",
+      "tool": "lookupParcel"
+    },
+    "data": {
+      "sources": [
+        {
+          "source": "local-extract",
+          "status": "absent",
+          "dataset": {
+            "source": "synthetic-fixture",
+            "datasetVersion": "synthetic.local-02134.fy2026",
+            "fiscalYear": 2026,
+            "valuationDate": "2025-01-01",
+            "hasSalePrices": true
+          }
+        },
+        {
+          "source": "analyze-boston-ckan",
+          "status": "unavailable",
+          "reason": "source-unreachable"
+        }
+      ],
+      "conclusion": "absence-not-established"
+    }
+  }
+}

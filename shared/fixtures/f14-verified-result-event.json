@@ -6,12 +6,12 @@
     "description": "verified-result for the above-range parcel, FY2026 (historical on 2026-12-02: its filing deadline has passed). Every claim is covered by a passing verification."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "eventId": "evt_fixture0009",
     "sessionId": "ses_fixture0001",
     "investigationId": "inv_fixture0001",
     "sequence": 9,
-    "emittedAt": "2026-12-02T15:01:03-05:00",
+    "emittedAt": "2026-12-02T15:10:09-05:00",
     "type": "verified-result",
     "claims": [
       {
@@ -369,7 +369,7 @@
       }
     ],
     "verification": {
-      "contractVersion": "0.1",
+      "contractVersion": "0.2",
       "verificationId": "ver_fixture0014",
       "investigationId": "inv_fixture0001",
       "status": "pass",
@@ -397,56 +397,80 @@
           "layer": "deterministic",
           "verdict": "pass",
           "reasons": [],
-          "evidenceIds": []
+          "evidenceIds": [
+            "ev_f01_record"
+          ],
+          "explanationDigest": null
         },
         {
           "claimId": "clm_f14_range",
           "layer": "deterministic",
           "verdict": "pass",
           "reasons": [],
-          "evidenceIds": []
+          "evidenceIds": [
+            "ev_f02_valuation"
+          ],
+          "explanationDigest": null
         },
         {
           "claimId": "clm_f14_count",
           "layer": "deterministic",
           "verdict": "pass",
           "reasons": [],
-          "evidenceIds": []
+          "evidenceIds": [
+            "ev_f02_valuation"
+          ],
+          "explanationDigest": null
         },
         {
           "claimId": "clm_f14_position",
           "layer": "deterministic",
           "verdict": "pass",
           "reasons": [],
-          "evidenceIds": []
+          "evidenceIds": [
+            "ev_f02_valuation"
+          ],
+          "explanationDigest": null
         },
         {
           "claimId": "clm_f14_difference",
           "layer": "deterministic",
           "verdict": "pass",
           "reasons": [],
-          "evidenceIds": []
+          "evidenceIds": [
+            "ev_f02_valuation"
+          ],
+          "explanationDigest": null
         },
         {
           "claimId": "clm_f14_deadline",
           "layer": "deterministic",
           "verdict": "pass",
           "reasons": [],
-          "evidenceIds": []
+          "evidenceIds": [
+            "ev_f14_deadline"
+          ],
+          "explanationDigest": null
         },
         {
           "claimId": "clm_f14_fee",
           "layer": "deterministic",
           "verdict": "pass",
           "reasons": [],
-          "evidenceIds": []
+          "evidenceIds": [
+            "ev_f14_fee"
+          ],
+          "explanationDigest": null
         },
         {
           "claimId": "clm_f14_disclaimer",
           "layer": "deterministic",
           "verdict": "pass",
           "reasons": [],
-          "evidenceIds": []
+          "evidenceIds": [
+            "ev_f14_disclaimer"
+          ],
+          "explanationDigest": null
         },
         {
           "claimId": "clm_f14_position",
@@ -455,10 +479,70 @@
           "reasons": [],
           "evidenceIds": [
             "ev_f02_valuation"
-          ]
+          ],
+          "explanationDigest": "34916ecaa084d7263aaf3a8f18a4dc5dc6b227042e2e89cbd9862e58f18538e9"
         }
       ],
-      "checkedAt": "2026-12-02T15:04:05-05:00"
+      "binding": {
+        "method": "rfc8785-sha256",
+        "claims": [
+          {
+            "claimId": "clm_f14_assessed",
+            "digest": "0da9cc1b8c890567217891794284d4c12717c497641e6260bca4673d3e6824c4"
+          },
+          {
+            "claimId": "clm_f14_range",
+            "digest": "ff359fcedfbf2c5cf54cfff374af5da2ee458d1b7d500e5752990adddcb5a2df"
+          },
+          {
+            "claimId": "clm_f14_count",
+            "digest": "c15dc03decce44c54bc04861043cbb5ac2be1bc69968abb7eedd8432dcc2c4f8"
+          },
+          {
+            "claimId": "clm_f14_position",
+            "digest": "39051a62985d71588a32937af7443e70b9a8648596640654666d0cfd4e3f68fd"
+          },
+          {
+            "claimId": "clm_f14_difference",
+            "digest": "b723455658d654e721b25856d70fe85ad6cfacc95a74af1bccd8e4c4d8c82f27"
+          },
+          {
+            "claimId": "clm_f14_deadline",
+            "digest": "206d3d76d2f56980bbc74dfbb93111e2a0584af729a10682966363b60893a14f"
+          },
+          {
+            "claimId": "clm_f14_fee",
+            "digest": "dabd62bdaeafb8285ca3cbae8d91f71db25e97241f8b31d0e54181e3ac783a0c"
+          },
+          {
+            "claimId": "clm_f14_disclaimer",
+            "digest": "306d4b6389731e9e324f8dacaf1ca67529aee4314ab3cec582e1b0c874c4bf20"
+          }
+        ],
+        "evidence": [
+          {
+            "evidenceId": "ev_f01_record",
+            "digest": "1578793d7ade60424b4f8c4ea9a3b4c289ad87a9aaaa67735a9ee796ad67ae4a"
+          },
+          {
+            "evidenceId": "ev_f02_valuation",
+            "digest": "14f940c1cd3e600c96d9f072f6ca179c19fdc34999cb1d4b054b358ad9fe0f96"
+          },
+          {
+            "evidenceId": "ev_f14_deadline",
+            "digest": "bbe6e12132487e2da7708444c32cc07249053f15bed2cf12bf88b43d924e2fb4"
+          },
+          {
+            "evidenceId": "ev_f14_fee",
+            "digest": "5f337afd41ba716a2236caf3c7ecb855c9d329103c3201171b306c16f5856a5b"
+          },
+          {
+            "evidenceId": "ev_f14_disclaimer",
+            "digest": "9d2b7cb46b700284dae14ad2987d93a3e47dc571dcfd783902317187d1587d1d"
+          }
+        ]
+      },
+      "checkedAt": "2026-12-02T15:09:30-05:00"
     }
   }
 }

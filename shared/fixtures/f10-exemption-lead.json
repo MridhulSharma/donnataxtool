@@ -3,10 +3,10 @@
     "id": "f10-exemption-lead",
     "contract": "ToolResult",
     "synthetic": true,
-    "description": "exemptionLeads: the residential exemption is missing on the record and the homeowner says they live there. A lead to look into, not a determination of eligibility."
+    "description": "exemptionLeads: the residential exemption is missing on the record and the homeowner says they live there (f10b). A lead to look into, not a determination of eligibility."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "toolCallId": "call_fixture0011",
     "sessionId": "ses_fixture0001",
     "investigationId": "inv_fixture0001",
@@ -41,7 +41,7 @@
             },
             "legalSource": null,
             "inputs": [
-              "ev_f09_statement"
+              "ev_f10_occupied"
             ]
           },
           "data": {

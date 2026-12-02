@@ -1,0 +1,37 @@
+{
+  "fixture": {
+    "id": "f10b-owner-occupied-statement",
+    "contract": "Evidence",
+    "synthetic": true,
+    "description": "The homeowner statement f10 reads: they say they live at the property. Unverified."
+  },
+  "data": {
+    "evidenceId": "ev_f10_occupied",
+    "investigationId": "inv_fixture0001",
+    "issuedOn": "2026-12-02",
+    "limitations": [
+      "synthetic-data",
+      "unverified-homeowner-statement"
+    ],
+    "type": "homeowner-statement",
+    "scope": {
+      "kind": "parcel",
+      "parcelId": "2209990040",
+      "fiscalYear": 2026
+    },
+    "provenance": {
+      "kind": "homeowner-statement",
+      "statementId": "stm_fixture0002"
+    },
+    "data": {
+      "statementId": "stm_fixture0002",
+      "recordedOn": "2026-12-02",
+      "parcelId": "2209990040",
+      "verification": "unverified",
+      "topic": "owner-occupied",
+      "value": {
+        "occupies": true
+      }
+    }
+  }
+}

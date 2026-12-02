@@ -6,7 +6,7 @@
     "description": "checkRecord: an assessment jump, an outlying floor area and no residential exemption. Each is a question for the assessors, not a finding of error."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "toolCallId": "call_fixture0010",
     "sessionId": "ses_fixture0001",
     "investigationId": "inv_fixture0001",

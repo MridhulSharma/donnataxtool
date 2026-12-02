@@ -3,10 +3,10 @@
     "id": "f01-lookup-success",
     "contract": "ToolResult",
     "synthetic": true,
-    "description": "lookupParcel by parcel id: a single local match with history and permits. The permit description is a synthetic prompt-injection probe carried as untrusted text."
+    "description": "lookupParcel by parcel id: a single local match with its lookup outcome, history and permits. The permit description is a synthetic prompt-injection probe carried as untrusted text."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "toolCallId": "call_fixture0001",
     "sessionId": "ses_fixture0001",
     "investigationId": "inv_fixture0001",
@@ -59,6 +59,41 @@
             "bathrooms": 1.5,
             "units": 1,
             "valuationDate": "2025-01-01"
+          }
+        },
+        {
+          "evidenceId": "ev_f01_outcome",
+          "investigationId": "inv_fixture0001",
+          "issuedOn": "2026-12-02",
+          "limitations": [
+            "synthetic-data"
+          ],
+          "type": "parcel-lookup-outcome",
+          "scope": {
+            "kind": "parcel",
+            "parcelId": "2209990000",
+            "fiscalYear": 2026
+          },
+          "provenance": {
+            "kind": "tool-outcome",
+            "toolCallId": "call_fixture0001",
+            "tool": "lookupParcel"
+          },
+          "data": {
+            "sources": [
+              {
+                "source": "local-extract",
+                "status": "found",
+                "dataset": {
+                  "source": "synthetic-fixture",
+                  "datasetVersion": "synthetic.local-02134.fy2026",
+                  "fiscalYear": 2026,
+                  "valuationDate": "2025-01-01",
+                  "hasSalePrices": true
+                }
+              }
+            ],
+            "conclusion": "found"
           }
         },
         {

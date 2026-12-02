@@ -39,7 +39,9 @@ import {
   MoneyValue,
   ParcelId,
   RangePosition,
+  SALES_MINIMUM_COMPARABLES,
   SquareFeet,
+  EQUITY_MINIMUM_COMPARABLES,
 } from './primitives'
 
 const ModelExplanation = z.strictObject({
@@ -190,14 +192,56 @@ const HomeownerStatementClaim = z.strictObject({
   verified: z.literal(false),
 })
 
-/** A statement that Donna cannot say something. Carries no estimate, range or position. */
-const InsufficientEvidenceClaim = z.strictObject({
-  ...base,
-  type: z.literal('insufficient-evidence'),
-  subject: z.enum(['sales-valuation', 'equity-comparison', 'appeal-timeline', 'parcel-lookup', 'requested-fiscal-year']),
-  found: Count.nullable(),
-  needed: Count.nullable(),
-})
+/**
+ * A statement that Donna cannot say something. Carries no estimate, range or
+ * position. Each subject has trusted evidence to cite (C-02 checks which):
+ *
+ *   sales-valuation    a sales-valuation with status insufficient-sales, OR a
+ *                      property-record whose dataset has no sale prices
+ *   equity-comparison  an equity-comparison with status insufficient-data
+ *   appeal-timeline    an appeal-timeline with status awaiting-filing-date
+ *
+ * What a parcel lookup could not find is a `parcel-lookup-outcome` claim.
+ */
+const InsufficientEvidenceClaim = z
+  .strictObject({
+    ...base,
+    type: z.literal('insufficient-evidence'),
+    subject: z.enum(['sales-valuation', 'equity-comparison', 'appeal-timeline']),
+    found: Count.nullable(),
+    needed: Count.nullable(),
+  })
+  .superRefine((c, ctx) => {
+    if ((c.found === null) !== (c.needed === null)) {
+      ctx.addIssue({ code: 'custom', path: ['found'], message: 'State both counts or neither.' })
+    }
+    if (c.found !== null && c.needed !== null && !(c.found < c.needed)) {
+      ctx.addIssue({ code: 'custom', path: ['found'], message: 'Insufficient means fewer found than needed.' })
+    }
+    const minimum = c.subject === 'sales-valuation' ? SALES_MINIMUM_COMPARABLES : c.subject === 'equity-comparison' ? EQUITY_MINIMUM_COMPARABLES : null
+    if (c.needed !== null && c.needed !== minimum) {
+      ctx.addIssue({ code: 'custom', path: ['needed'], message: minimum === null ? 'A timeline counts nothing.' : `This analysis needs ${minimum}.` })
+    }
+  })
+
+/**
+ * What a parcel lookup established when it did not find the parcel. Must equal
+ * the `conclusion` of the parcel-lookup-outcome evidence it cites; C-02 rejects
+ * "absent" resting on an outcome that only established a local miss.
+ */
+const ParcelLookupOutcomeClaim = z
+  .strictObject({
+    ...base,
+    type: z.literal('parcel-lookup-outcome'),
+    ...parcelYear,
+    conclusion: z.enum(['absent-from-authoritative-source', 'requested-year-unavailable', 'absence-not-established']),
+    /** The years the sources do hold; only for requested-year-unavailable. */
+    availableFiscalYears: z.array(FiscalYear).max(10),
+  })
+  .refine((c) => (c.conclusion === 'requested-year-unavailable') === (c.availableFiscalYears.length > 0), {
+    message: 'Available years are stated exactly when the requested year is unavailable.',
+    path: ['availableFiscalYears'],
+  })
 
 export const Claim = z.discriminatedUnion('type', [
   AssessedValueClaim,
@@ -214,6 +258,7 @@ export const Claim = z.discriminatedUnion('type', [
   LegalFactClaim,
   HomeownerStatementClaim,
   InsufficientEvidenceClaim,
+  ParcelLookupOutcomeClaim,
 ])
 export type Claim = z.infer<typeof Claim>
 export type ClaimType = Claim['type']

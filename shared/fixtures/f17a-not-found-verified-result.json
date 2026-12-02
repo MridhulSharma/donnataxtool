@@ -1,0 +1,124 @@
+{
+  "fixture": {
+    "id": "f17a-not-found-verified-result",
+    "contract": "AgentEvent",
+    "synthetic": true,
+    "description": "verified-result publishing a not-found: supported, because f07a-parcel-not-found-outcome shows the citywide source was searched completely."
+  },
+  "data": {
+    "contractVersion": "0.2",
+    "eventId": "evt_fixture0009",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "sequence": 9,
+    "emittedAt": "2026-12-02T15:10:09-05:00",
+    "type": "verified-result",
+    "claims": [
+      {
+        "claimId": "clm_f17_absent",
+        "evidenceIds": [
+          "ev_f07a_outcome"
+        ],
+        "type": "parcel-lookup-outcome",
+        "parcelId": "0109990000",
+        "fiscalYear": 2026,
+        "conclusion": "absent-from-authoritative-source",
+        "availableFiscalYears": []
+      }
+    ],
+    "evidence": [
+      {
+        "evidenceId": "ev_f07a_outcome",
+        "investigationId": "inv_fixture0001",
+        "issuedOn": "2026-12-02",
+        "limitations": [
+          "synthetic-data",
+          "local-absence-not-citywide"
+        ],
+        "type": "parcel-lookup-outcome",
+        "scope": {
+          "kind": "parcel",
+          "parcelId": "0109990000",
+          "fiscalYear": 2026
+        },
+        "provenance": {
+          "kind": "tool-outcome",
+          "toolCallId": "call_fixture0007",
+          "tool": "lookupParcel"
+        },
+        "data": {
+          "sources": [
+            {
+              "source": "local-extract",
+              "status": "absent",
+              "dataset": {
+                "source": "synthetic-fixture",
+                "datasetVersion": "synthetic.local-02134.fy2026",
+                "fiscalYear": 2026,
+                "valuationDate": "2025-01-01",
+                "hasSalePrices": true
+              }
+            },
+            {
+              "source": "analyze-boston-ckan",
+              "status": "absent",
+              "dataset": {
+                "source": "synthetic-fixture",
+                "datasetVersion": "synthetic.citywide.fy2026",
+                "fiscalYear": 2026,
+                "valuationDate": "2025-01-01",
+                "hasSalePrices": false
+              }
+            }
+          ],
+          "conclusion": "absent-from-authoritative-source"
+        }
+      }
+    ],
+    "verification": {
+      "contractVersion": "0.2",
+      "verificationId": "ver_fixture0017",
+      "investigationId": "inv_fixture0001",
+      "status": "pass",
+      "claimIds": [
+        "clm_f17_absent"
+      ],
+      "deterministic": {
+        "status": "pass",
+        "verifierVersion": "c02-fixture"
+      },
+      "semantic": {
+        "status": "not-run",
+        "criticVersion": null
+      },
+      "findings": [
+        {
+          "claimId": "clm_f17_absent",
+          "layer": "deterministic",
+          "verdict": "pass",
+          "reasons": [],
+          "evidenceIds": [
+            "ev_f07a_outcome"
+          ],
+          "explanationDigest": null
+        }
+      ],
+      "binding": {
+        "method": "rfc8785-sha256",
+        "claims": [
+          {
+            "claimId": "clm_f17_absent",
+            "digest": "e584af1e9ff6caee87ddc098158fa7178f5169779fac27997886562d66d0f3bf"
+          }
+        ],
+        "evidence": [
+          {
+            "evidenceId": "ev_f07a_outcome",
+            "digest": "a47e592b62a21c1b7f478604ab1ab52cdc843b882ec627dbac8d8d1233f4ceff"
+          }
+        ]
+      },
+      "checkedAt": "2026-12-02T15:09:30-05:00"
+    }
+  }
+}

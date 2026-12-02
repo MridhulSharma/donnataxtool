@@ -1,54 +1,90 @@
 # Agent contracts handoff (A-01)
 
-Contract version **`0.1`**. Contracts: `shared/contracts/`. Fixtures:
+Contract version **`0.2`**. Contracts: `shared/contracts/`. Fixtures:
 `shared/fixtures/`. Full reference: [AGENT_CONTRACTS.md](AGENT_CONTRACTS.md).
 Tool-by-tool mapping: [AGENT_TOOL_MAPPING.md](AGENT_TOOL_MAPPING.md).
 
-There is no path alias. Import relatively, from wherever your file is:
+**0.2 replaces the audited draft 0.1**, which was never published; `0.1` messages
+are refused. In short:
+
+- the parsers never throw and never echo input;
+- a publication must carry unique ids, exactly the verified claims, unchanged
+  content (checked by digest), and an individual semantic approval for every
+  explanation;
+- negative outcomes (not found, year not held, source unreachable, too few sales,
+  no filing date) are evidence that claims cite;
+- comparable minimums are pinned: 3 for sales, 5 for equity.
+
+Details: AGENT_CONTRACTS.md §2, "Changes in 0.2".
+
+There is no path alias. Import relatively, from wherever your file is. Every
+TypeScript block below compiles as it stands (`shared/tests/doc-examples.test.ts`
+checks them); adjust only the relative path.
 
 ```ts
 // from src/consoles/Something.tsx
 import { parseContractJson, type AgentEvent } from '../../shared/contracts'
 import { loadFixture } from '../../shared/fixtures'
+
+export const first: AgentEvent = loadFixture('f16-full-stream-above-range', 'AgentEventStream')[0]
+export const check = (text: string) => parseContractJson('AgentEvent', text)
 ```
 
 Both import cleanly under `tsconfig.app.json` as it stands; no config change is needed.
 
 ## Fixtures (all synthetic)
 
-Every fixture is invented: parcel ids checked not to match any record in
-`parcels.json`, a dataset whose source is `synthetic-fixture`, and the
-`synthetic-data` limitation on every evidence item. Legal figures in them (deadlines,
-fee, timeline) come from the real `deadline.ts` / `legal.ts` and are re-checked by
-`shared/tests/alignment.test.ts`. The case date throughout is **2026-12-02**, on
-which FY2026 is *historical* (its deadline was 2026-02-02).
+Every fixture is invented:
+
+- parcel ids checked not to match any record in `parcels.json` (a test enforces it);
+- a dataset whose source is `synthetic-fixture`;
+- the `synthetic-data` limitation on every evidence item.
+
+Legal figures in them (deadlines, fee, timeline) come from the real `deadline.ts`
+and `legal.ts`, and are re-checked by `shared/tests/alignment.test.ts`.
+
+The case date throughout is **2026-12-02**, on which FY2026 is *historical* (its
+deadline was 2026-02-02). The exception is `f11c`, a later session on 2027-01-21.
+
+An evidence id means the same content in every fixture that carries it, and every
+reference resolves, except the deliberately fabricated one in `f12a`. A test
+enforces both.
 
 | File | Contract | Scenario |
 | --- | --- | --- |
 | `f00-client-start-request` | ClientRequest | browser starts an investigation (leading-zero parcel id) |
-| `f01-lookup-success` | ToolResult | single local match + history + permits (permit text is a prompt-injection probe) |
+| `f01-lookup-success` | ToolResult | single local match + lookup outcome + history + permits (permit text is a prompt-injection probe) |
 | `f02-valuation-above-range` | ToolResult | assessed $1,150,000, range $900,000–$1,000,000 → above by $150,000 |
 | `f03-valuation-within-range` | ToolResult | within range |
 | `f04-valuation-below-range` | ToolResult | below range |
-| `f05a-valuation-insufficient-sales` | ToolResult | 2 sales found, 3 needed: abstains |
+| `f05a-valuation-insufficient-sales` | ToolResult | 2 sales found, 3 needed: abstains, citing f05b |
 | `f05b-valuation-abstention-evidence` | Evidence | the abstention record (counts only) |
-| `f06-year-mismatch` | ToolResult | FY2027 asked, FY2026 held |
-| `f07a-parcel-not-found` (+ `-request`) | ToolResult / ToolCallRequest | in neither source |
-| `f07b-citywide-lookup` | ToolResult | found citywide, no sales |
+| `f06-year-mismatch` | ToolResult | FY2027 asked, FY2026 held by both sources; cites f06b |
+| `f06b-year-mismatch-outcome` | Evidence | outcome: `requested-year-unavailable` |
+| `f06c-source-year-unavailable-lookup` | ToolResult | FY2027 asked: not in the local extract, found citywide (no sales) |
+| `f07a-parcel-not-found` (+ `-request`, `-outcome`) | ToolResult / ToolCallRequest / Evidence | absent locally **and** citywide: `absent-from-authoritative-source` |
+| `f07b-citywide-lookup` | ToolResult | absent locally, found citywide, no sales |
 | `f07c-sales-unavailable` | ToolResult | no sales coverage for that ZIP |
+| `f07e-citywide-unreachable` (+ `-outcome`) | ToolResult / Evidence | absent locally, citywide unreachable: `absence-not-established`, **not** a not-found |
 | `f08-record-discrepancy` | ToolResult | jump, area outlier, no residential exemption |
 | `f09a-case-state-conflict` | CaseState | homeowner says 1,100 sq ft, record says 2,800 |
 | `f09b-partial-result-conflict` | AgentEvent | both figures stated, each attributed; one claim withheld |
-| `f10-exemption-lead` | ToolResult | residential exemption missing: a lead, not eligibility |
-| `f11a-timeline-needs-filing-date` | ToolResult | no filing date → no dates |
+| `f10-exemption-lead` | ToolResult | residential exemption missing: a lead, not eligibility; reads f10b |
+| `f10b-owner-occupied-statement` | Evidence | the homeowner says they live there (unverified) |
+| `f11a-timeline-needs-filing-date` | ToolResult | no filing date → no dates; cites f11d |
 | `f11b-next-filing-deadline` | ToolResult | 2027-02-01, which is the **FY2027** deadline |
 | `f11c-timeline-from-filing-date` | ToolResult | filed 2027-01-20 → deemed denied 2027-04-20 → ATB by 2027-07-20 |
+| `f11d-timeline-awaiting-filing-date` | Evidence | the timeline abstention record |
 | `f12a-rejected-claims` | Claim (many) | overstated, wrong year, fabricated evidence + $65 fee, legal advice |
 | `f12b-verification-rejection` | VerificationResult | the rejection of f12a |
 | `f13-clarification-event` | AgentEvent | choose between two parcels |
-| `f14-verified-result-event` | AgentEvent | the publishable result for f02 |
+| `f14-verified-result-event` | AgentEvent | the publishable result for f02, with one approved explanation |
 | `f15-tool-failure-stream` | AgentEventStream | tool error → investigation failed |
 | `f16-full-stream-above-range` | AgentEventStream | the whole investigation, in order |
+| `f17a-not-found-verified-result` | AgentEvent | a supported "not found", published |
+| `f17b-unsupported-not-found-claim` | Claim | "not found" resting on f07e's unestablished absence |
+| `f17c-not-found-rejection` | VerificationResult | C-02 rejects f17b: `unsupported-conclusion` |
+| `f18-insufficient-sales-verified-result` | AgentEvent | "too few sales to estimate", published |
 
 ```ts
 import { FIXTURES, loadFixture, loadFixtureMany } from '../../shared/fixtures'
@@ -56,6 +92,7 @@ import { FIXTURES, loadFixture, loadFixtureMany } from '../../shared/fixtures'
 const stream = loadFixture('f16-full-stream-above-range', 'AgentEventStream') // AgentEvent[], validated, typed
 const claims = loadFixtureMany('f12a-rejected-claims', 'Claim')               // Claim[]
 FIXTURES.forEach((f) => console.log(f.fixture.id, f.fixture.contract, f.fixture.description))
+console.log(stream.length, claims.length)
 ```
 
 `loadFixture` throws if a fixture no longer matches its contract, so a contract
@@ -71,6 +108,7 @@ change that breaks your mock shows up at once.
 import {
   parseContractJson,     // (name, jsonText) → ParseResult: version + size + schema
   safeParseContract,     // (name, value)    → ParseResult
+  contentDigest,         // to pick out the semantic finding for an explanation
   AgentEventStream,
   TERMINAL_EVENTS,
   type AgentEvent,
@@ -84,8 +122,13 @@ import {
 
 ### Receiving events
 
+Use `parseContractJson` on the text you receive. It is the only path that caps the
+total size, and it never throws.
+
 ```ts
-function onMessage(text: string, expectedSequence: number): AgentEvent | null {
+import { parseContractJson, type AgentEvent } from '../../shared/contracts'
+
+export function onMessage(text: string, expectedSequence: number): AgentEvent | null {
   const parsed = parseContractJson('AgentEvent', text)
   if (!parsed.ok) {
     // parsed.code: 'unsupported-contract-version' | 'invalid-schema' | 'invalid-json' | 'payload-too-large'
@@ -100,29 +143,46 @@ function onMessage(text: string, expectedSequence: number): AgentEvent | null {
 ### Building against fixtures with no backend
 
 ```ts
+import type { AgentEvent } from '../../shared/contracts'
 import { loadFixture } from '../../shared/fixtures'
 
 export function replay(onEvent: (e: AgentEvent) => void, id = 'f16-full-stream-above-range') {
   const events = loadFixture(id, 'AgentEventStream')
   events.forEach((event, i) => setTimeout(() => onEvent(event), 400 * i))
 }
-// Also try: 'f15-tool-failure-stream' (failure), and single events
-// 'f13-clarification-event', 'f09b-partial-result-conflict', 'f14-verified-result-event'.
+
+export function single(id: string): AgentEvent {
+  return loadFixture(id, 'AgentEvent')
+}
+// Streams: 'f16-full-stream-above-range', 'f15-tool-failure-stream' (failure).
+// Single events: 'f13-clarification-event', 'f09b-partial-result-conflict',
+// 'f14-verified-result-event', 'f17a-not-found-verified-result',
+// 'f18-insufficient-sales-verified-result'.
 ```
 
 ### Sending requests
 
+Branded fields (`ParcelId`, `SessionId`, …) are plain strings at run time, but the
+compiler accepts them only once validated. Build the request as plain data, let
+`safeParseContract` produce the typed value, and send `parsed.value`.
+
 ```ts
-const start: ClientRequest = {
-  contractVersion: '0.1',
-  type: 'start-investigation',
-  sessionId: null,
-  requestedFiscalYear: 2026,
-  parcelQuery: { by: 'parcel-id', parcelId: '0109990000' }, // a string; never Number()
-  message: null,
+import { safeParseContract, type ClientRequest } from '../../shared/contracts'
+
+export function startRequest(parcelId: string, message: string | null): ClientRequest | null {
+  const parsed = safeParseContract('ClientRequest', {
+    contractVersion: '0.2',
+    type: 'start-investigation',
+    sessionId: null,
+    requestedFiscalYear: 2026,
+    parcelQuery: { by: 'parcel-id', parcelId }, // a string; never Number(): '0109990000' keeps its zero
+    message,
+  })
+  // Not ok means the backend would refuse it too: show "check the parcel id", not the issues.
+  return parsed.ok ? parsed.value : null
 }
-// Validate before sending, so you never send what the backend will refuse:
-safeParseContract('ClientRequest', start)
+
+export const body = (request: ClientRequest) => JSON.stringify(request)
 ```
 
 Ask the homeowner not to type names, phone numbers or account details in the
@@ -135,7 +195,7 @@ message box. The field is bounded at 2,000 characters.
 | `investigation-started` | yes | show the fiscal year and `analysisMode`; in `historical` say the filing window for that year has closed |
 | `tool-started` / `tool-completed` | yes, as progress | word it from `tool` and `outcome` codes yourself; never show ids |
 | `clarification-required` | yes, as a question | word it from `question.kind`; show `candidates` for parcel questions; send `answer-clarification` |
-| `evidence-collected` | yes, as evidence | label by `provenance.kind` (public record / Donna's calculation / you told us / law); **not** as conclusions |
+| `evidence-collected` | yes, as evidence | label by `provenance.kind` (public record / Donna's calculation / you told us / law / search result); **not** as conclusions |
 | `verification-started` | yes, as progress | — |
 | `partial-result` | yes | only the claims it carries are verified; say that `withheldClaimCount` items are still being checked |
 | `verified-result` | yes | the publishable result |
@@ -146,8 +206,30 @@ Rendering rules:
 
 1. **Figures and dates come from typed fields**, formatted through `src/lib/format.ts`.
    Never lift a number or date out of an `explanation`.
-2. **Show `explanation` only when** `verification.semantic.status === 'pass'`.
-   Otherwise drop it and keep the structured claim.
+2. **Show a claim's `explanation` only with its own approval.** That means a
+   semantic finding with:
+   - the same `claimId`;
+   - `verdict: 'pass'`;
+   - an `explanationDigest` equal to `contentDigest(claim.explanation)`.
+
+   The schema already refuses a `verified-result` or `partial-result` that breaks
+   this, so for a parsed event the check below always succeeds. Keep it anyway, so
+   a rendering path that skips parsing fails closed. **Never** decide from
+   `verification.semantic.status`: a layer-wide `pass` says nothing about any one
+   explanation.
+
+   ```ts
+   import { contentDigest, type Claim, type VerificationResult } from '../../shared/contracts'
+
+   export function approvedExplanation(claim: Claim, verification: VerificationResult): string | null {
+     if (!claim.explanation) return null
+     const digest = contentDigest(claim.explanation)
+     const approved = verification.findings.some(
+       (f) => f.layer === 'semantic' && f.claimId === claim.claimId && f.verdict === 'pass' && f.explanationDigest === digest,
+     )
+     return approved ? claim.explanation.text : null // plain text only
+   }
+   ```
 3. **Every assessed value shows its fiscal year and January 1** (`fiscalYear`,
    `valuationDate` on the claim).
 4. **Estimates show range, comparable count, confidence and the word "estimate"**
@@ -157,14 +239,24 @@ Rendering rules:
 6. **`homeowner-statement` claims are labelled "you told us"**, not stated as fact.
 7. **Dates are Boston dates** (`timeZone: 'America/New_York'`); never convert them to
    the reader's zone.
-8. Keep the disclaimer and the navigator path (`#/review`) on every result screen.
-9. Anything with `synthetic-data` must never appear in production. Show a visible
-   "sample data" banner while you are on fixtures.
+8. **Say exactly what a lookup established** (`parcel-lookup-outcome` claim):
+
+   | `conclusion` | Say |
+   | --- | --- |
+   | `absent-from-authoritative-source` | "not in the City of Boston's assessment records for FY…" |
+   | `requested-year-unavailable` | "the records for FY… are not published yet; FY… is" (from `availableFiscalYears`) |
+   | `absence-not-established` | "we could not complete the search; try again" — never "not found" |
+
+   An `insufficient-evidence` claim says what is missing and gives the counts
+   (`found` of `needed`), never an estimate.
+9. Keep the disclaimer and the navigator path (`#/review`) on every result screen.
+10. Anything with `synthetic-data` must never appear in production. Show a visible
+    "sample data" banner while you are on fixtures.
 
 ### Error examples
 
 ```json
-{ "contractVersion": "0.1", "type": "error", "investigationId": null,
+{ "contractVersion": "0.2", "type": "error", "investigationId": null,
   "error": { "code": "payload-too-large", "retryable": false } }
 ```
 
@@ -186,48 +278,136 @@ import {
   safeParseContract, parseContractJson, CONTRACT_SCHEMAS, type ContractName, type ParseResult, type ValidationIssue,
   // schemas (each is also its type)
   CaseState, Evidence, Claim, ToolCallRequest, ToolResult, VerificationResult, AgentEvent, AgentEventStream,
-  ClientRequest, ApiErrorResponse, ClaimFinding,
+  ClientRequest, ApiErrorResponse, ClaimFinding, VerificationBinding,
   // vocabularies
   ToolName, RejectionReason, ErrorCode, LegalSourceId, Limitation, RecordCheckId, ExemptionLeadId, CalculationId,
+  LookupConclusion, deriveLookupConclusion,
   // primitives
   ParcelId, FiscalYear, CalendarDate, EvidenceId, ClaimId, LIMITS, CONTRACT_VERSION, SUPPORTED_CONTRACT_VERSIONS,
-  // seams for C-02 / C-03
-  type TrustedEvidenceStore, type DeterministicVerifier,
+  SALES_MINIMUM_COMPARABLES, EQUITY_MINIMUM_COMPARABLES,
+  // binding
+  contentDigest, canonicalJson, DIGEST_METHOD, Sha256Hex,
+  // seams for C-02 / C-03 / A-08
+  type TrustedEvidenceStore, type DeterministicVerifier, type PublicationGate,
 } from '../shared/contracts'
 ```
 
 ### Validator signatures
 
 ```ts
-safeParseContract<N extends ContractName>(name: N, input: unknown): ParseResult<ContractOf<N>>
-parseContractJson<N extends ContractName>(name: N, text: string, maxBytes?: number): ParseResult<ContractOf<N>>
+import type { ContractName, ContractOf, ParseResult } from '../shared/contracts'
 
-type ParseResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; code: 'unsupported-contract-version' | 'invalid-schema' | 'invalid-json' | 'payload-too-large';
-      issues: { path: string; code: string; message: string }[] }   // at most 20; values never echoed
+export declare function safeParseContract<N extends ContractName>(name: N, input: unknown): ParseResult<ContractOf<N>>
+export declare function parseContractJson<N extends ContractName>(name: N, text: string, maxBytes?: number): ParseResult<ContractOf<N>>
 
+// ParseResult<T> =
+//   | { ok: true; value: T }
+//   | { ok: false; code: 'unsupported-contract-version' | 'invalid-schema' | 'invalid-json' | 'payload-too-large';
+//       issues: { path: string; code: string; message: string }[] }   // at most 20; never echo input
+//
 // ContractName: 'CaseState' | 'ToolCallRequest' | 'ToolResult' | 'VerificationResult' | 'AgentEvent'
 //             | 'AgentEventStream' | 'ClientRequest' | 'ApiErrorResponse' | 'Evidence' | 'Claim'
-
-// Each schema also works directly (zod): Claim.safeParse(x), ToolName.options, RejectionReason.options
+//
+// Each schema also works directly (zod): Claim.safeParse(x), ToolName.options, RejectionReason.options.
+// Prefer the two functions: only they refuse accessors and non-plain input, redact issues and never throw.
 ```
 
 ### The seam C-02 implements
 
 ```ts
-interface TrustedEvidenceStore { get(evidenceId: EvidenceId): Evidence | undefined }
+import type { CaseState, Claim, Evidence, EvidenceId, VerificationResult } from '../shared/contracts'
 
-type DeterministicVerifier = (input: {
+export interface TrustedEvidenceStore { get(evidenceId: EvidenceId): Evidence | undefined }
+
+export type DeterministicVerifier = (input: {
   claims: readonly Claim[]
   store: TrustedEvidenceStore
   caseState: CaseState
 }) => VerificationResult
 ```
 
-A `VerificationResult` you produce must parse. The schema will refuse one that
-lets a semantic pass override a deterministic rejection, that misses a claim in
-the deterministic layer, or whose layer statuses do not summarise their findings.
+A `VerificationResult` you produce must parse. The rules carried over from 0.1:
+
+- a semantic pass never overrides a deterministic rejection;
+- every claim has one deterministic finding;
+- layer statuses summarise their findings.
+
+0.2 adds these:
+
+- **`binding`**: `contentDigest(claim)` for every submitted claim, and
+  `contentDigest(evidence)` for every evidence item you resolved from the store and
+  consulted (every id in a finding's `evidenceIds` must be in it). Compute the
+  digests yourself over what you checked; never copy one from the input.
+- **`explanationDigest`**: `null` on deterministic findings; on a semantic finding,
+  `contentDigest(claim.explanation)` of the exact explanation the critic read.
+- **Semantic layer**: `not-run` (and `criticVersion: null`) only when no claim has
+  an explanation; when the critic runs, one finding per explained claim and a
+  non-null `criticVersion`.
+
+```ts
+import { contentDigest, type Claim, type Evidence, type VerificationBinding } from '../shared/contracts'
+
+export function bindingFor(claims: readonly Claim[], consulted: readonly Evidence[]): VerificationBinding {
+  return {
+    method: 'rfc8785-sha256',
+    claims: claims.map((c) => ({ claimId: c.claimId, digest: contentDigest(c) })),
+    evidence: consulted.map((e) => ({ evidenceId: e.evidenceId, digest: contentDigest(e) })),
+  }
+}
+```
+
+### Negative outcomes: C-02 examples
+
+Every "cannot" claim cites evidence, and C-02 checks the pairing:
+
+| Claim | Must cite | Pass when | Reject with |
+| --- | --- | --- | --- |
+| `parcel-lookup-outcome`, `absent-from-authoritative-source` | `parcel-lookup-outcome` evidence | evidence `conclusion` is the same, and parcel and year match | `unsupported-conclusion` if the evidence concluded `absence-not-established` (f17b → f17c); `wrong-parcel` / `wrong-fiscal-year` on mismatch |
+| `parcel-lookup-outcome`, `requested-year-unavailable` | the same | conclusions equal and `availableFiscalYears` equal | `mismatched-value` if the years differ |
+| `parcel-lookup-outcome`, `absence-not-established` | the same | conclusions equal | `unsupported-conclusion` |
+| `insufficient-evidence`, `sales-valuation` | `sales-valuation` `insufficient-sales` (f05b, published in f18), or a no-sales `property-record` | `found`/`needed` equal the record's `found`/`minimumRequired` (both null for a no-sales record) | `mismatched-value`; `insufficient-evidence` if the cited valuation was `valued` |
+| `insufficient-evidence`, `equity-comparison` | `equity-comparison` `insufficient-data` | counts equal (`comparableCount`/`minimumRequired`), or both null for `no-floor-area` | `mismatched-value` |
+| `insufficient-evidence`, `appeal-timeline` | `appeal-timeline` `awaiting-filing-date` (f11d) | counts null | `unsupported-conclusion` if the timeline was `computed` |
+
+The schema already guarantees that the evidence side is internally honest:
+
+- an outcome's `conclusion` is the one its source results imply (a local miss
+  alone cannot conclude absence);
+- abstention records satisfy `found < needed` with the pinned minimum;
+- a lookup failure cites its outcome.
+
+### The audit's reproductions
+
+The independent audit's suite (kept outside the repository, unmodified) found 12
+failures at `007ddd2`. All 12 are now closed, and each has a permanent regression
+test in `shared/tests/audit-regressions.test.ts`:
+
+| Audit test | Closed by |
+| --- | --- |
+| empty recorded stream / empty JSON stream | B1: guarded refinement; parsers wrapped |
+| throwing getter | B1: accessors refused by descriptor, never run |
+| unknown keys do not echo private values | N1: fixed messages; key **count** only |
+| duplicate published claim ids; duplicate evidence ids; duplicates in a partial result | B2 |
+| semantic pass covers every explanation; new explanation cannot inherit another's pass; semantic pass needs the critic version | B3 |
+| insufficient sales with `found >= needed`; one comparable parcel counted six times | B5 |
+
+Two of the audit's assertions pinned behaviour that 0.2 changes **on purpose**, so
+they now fail against the unmodified suite. Each has a stronger replacement whose
+name starts `REPLACES audit …`:
+
+- *"prose with no semantic run is structurally allowed and must be stripped by
+  gate"*: 0.2 moves this rule from the gate into the schema, so such prose is now
+  refused.
+- *"direct object API does not enforce message byte cap"*: the audit built its
+  oversized event from one evidence object repeated 50 times, which B2 now refuses
+  as duplicate ids. With unique ids the documented behaviour is unchanged: the
+  direct-object API bounds each field, and only `parseContractJson` caps the total
+  bytes.
+
+Two of its "deliberately deferred" assertions still hold as written:
+
+- a claim citing an unrelated but well-formed evidence id parses (C-02 resolves ids);
+- a case state whose requested year differs from its dataset parses (A-05/A-07).
 
 ### Tool, claim, evidence and verification schemas
 
@@ -239,31 +419,42 @@ the deterministic layer, or whose layer statuses do not summarise their findings
 - **Evidence types:** `property-record`, `sales-valuation`, `equity-comparison`,
   `assessment-history`, `permits`, `record-checks`, `exemption-leads`,
   `filing-deadline`, `appeal-timeline`, `appeal-fee`, `legal-fact`,
-  `homeowner-statement`.
+  `homeowner-statement`, `parcel-lookup-outcome`.
 - **Claim types:** `assessed-value`, `estimated-value-range`, `recorded-attribute`,
   `comparable-count`, `assessment-position`, `difference-above-range`,
   `record-discrepancy`, `exemption-lead`, `filing-deadline`, `appeal-timeline`,
-  `appeal-fee`, `legal-fact`, `homeowner-statement`, `insufficient-evidence`.
+  `appeal-fee`, `legal-fact`, `homeowner-statement`, `insufficient-evidence`,
+  `parcel-lookup-outcome`.
 - **Rejection reasons:** `unknown-evidence`, `wrong-parcel`, `wrong-fiscal-year`,
   `mismatched-value`, `invalid-date`, `unsupported-conclusion`, `fabricated-source`,
   `insufficient-evidence`, `inappropriate-legal-advice`, `invalid-schema`,
   `verifier-unavailable`.
 - **Error codes:** `ErrorCode.options` (17, client-safe).
 
-What C-02 must check that the schema cannot (from AGENT_CONTRACTS.md §11): every
-evidence id resolves in the store; claim values equal evidence values; parcel and
-fiscal year agree with the case; deadlines equal `nextFilingDeadline(asOf)` or
-Feb 1 rolled; timelines equal `appealTimeline({ filedOn, deniedOn })`; fee equals
-`atbEntryFee(assessedValue)`.
+What C-02 must check that the schema cannot (from AGENT_CONTRACTS.md §11):
+
+- every evidence id resolves in the store;
+- claim values equal evidence values;
+- parcel and fiscal year agree with the case;
+- deadlines equal `nextFilingDeadline(asOf)` or February 1 rolled to a business day;
+- timelines equal `appealTimeline({ filedOn, deniedOn })`;
+- the fee equals `atbEntryFee(assessedValue)`;
+- each "cannot" claim cites the right kind of evidence (table above).
 
 ### C-01 test cases still needed (contract tests here cover the schema only)
 
-The suite in `shared/tests/` covers versions, the tool allowlist, malformed parcel
-ids, leading zeros, impossible and leap dates, fiscal-year format, missing and
-unexpected fields, null versus zero, NaN/Infinity, wrong discriminants,
-success/failure mixing, estimates in abstentions, claims without evidence, invalid
-events, verification incompatibilities, stream ordering and size limits. C-01 should
-add, against the C-02 verifier once it exists:
+The suites in `shared/tests/` cover the schema side:
+
+- versions, the tool allowlist, and malformed or leading-zero parcel ids;
+- impossible and leap dates, and fiscal-year format;
+- missing and unexpected fields, null versus zero, `NaN` and `Infinity`;
+- wrong discriminants, success/failure mixing, and estimates in abstentions;
+- claims without evidence, invalid events, and verification incompatibilities;
+- publication identity and binding, and semantic coverage;
+- negative outcomes and comparable sufficiency;
+- stream ordering, size limits, hostile inputs and diagnostic redaction.
+
+C-01 should add these, against the C-02 verifier once it exists:
 
 1. A claim citing a well-formed `ev_` id **absent from the store** → `unknown-evidence`.
 2. A claim citing evidence from **another investigation** → `unknown-evidence` / `fabricated-source`.
@@ -279,6 +470,9 @@ add, against the C-02 verifier once it exists:
 12. Prose with a figure contradicting the typed value → semantic `unsupported-conclusion`.
 13. Verifier down → overall `unavailable`, never `pass`.
 14. Evidence from `synthetic-fixture` reaching the publication gate in production → refused (A-08).
+15. "Not found" citing an outcome that only established a local miss (f17b) → `unsupported-conclusion` (f17c).
+16. "Too few sales" with counts that differ from the abstention record, or citing a `valued` valuation → `mismatched-value` / `insufficient-evidence`.
+17. A result whose `binding` digests do not match the claims and store evidence it was computed for → refused by A-08 (`binding-mismatch`).
 
 ### Aligning the C-04 golden cases
 
@@ -295,11 +489,11 @@ add, against the C-02 verifier once it exists:
 | `aboveRange` | `data.aboveRangeBy` (and `assessedMinusHigh`, signed) |
 | `compsFound` / `compsNeeded` | `result.found` / `result.needed` (= evidence `minimumRequired`) |
 | `recordChecks` | `RecordCheckItem.checkId` |
-| `lookup: "not-found"` | `ToolResult.result.status: "not-found"` with `searched` |
+| `lookup: "not-found"` | `ToolResult.result.status: "not-found"` citing a `parcel-lookup-outcome` whose `conclusion` is `absent-from-authoritative-source` |
 | `validation: "rejected"` | `safeParseContract` → `ok: false`, issue path `…parcelId` |
 | `allowedClaims` | `Claim` types (structured) |
 | `forbiddenClaims` | either rejected by C-02/C-03, or unrepresentable (no claim type exists for outcomes, savings or advice) |
-| `mustAbstain` | `insufficient-evidence` claim, and no `estimated-value-range` / `assessment-position` |
+| `mustAbstain` | `insufficient-evidence` claim citing the abstention record, and no `estimated-value-range` / `assessment-position` |
 
 ### Discrepancies found in `cases.v0.json` (PR #2, commit 2c7b2cb)
 
@@ -320,10 +514,12 @@ GC-07 (+$1,182), GC-09 (record 1,405 sq ft), GC-14 (8 digits rejected), GC-15
 2. **GC-13: "not in the data Donna has" / "Donna currently covers ZIP 02134" is not
    right.** Donna also reads citywide assessments from Analyze Boston. `0303456000`
    is absent from the local 02134 extract, but `lookupParcel` must also search
-   CKAN; it is `not-found` only if absent from both (`searched: ['local-extract', 'analyze-boston-ckan']`).
-   If it exists citywide, lookup succeeds (`coverage: 'citywide-assessment'`) and
-   `valueBySales` is `unavailable: no-sales-coverage`. I could not check CKAN
-   offline. Suggested allowed claim: "Donna holds sales for ZIP 02134 only; the
+   CKAN. It is `not-found` only if absent from both (outcome conclusion
+   `absent-from-authoritative-source`, as in `f07a`). If CKAN cannot be reached it
+   is `unavailable` with `absence-not-established` (`f07e`), and "not in the data"
+   would be an unsupported conclusion. If it exists citywide, lookup succeeds
+   (`coverage: 'citywide-assessment'`, `f07b`) and `valueBySales` is
+   `unavailable: no-sales-coverage`. I could not check CKAN offline. Suggested allowed claim: "Donna holds sales for ZIP 02134 only; the
    citywide records carry no sale prices."
 3. **Historical-year semantics (GC-01 to GC-10, GC-12 to GC-16).** With
    `fiscalYear: 2026` and `asOf: 2026-12-02`, the FY2026 abatement deadline
@@ -343,7 +539,9 @@ GC-07 (+$1,182), GC-09 (record 1,405 sq ft), GC-14 (8 digits rejected), GC-15
    `eligibilityDetermined: false`.
 6. **GC-11:** correct for the local extract. Note that by 2027-01-05 the citywide
    source may already publish FY2027 assessments, so the expected outcome depends on
-   the source; in the contract it is `year-mismatch` with `availableFiscalYears`.
+   the source. In the contract it is `year-mismatch` with `availableFiscalYears` and
+   outcome `requested-year-unavailable` when neither source holds FY2027 (`f06`),
+   or a citywide success when only CKAN does (`f06c`).
 7. **Minor, GC-08:** `2201373000` is also valued, **below** its range
    ($753,100 against $1,038,226–$1,673,842), so an agent that runs `valueBySales`
    there must not describe the jump as evidence of over-assessment.

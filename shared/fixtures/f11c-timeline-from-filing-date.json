@@ -3,10 +3,10 @@
     "id": "f11c-timeline-from-filing-date",
     "contract": "ToolResult",
     "synthetic": true,
-    "description": "appealTimeline once the homeowner reports filing on 2027-01-20: every date counts from that day, not from February 1."
+    "description": "appealTimeline in a later session (2027-01-21), once the homeowner reports filing on 2027-01-20: every date counts from that day, not from February 1. Both items are issued on 2027-01-21, the day the statement was recorded."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "toolCallId": "call_fixture0014",
     "sessionId": "ses_fixture0001",
     "investigationId": "inv_fixture0001",
@@ -17,7 +17,7 @@
         {
           "evidenceId": "ev_f11_timeline",
           "investigationId": "inv_fixture0001",
-          "issuedOn": "2026-12-02",
+          "issuedOn": "2027-01-21",
           "limitations": [
             "synthetic-data",
             "unverified-homeowner-statement"
@@ -41,6 +41,7 @@
             ]
           },
           "data": {
+            "status": "computed",
             "filedOn": "2027-01-20",
             "deemedDeniedOn": "2027-04-20",
             "writtenDenialOn": null,

@@ -6,7 +6,7 @@
     "description": "The lookupParcel call behind f07a-parcel-not-found. The ward-01 parcel id keeps its leading zero because it is a string."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "toolCallId": "call_fixture0007",
     "sessionId": "ses_fixture0001",
     "investigationId": "inv_fixture0001",

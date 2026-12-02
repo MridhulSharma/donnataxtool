@@ -6,12 +6,12 @@
     "description": "partial-result: the record figure and the homeowner figure are both stated, each attributed. A valuation recomputed on the homeowner figure was withheld."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "eventId": "evt_fixture0005",
     "sessionId": "ses_fixture0001",
     "investigationId": "inv_fixture0001",
     "sequence": 5,
-    "emittedAt": "2026-12-02T15:00:35-05:00",
+    "emittedAt": "2026-12-02T15:10:05-05:00",
     "type": "partial-result",
     "claims": [
       {
@@ -120,7 +120,7 @@
       }
     ],
     "verification": {
-      "contractVersion": "0.1",
+      "contractVersion": "0.2",
       "verificationId": "ver_fixture0009",
       "investigationId": "inv_fixture0001",
       "status": "pass",
@@ -142,17 +142,46 @@
           "layer": "deterministic",
           "verdict": "pass",
           "reasons": [],
-          "evidenceIds": []
+          "evidenceIds": [
+            "ev_f09_record"
+          ],
+          "explanationDigest": null
         },
         {
           "claimId": "clm_f09_stated_area",
           "layer": "deterministic",
           "verdict": "pass",
           "reasons": [],
-          "evidenceIds": []
+          "evidenceIds": [
+            "ev_f09_statement"
+          ],
+          "explanationDigest": null
         }
       ],
-      "checkedAt": "2026-12-02T15:04:05-05:00"
+      "binding": {
+        "method": "rfc8785-sha256",
+        "claims": [
+          {
+            "claimId": "clm_f09_record_area",
+            "digest": "ea2363b58a437cae729956e8d49b28378c2ce9f569871ec25fd71be09a95c97b"
+          },
+          {
+            "claimId": "clm_f09_stated_area",
+            "digest": "7cb1eef4de66132ad4e76dc5b7e4246b14bb863a2d19c3957a2ac3fca4dc541a"
+          }
+        ],
+        "evidence": [
+          {
+            "evidenceId": "ev_f09_record",
+            "digest": "b53557b89cfa12ec37f8753703ee777e7c60aaff8abd94acd538dbdd56fcd919"
+          },
+          {
+            "evidenceId": "ev_f09_statement",
+            "digest": "f7b30339ee4dae3371750a7f8526166b5888ae70c7334d5b8d121fc8e4b30a91"
+          }
+        ]
+      },
+      "checkedAt": "2026-12-02T15:09:30-05:00"
     },
     "incomplete": {
       "reasons": [

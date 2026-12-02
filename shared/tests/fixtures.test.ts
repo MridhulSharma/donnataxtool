@@ -35,6 +35,16 @@ describe('fixtures', () => {
       'f13-clarification-event', // 13
       'f14-verified-result-event', // 14
       'f15-tool-failure-stream', // 15
+      // negative outcomes (audit B4)
+      'f06b-year-mismatch-outcome', // requested year held by no source
+      'f06c-source-year-unavailable-lookup', // year missing locally, held citywide
+      'f07a-parcel-not-found-outcome', // absent locally and citywide
+      'f07b-citywide-lookup', // local miss, citywide hit
+      'f07e-citywide-unreachable', // local miss, citywide unreachable: not a not-found
+      'f11d-timeline-awaiting-filing-date', // the timeline abstention record
+      'f17a-not-found-verified-result', // a supported not-found, published
+      'f17c-not-found-rejection', // an unsupported not-found, refused
+      'f18-insufficient-sales-verified-result', // a sales abstention, published
     ]
     for (const id of required) expect(() => fixtureById(id)).not.toThrow()
   })
@@ -56,8 +66,22 @@ describe('fixtures', () => {
   })
 
   it('use only synthetic datasets', () => {
-    const text = JSON.stringify(FIXTURES.map((f) => f.data))
-    expect(text).not.toMatch(/"source":"(local-extract|analyze-boston-ckan)"/)
+    // Every dataset object, wherever it sits, is a synthetic one. (A lookup
+    // outcome names the ROLE a source plays, e.g. "local-extract"; its dataset
+    // is still synthetic.)
+    const datasets: unknown[] = []
+    const walk = (v: unknown): void => {
+      if (Array.isArray(v)) v.forEach(walk)
+      else if (v && typeof v === 'object') {
+        for (const [k, child] of Object.entries(v)) {
+          if (k === 'dataset' && child !== null) datasets.push(child)
+          walk(child)
+        }
+      }
+    }
+    FIXTURES.forEach((f) => walk(f.data))
+    expect(datasets.length).toBeGreaterThan(20)
+    for (const d of datasets) expect(d).toMatchObject({ source: 'synthetic-fixture' })
   })
 
   it('load typed through the public helpers', () => {

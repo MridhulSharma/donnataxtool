@@ -19,7 +19,16 @@ import recordCheckSource from '../../src/lib/recordCheck.ts?raw'
 import * as triage from '../../src/lib/triage'
 import type { Property } from '../../src/lib/types'
 import * as valuation from '../../src/lib/valuation'
-import { ExemptionLeadId, LegalSourceId, ParcelId, RecordCheckId, ToolName, type Evidence } from '../contracts'
+import {
+  EQUITY_MINIMUM_COMPARABLES,
+  ExemptionLeadId,
+  LegalSourceId,
+  ParcelId,
+  RecordCheckId,
+  SALES_MINIMUM_COMPARABLES,
+  ToolName,
+  type Evidence,
+} from '../contracts'
 import { FIXTURES, loadFixture } from '../fixtures'
 
 const subject = (overrides: Partial<Property> = {}): Property => ({
@@ -107,6 +116,8 @@ describe('tool mapping', () => {
     // If either changes, update docs/AGENT_TOOL_MAPPING.md and the fixtures.
     expect(valuation.TUNING.minComps).toBe(3)
     expect(assessModule.MIN_COMPS).toBe(5)
+    expect(SALES_MINIMUM_COMPARABLES).toBe(valuation.TUNING.minComps)
+    expect(EQUITY_MINIMUM_COMPARABLES).toBe(assessModule.MIN_COMPS)
   })
 })
 
@@ -125,6 +136,20 @@ describe('closed vocabularies match the code', () => {
     const { records } = await loadLocal()
     expect(records.length).toBeGreaterThan(0)
     expect(records.filter((r) => !ParcelId.safeParse(r.pid).success).map((r) => r.pid)).toEqual([])
+  })
+
+  it('no fixture parcel id belongs to a real parcel in the local extract', async () => {
+    const { records } = await loadLocal()
+    const real = new Set(records.map((r) => r.pid))
+    const ids = new Set<string>()
+    const walk = (v: unknown): void => {
+      if (typeof v === 'string' && /^[0-9]{10}$/.test(v)) ids.add(v)
+      else if (Array.isArray(v)) v.forEach(walk)
+      else if (v && typeof v === 'object') Object.values(v).forEach(walk)
+    }
+    FIXTURES.forEach((f) => walk(f.data))
+    expect(ids.size).toBeGreaterThan(10)
+    expect([...ids].filter((id) => real.has(id))).toEqual([])
   })
 
   it('the local extract values its fiscal year on the January 1 before it', async () => {
@@ -171,7 +196,7 @@ describe('fixture figures come from the real functions', () => {
 
   it('the appeal timeline is appealTimeline(filedOn)', () => {
     const [e] = evidenceOf('f11c-timeline-from-filing-date')
-    if (e.type !== 'appeal-timeline') throw new Error('unexpected fixture')
+    if (e.type !== 'appeal-timeline' || e.data.status !== 'computed') throw new Error('unexpected fixture')
     const real = deadline.appealTimeline({ filedOn: day(e.data.filedOn) })
     expect(e.data.deemedDeniedOn).toBe(deadline.toISO(real.deemedDeniedOn!))
     expect(e.data.atbPetitionBy).toBe(deadline.toISO(real.atbPetitionBy!))

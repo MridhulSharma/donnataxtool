@@ -6,7 +6,7 @@
     "description": "valueBySales: the assessment sits below the range. No overvaluation claim is supported."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "toolCallId": "call_fixture0004",
     "sessionId": "ses_fixture0001",
     "investigationId": "inv_fixture0001",

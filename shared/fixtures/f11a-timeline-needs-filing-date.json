@@ -6,7 +6,7 @@
     "description": "appealTimeline before a filing date is known: no projected dates, an ask for the date instead."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "toolCallId": "call_fixture0012",
     "sessionId": "ses_fixture0001",
     "investigationId": "inv_fixture0001",
@@ -16,7 +16,9 @@
       "reason": "filing-date-required",
       "found": null,
       "needed": null,
-      "evidenceIds": []
+      "evidenceIds": [
+        "ev_f11a_awaiting"
+      ]
     }
   }
 }

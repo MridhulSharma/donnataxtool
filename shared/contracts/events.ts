@@ -45,7 +45,8 @@ import {
   ToolCallId,
 } from './primitives'
 import { ToolName } from './tools'
-import { VerificationResult } from './verification'
+import { contentDigest } from './digest'
+import { VerificationResult, type ClaimFinding } from './verification'
 import { ContractVersion } from './version'
 
 const eventBase = {
@@ -63,25 +64,53 @@ const ParcelCandidate = z.strictObject({
   zip: z.string().regex(/^[0-9]{5}$/).nullable(),
 })
 
-/** Checks that published claims and their verification belong together. */
+/**
+ * The publication rules, applied to `verified-result` and `partial-result` alike.
+ *
+ *   1. Identities are unique: no claim id or evidence id appears twice, so every
+ *      reference resolves to exactly one object.
+ *   2. Every claim ships with every piece of evidence it cites.
+ *   3. The verification passed, belongs to this investigation, and covers EXACTLY
+ *      the published claims: same set, no missing, extra or substituted ids.
+ *   4. Content binding: each published claim, and each piece of evidence a claim
+ *      cites, has the digest the verifier recorded. Content changed after
+ *      verification (a value, an evidence list, an explanation) no longer matches.
+ *   5. Semantic coverage: a claim with an `explanation` needs a passing semantic
+ *      finding for that claim whose explanationDigest is the digest of THAT
+ *      explanation. A claim without one has no semantic finding. One claim's
+ *      approval never covers another's prose.
+ *
+ * These make a publication internally consistent. They do not make it
+ * authentic: see AGENT_CONTRACTS.md §8 for what A-08 must add.
+ */
 function checkPublication(
   e: {
     investigationId: string
     claims: Claim[]
     evidence: Evidence[]
     verification: VerificationResult | null
+    emittedAt: string
   },
   ctx: z.RefinementCtx,
 ): void {
-  const evidenceIds = new Set<string>(e.evidence.map((x) => x.evidenceId))
+  const evidenceById = new Map<string, Evidence>()
   e.evidence.forEach((x, i) => {
+    if (evidenceById.has(x.evidenceId)) {
+      ctx.addIssue({ code: 'custom', path: ['evidence', i, 'evidenceId'], message: 'Duplicate evidence id: references would be ambiguous.' })
+    }
+    evidenceById.set(x.evidenceId, x)
     if (x.investigationId !== e.investigationId) {
       ctx.addIssue({ code: 'custom', path: ['evidence', i, 'investigationId'], message: 'Evidence from another investigation.' })
     }
   })
+  const claimIds = new Set<string>()
   e.claims.forEach((c, i) => {
+    if (claimIds.has(c.claimId)) {
+      ctx.addIssue({ code: 'custom', path: ['claims', i, 'claimId'], message: 'Duplicate claim id.' })
+    }
+    claimIds.add(c.claimId)
     c.evidenceIds.forEach((id, j) => {
-      if (!evidenceIds.has(id)) {
+      if (!evidenceById.has(id)) {
         ctx.addIssue({
           code: 'custom',
           path: ['claims', i, 'evidenceIds', j],
@@ -102,15 +131,52 @@ function checkPublication(
   if (v.investigationId !== e.investigationId) {
     ctx.addIssue({ code: 'custom', path: ['verification', 'investigationId'], message: 'Verification from another investigation.' })
   }
+  if (Date.parse(v.checkedAt) > Date.parse(e.emittedAt)) {
+    ctx.addIssue({ code: 'custom', path: ['verification', 'checkedAt'], message: 'Verified after the event claims to have been emitted.' })
+  }
   const verified = new Set<string>(v.claimIds)
-  const published = e.claims.map((c) => c.claimId as string)
-  if (published.length !== verified.size || published.some((id) => !verified.has(id))) {
+  if (verified.size !== claimIds.size || [...claimIds].some((id) => !verified.has(id))) {
     ctx.addIssue({
       code: 'custom',
       path: ['verification', 'claimIds'],
       message: 'The verification must cover exactly the claims published, no more and no fewer.',
     })
   }
+
+  const claimDigest = new Map<string, string>(v.binding.claims.map((b) => [b.claimId, b.digest]))
+  const evidenceDigest = new Map<string, string>(v.binding.evidence.map((b) => [b.evidenceId, b.digest]))
+  const semantic = new Map<string, ClaimFinding>()
+  for (const f of v.findings) if (f.layer === 'semantic') semantic.set(f.claimId, f)
+
+  e.claims.forEach((c, i) => {
+    if (claimDigest.get(c.claimId) !== contentDigest(c)) {
+      ctx.addIssue({ code: 'custom', path: ['claims', i], message: 'Claim content differs from the content that was verified.' })
+    }
+    c.evidenceIds.forEach((id, j) => {
+      const item = evidenceById.get(id)
+      if (item && evidenceDigest.get(id) !== contentDigest(item)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['claims', i, 'evidenceIds', j],
+          message: 'Cited evidence differs from the evidence the verifier consulted.',
+        })
+      }
+    })
+    const finding = semantic.get(c.claimId)
+    if (c.explanation === undefined) {
+      if (finding) {
+        ctx.addIssue({ code: 'custom', path: ['claims', i], message: 'A semantic finding for a claim with no explanation.' })
+      }
+      return
+    }
+    if (!finding || finding.verdict !== 'pass' || finding.explanationDigest !== contentDigest(c.explanation)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['claims', i, 'explanation'],
+        message: 'An explanation is published only with a passing semantic finding for that exact text.',
+      })
+    }
+  })
 }
 
 export const AgentEvent = z.discriminatedUnion('type', [
@@ -165,7 +231,12 @@ export const AgentEvent = z.discriminatedUnion('type', [
       evidence: z.array(Evidence).min(1).max(LIMITS.evidencePerMessage),
     })
     .superRefine((e, ctx) => {
+      const ids = new Set<string>()
       e.evidence.forEach((x, i) => {
+        if (ids.has(x.evidenceId)) {
+          ctx.addIssue({ code: 'custom', path: ['evidence', i, 'evidenceId'], message: 'Duplicate evidence id.' })
+        }
+        ids.add(x.evidenceId)
         if (x.investigationId !== e.investigationId) {
           ctx.addIssue({ code: 'custom', path: ['evidence', i, 'investigationId'], message: 'Evidence from another investigation.' })
         }
@@ -230,7 +301,9 @@ export const AgentEventStream = z
   .min(1)
   .max(LIMITS.eventsPerStream)
   .superRefine((events, ctx) => {
+    // Refinements still run after .min(1) has failed, so never assume an element exists.
     const first = events[0]
+    if (first === undefined) return
     if (first.type !== 'investigation-started') {
       ctx.addIssue({ code: 'custom', path: [0, 'type'], message: 'A stream begins with investigation-started.' })
     }
@@ -245,6 +318,9 @@ export const AgentEventStream = z
         ctx.addIssue({ code: 'custom', path: [i], message: 'One stream, one session, one investigation.' })
       }
       if (eventIds.has(e.eventId)) ctx.addIssue({ code: 'custom', path: [i, 'eventId'], message: 'Duplicate event id.' })
+      if (i > 0 && Date.parse(e.emittedAt) < Date.parse(events[i - 1].emittedAt)) {
+        ctx.addIssue({ code: 'custom', path: [i, 'emittedAt'], message: 'Events are emitted in time order.' })
+      }
       eventIds.add(e.eventId)
       if (i > 0 && e.type === 'investigation-started') {
         ctx.addIssue({ code: 'custom', path: [i, 'type'], message: 'Only the first event starts the investigation.' })

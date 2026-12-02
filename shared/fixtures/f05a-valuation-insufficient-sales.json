@@ -6,7 +6,7 @@
     "description": "valueBySales abstains: 2 comparable sales found, 3 needed (TUNING.minComps). No estimate or range is carried."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "toolCallId": "call_fixture0005",
     "sessionId": "ses_fixture0001",
     "investigationId": "inv_fixture0001",

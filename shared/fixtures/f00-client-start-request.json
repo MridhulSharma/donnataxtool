@@ -6,7 +6,7 @@
     "description": "What the browser sends to start an investigation: a parcel id (leading zero kept as a string), the fiscal year, and an optional message. No name, phone or e-mail field exists."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "type": "start-investigation",
     "sessionId": null,
     "requestedFiscalYear": 2026,

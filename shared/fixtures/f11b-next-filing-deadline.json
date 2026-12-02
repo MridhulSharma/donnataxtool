@@ -6,7 +6,7 @@
     "description": "nextFilingDeadline on 2026-12-02: 2027-02-01, which is the FY2027 deadline, not FY2026's."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "toolCallId": "call_fixture0013",
     "sessionId": "ses_fixture0001",
     "investigationId": "inv_fixture0001",

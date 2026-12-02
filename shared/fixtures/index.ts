@@ -23,23 +23,34 @@ import f04ValuationBelowRange from './f04-valuation-below-range.json'
 import f05aValuationInsufficientSales from './f05a-valuation-insufficient-sales.json'
 import f05bValuationAbstentionEvidence from './f05b-valuation-abstention-evidence.json'
 import f06YearMismatch from './f06-year-mismatch.json'
-import f07aParcelNotFoundRequest from './f07a-parcel-not-found-request.json'
+import f06bYearMismatchOutcome from './f06b-year-mismatch-outcome.json'
+import f06cSourceYearUnavailableLookup from './f06c-source-year-unavailable-lookup.json'
 import f07aParcelNotFound from './f07a-parcel-not-found.json'
+import f07aParcelNotFoundOutcome from './f07a-parcel-not-found-outcome.json'
+import f07aParcelNotFoundRequest from './f07a-parcel-not-found-request.json'
 import f07bCitywideLookup from './f07b-citywide-lookup.json'
 import f07cSalesUnavailable from './f07c-sales-unavailable.json'
+import f07eCitywideUnreachable from './f07e-citywide-unreachable.json'
+import f07eCitywideUnreachableOutcome from './f07e-citywide-unreachable-outcome.json'
 import f08RecordDiscrepancy from './f08-record-discrepancy.json'
 import f09aCaseStateConflict from './f09a-case-state-conflict.json'
 import f09bPartialResultConflict from './f09b-partial-result-conflict.json'
 import f10ExemptionLead from './f10-exemption-lead.json'
+import f10bOwnerOccupiedStatement from './f10b-owner-occupied-statement.json'
 import f11aTimelineNeedsFilingDate from './f11a-timeline-needs-filing-date.json'
 import f11bNextFilingDeadline from './f11b-next-filing-deadline.json'
 import f11cTimelineFromFilingDate from './f11c-timeline-from-filing-date.json'
+import f11dTimelineAwaitingFilingDate from './f11d-timeline-awaiting-filing-date.json'
 import f12aRejectedClaims from './f12a-rejected-claims.json'
 import f12bVerificationRejection from './f12b-verification-rejection.json'
 import f13ClarificationEvent from './f13-clarification-event.json'
 import f14VerifiedResultEvent from './f14-verified-result-event.json'
 import f15ToolFailureStream from './f15-tool-failure-stream.json'
 import f16FullStreamAboveRange from './f16-full-stream-above-range.json'
+import f17aNotFoundVerifiedResult from './f17a-not-found-verified-result.json'
+import f17bUnsupportedNotFoundClaim from './f17b-unsupported-not-found-claim.json'
+import f17cNotFoundRejection from './f17c-not-found-rejection.json'
+import f18InsufficientSalesVerifiedResult from './f18-insufficient-sales-verified-result.json'
 
 export interface FixtureMeta {
   id: string
@@ -64,23 +75,34 @@ export const FIXTURES: readonly Fixture[] = [
   f05aValuationInsufficientSales,
   f05bValuationAbstentionEvidence,
   f06YearMismatch,
-  f07aParcelNotFoundRequest,
+  f06bYearMismatchOutcome,
+  f06cSourceYearUnavailableLookup,
   f07aParcelNotFound,
+  f07aParcelNotFoundOutcome,
+  f07aParcelNotFoundRequest,
   f07bCitywideLookup,
   f07cSalesUnavailable,
+  f07eCitywideUnreachable,
+  f07eCitywideUnreachableOutcome,
   f08RecordDiscrepancy,
   f09aCaseStateConflict,
   f09bPartialResultConflict,
   f10ExemptionLead,
+  f10bOwnerOccupiedStatement,
   f11aTimelineNeedsFilingDate,
   f11bNextFilingDeadline,
   f11cTimelineFromFilingDate,
+  f11dTimelineAwaitingFilingDate,
   f12aRejectedClaims,
   f12bVerificationRejection,
   f13ClarificationEvent,
   f14VerifiedResultEvent,
   f15ToolFailureStream,
   f16FullStreamAboveRange,
+  f17aNotFoundVerifiedResult,
+  f17bUnsupportedNotFoundClaim,
+  f17cNotFoundRejection,
+  f18InsufficientSalesVerifiedResult,
 ] as unknown as readonly Fixture[]
 
 export function fixtureById(id: string): Fixture {

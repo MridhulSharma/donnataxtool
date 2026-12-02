@@ -27,6 +27,7 @@ import {
   FilingDeadlineEvidence,
   HomeownerStatementEvidence,
   LegalFactEvidence,
+  ParcelLookupOutcomeEvidence,
   PermitEvidence,
   PropertyRecordEvidence,
   RecordCheckEvidence,
@@ -38,7 +39,9 @@ import {
   EvidenceId,
   FiscalYear,
   InvestigationId,
+  EQUITY_MINIMUM_COMPARABLES,
   LIMITS,
+  SALES_MINIMUM_COMPARABLES,
   ParcelId,
   SessionId,
   ToolCallId,
@@ -120,19 +123,56 @@ export type ToolCallRequest = z.infer<typeof ToolCallRequest>
  * never be read as a result.
  * ------------------------------------------------------------------ */
 
-export const InsufficientEvidence = z.strictObject({
-  status: z.literal('insufficient-evidence'),
-  reason: z.enum(['too-few-comparables', 'no-floor-area', 'filing-date-required', 'no-evidence-selected']),
-  found: Count.nullable(),
-  needed: Count.nullable(),
-  /** The abstention record, when one was issued (e.g. sales-valuation with status insufficient-sales). */
-  evidenceIds: z.array(EvidenceId).max(LIMITS.evidenceRefsPerClaim),
-})
+/**
+ * The tool could not reach a conclusion. Each reason has its own counting rule:
+ *
+ *   too-few-comparables   found and needed are both counts, and found < needed
+ *   no-floor-area         nothing was counted: found and needed are null
+ *   filing-date-required  nothing was counted: found and needed are null
+ *   no-evidence-selected  nothing was counted, and there is no abstention record
+ *
+ * Every reason except no-evidence-selected cites the abstention record the
+ * registry issued (sales-valuation `insufficient-sales`, equity-comparison
+ * `insufficient-data`, appeal-timeline `awaiting-filing-date`), so a claim
+ * built on the abstention has trusted evidence to cite.
+ */
+export const InsufficientEvidence = z
+  .strictObject({
+    status: z.literal('insufficient-evidence'),
+    reason: z.enum(['too-few-comparables', 'no-floor-area', 'filing-date-required', 'no-evidence-selected']),
+    found: Count.nullable(),
+    needed: Count.nullable(),
+    evidenceIds: z.array(EvidenceId).max(LIMITS.evidenceRefsPerClaim),
+  })
+  .superRefine((r, ctx) => {
+    if (r.reason === 'too-few-comparables') {
+      if (r.found === null || r.needed === null) {
+        ctx.addIssue({ code: 'custom', path: ['found'], message: 'Too few comparables states how many were found and needed.' })
+      } else if (!(r.found < r.needed)) {
+        ctx.addIssue({ code: 'custom', path: ['found'], message: 'Too few means fewer found than needed.' })
+      }
+    } else if (r.found !== null || r.needed !== null) {
+      ctx.addIssue({ code: 'custom', path: ['found'], message: 'Nothing was counted for this reason.' })
+    }
+    const wantsRecord = r.reason !== 'no-evidence-selected'
+    if (wantsRecord && r.evidenceIds.length !== 1) {
+      ctx.addIssue({ code: 'custom', path: ['evidenceIds'], message: 'Cite exactly the one abstention record issued.' })
+    }
+    if (!wantsRecord && r.evidenceIds.length !== 0) {
+      ctx.addIssue({ code: 'custom', path: ['evidenceIds'], message: 'No evidence was selected, so none is cited.' })
+    }
+  })
+
+/**
+ * For lookupParcel, `not-found`, `year-mismatch` and `unavailable` each cite the
+ * one `parcel-lookup-outcome` evidence the registry issued, which records what
+ * every source said. Other tools cite none.
+ */
+const outcomeRefs = z.array(EvidenceId).max(1)
 
 export const NotFound = z.strictObject({
   status: z.literal('not-found'),
-  /** Every body of records that was searched. A parcel absent locally may still exist citywide. */
-  searched: z.array(z.enum(['local-extract', 'analyze-boston-ckan'])).min(1).max(2),
+  evidenceIds: outcomeRefs,
 })
 
 export const YearMismatch = z
@@ -140,6 +180,7 @@ export const YearMismatch = z
     status: z.literal('year-mismatch'),
     requestedFiscalYear: FiscalYear,
     availableFiscalYears: z.array(FiscalYear).max(10),
+    evidenceIds: outcomeRefs,
   })
   .refine((r) => !r.availableFiscalYears.includes(r.requestedFiscalYear), {
     message: 'A year mismatch cannot list the requested year as available.',
@@ -157,6 +198,7 @@ export const Unavailable = z.strictObject({
   status: z.literal('unavailable'),
   reason: z.enum(['no-sales-coverage', 'source-unreachable', 'rate-limited', 'not-implemented']),
   retryable: z.boolean(),
+  evidenceIds: outcomeRefs,
 })
 
 export const ExecutionError = z.strictObject({
@@ -187,11 +229,20 @@ const LookupSuccess = z.discriminatedUnion('match', [
   z.strictObject({
     status: z.literal('success'),
     match: z.literal('single'),
-    /** The record; history and permits when the source has them (local extract only). */
+    /**
+     * The record, the lookup outcome (conclusion `found`), and history and
+     * permits when the source has them (local extract only).
+     */
     evidence: exactlyOne(
-      z.discriminatedUnion('type', [PropertyRecordEvidence, AssessmentHistoryEvidence, PermitEvidence]),
+      z.discriminatedUnion('type', [PropertyRecordEvidence, ParcelLookupOutcomeEvidence, AssessmentHistoryEvidence, PermitEvidence]),
       'property-record',
-      3,
+      4,
+    ).refine(
+      (list) => {
+        const outcomes = list.filter((e) => e.type === 'parcel-lookup-outcome')
+        return outcomes.length === 1 && outcomes[0].type === 'parcel-lookup-outcome' && outcomes[0].data.conclusion === 'found'
+      },
+      { message: 'A single match carries exactly one lookup outcome, and its conclusion is "found".' },
     ),
     coverage: z.enum(['local-detail', 'citywide-assessment']),
     /** The homeowner still confirms the parcel before any analysis runs. */
@@ -290,7 +341,9 @@ export const ToolResult = z.discriminatedUnion('tool', [
         z.discriminatedUnion('type', [AppealTimelineEvidence, HomeownerStatementEvidence]),
         'appeal-timeline',
         3,
-      ),
+      ).refine((list) => list.every((e) => e.type !== 'appeal-timeline' || e.data.status === 'computed'), {
+        message: 'A successful timeline has computed dates; awaiting a filing date is insufficient-evidence.',
+      }),
     }),
     InsufficientEvidence,
     ...COMMON_FAILURES,
@@ -310,12 +363,35 @@ export const ToolResult = z.discriminatedUnion('tool', [
       ctx.addIssue({ code: 'custom', path: ['result', 'reason'], message: `${r.tool} cannot be insufficient for that reason.` })
     }
   }
+  if (r.tool === 'lookupParcel' && ['not-found', 'year-mismatch', 'unavailable'].includes(r.result.status)) {
+    const refs = 'evidenceIds' in r.result ? r.result.evidenceIds : []
+    if (refs.length !== 1) {
+      ctx.addIssue({ code: 'custom', path: ['result', 'evidenceIds'], message: 'A failed lookup cites its one lookup-outcome evidence.' })
+    }
+  }
+  if (r.tool !== 'lookupParcel' && 'evidenceIds' in r.result && r.result.status !== 'insufficient-evidence' && r.result.evidenceIds.length > 0) {
+    ctx.addIssue({ code: 'custom', path: ['result', 'evidenceIds'], message: 'Only a lookup cites outcome evidence on failure.' })
+  }
+  if (r.result.status === 'insufficient-evidence' && r.result.reason === 'too-few-comparables') {
+    const minimum = r.tool === 'valueBySales' ? SALES_MINIMUM_COMPARABLES : r.tool === 'assess' ? EQUITY_MINIMUM_COMPARABLES : null
+    if (minimum !== null && r.result.needed !== minimum) {
+      ctx.addIssue({ code: 'custom', path: ['result', 'needed'], message: `${r.tool} needs ${minimum} comparables.` })
+    }
+  }
   const ok = r.result.status === 'success' ? r.result : null
   if (ok && 'document' in ok && ok.document.kind !== (r.tool === 'buildCaseSummary' ? 'case-summary' : 'evidence-packet')) {
     ctx.addIssue({ code: 'custom', path: ['result', 'document', 'kind'], message: 'Document kind must match the tool.' })
   }
   if (ok && 'evidence' in ok) {
+    const ids = new Set<string>()
     ok.evidence.forEach((e, i) => {
+      if (ids.has(e.evidenceId)) {
+        ctx.addIssue({ code: 'custom', path: ['result', 'evidence', i, 'evidenceId'], message: 'Duplicate evidence id.' })
+      }
+      ids.add(e.evidenceId)
+      if (e.type === 'parcel-lookup-outcome' && e.provenance.toolCallId !== r.toolCallId) {
+        ctx.addIssue({ code: 'custom', path: ['result', 'evidence', i, 'provenance', 'toolCallId'], message: 'Outcome of a different tool call.' })
+      }
       if (e.investigationId !== r.investigationId) {
         ctx.addIssue({ code: 'custom', path: ['result', 'evidence', i, 'investigationId'], message: 'Evidence belongs to another investigation.' })
       }

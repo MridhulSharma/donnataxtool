@@ -6,7 +6,7 @@
     "description": "valueBySales: the assessment sits above the top of the range the sales support."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "toolCallId": "call_fixture0002",
     "sessionId": "ses_fixture0001",
     "investigationId": "inv_fixture0001",

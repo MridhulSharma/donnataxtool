@@ -16,6 +16,17 @@ import * as z from 'zod'
  * ------------------------------------------------------------------ */
 
 /** Upper bounds on collections and strings. A wire message has a size, always. */
+/**
+ * The comparable minimums of the two analyses. They differ, and confusing
+ * them is a known error (a sales abstention reported as "5 needed"), so each
+ * schema pins its own. shared/tests/alignment.test.ts checks them against
+ * the functions that apply them.
+ */
+/** valueBySales: TUNING.minComps in src/lib/valuation.ts. */
+export const SALES_MINIMUM_COMPARABLES = 3
+/** assess (equity): MIN_COMPS in src/lib/assess.ts. */
+export const EQUITY_MINIMUM_COMPARABLES = 5
+
 export const LIMITS = {
   /** Encoded size of one request from the browser to the backend. */
   clientRequestBytes: 16 * 1024,

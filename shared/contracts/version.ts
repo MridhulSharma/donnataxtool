@@ -15,7 +15,12 @@
  */
 import * as z from 'zod'
 
-export const CONTRACT_VERSION = '0.1' as const
+/**
+ * 0.2: the audited draft 0.1 was corrected before publication (outcome
+ * evidence, publication binding, semantic coverage). 0.1 was never published
+ * or consumed, so it is not supported; nothing needs a compatibility path.
+ */
+export const CONTRACT_VERSION = '0.2' as const
 
 /** Every version this build will accept. Older ones are listed only while still served. */
 export const SUPPORTED_CONTRACT_VERSIONS: readonly string[] = [CONTRACT_VERSION]

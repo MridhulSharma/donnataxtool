@@ -6,7 +6,7 @@
     "description": "valueBySales: the assessment sits inside the range. Not flagged as high."
   },
   "data": {
-    "contractVersion": "0.1",
+    "contractVersion": "0.2",
     "toolCallId": "call_fixture0003",
     "sessionId": "ses_fixture0001",
     "investigationId": "inv_fixture0001",

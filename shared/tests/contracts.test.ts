@@ -34,8 +34,9 @@ const firstEvidence = (toolResult: any) => toolResult.result.evidence[0]
 
 describe('contract version', () => {
   it('is required and must be supported', () => {
-    expect(CONTRACT_VERSION).toBe('0.1')
-    for (const version of ['0.2', '1.0', '0.1.0', 0.1, '']) {
+    expect(CONTRACT_VERSION).toBe('0.2')
+    // 0.1 was the unpublished audited draft: no longer accepted.
+    for (const version of ['0.1', '0.3', '1.0', '0.2.0', 0.2, '']) {
       const state = data('f09a-case-state-conflict')
       state.contractVersion = version
       const parsed = safeParseContract('CaseState', state)
@@ -256,8 +257,13 @@ describe('abstention carries no estimate', () => {
   it('fewer than the minimum cannot be reported as a valuation', () => {
     const result = data('f02-valuation-above-range')
     const e = firstEvidence(result)
-    e.data.minimumRequired = 7
+    e.data.comparables = e.data.comparables.slice(0, 2)
+    e.data.comparableCount = 2
     rejects('ToolResult', result, /comparableCount/)
+    // and the minimum itself is the sales minimum, not one the producer chooses
+    const raised = data('f02-valuation-above-range')
+    firstEvidence(raised).data.minimumRequired = 7
+    rejects('ToolResult', raised, /minimumRequired/)
   })
 })
 
@@ -312,7 +318,7 @@ describe('evidence invariants', () => {
 
   it('permit text must arrive wrapped as untrusted', () => {
     const result = data('f01-lookup-success')
-    const permits = result.result.evidence[2]
+    const permits = result.result.evidence.find((e: any) => e.type === 'permits')
     permits.data.permits[0].description = 'plain string'
     rejects('ToolResult', result, /description/)
   })
@@ -428,9 +434,10 @@ describe('verification results', () => {
 
   it('a semantic pass cannot override a deterministic rejection', () => {
     const v = rejection()
+    const digest = v.findings.find((f: any) => f.layer === 'semantic').explanationDigest
     v.semantic.status = 'pass'
     v.findings = v.findings.filter((f: any) => f.layer === 'deterministic')
-    v.findings.push({ claimId: 'clm_f12_advice', layer: 'semantic', verdict: 'pass', reasons: [], evidenceIds: [] })
+    v.findings.push({ claimId: 'clm_f12_advice', layer: 'semantic', verdict: 'pass', reasons: [], evidenceIds: [], explanationDigest: digest })
     v.status = 'pass'
     rejects('VerificationResult', v, /status/)
   })

@@ -19,6 +19,7 @@ import { VerificationResult } from './verification'
 import { isSupportedContractVersion } from './version'
 
 export * from './version'
+export * from './digest'
 export * from './primitives'
 export * from './case'
 export * from './evidence'
@@ -51,10 +52,18 @@ export type ContractOf<N extends ContractName> = z.infer<(typeof CONTRACT_SCHEMA
 const UNVERSIONED: readonly ContractName[] = ['Evidence', 'Claim']
 
 export interface ValidationIssue {
-  /** Dotted path into the input, e.g. "result.evidence.0.data.range". Empty for the root. */
+  /**
+   * Path into the input, e.g. "result.evidence.0.data.range". Built from the
+   * schema's own field names and array indices; a segment that is not a plain
+   * identifier or index is replaced by "?". Empty for the root.
+   */
   path: string
-  /** The validator's issue code, e.g. "invalid_type", "unrecognized_keys", "custom". */
+  /** A stable code: the validator's issue code ("invalid_type", "unrecognized_keys", "custom", …) or one of ours. */
   code: string
+  /**
+   * A fixed description of the rule broken. Never contains an input value or
+   * an input key: unexpected keys are reported by count, not by name.
+   */
   message: string
 }
 
@@ -64,10 +73,66 @@ export type ParseResult<T> =
   | { ok: true; value: T }
   | { ok: false; code: ParseFailureCode; issues: ValidationIssue[] }
 
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
-
 function fail(code: ParseFailureCode, issues: ValidationIssue[] = []): { ok: false; code: ParseFailureCode; issues: ValidationIssue[] } {
   return { ok: false, code, issues: issues.slice(0, LIMITS.validationIssuesReported) }
+}
+
+/* ------------------------------------------------------------------ *
+ * Plain-data inspection
+ * ------------------------------------------------------------------ */
+
+/** Nesting deeper than any contract needs. */
+const MAX_DEPTH = 32
+/** More nodes than any 512 KiB message can hold. */
+const MAX_NODES = 300_000
+
+/**
+ * True when `input` is plain JSON-shaped data: null, booleans, finite or
+ * non-finite numbers (the schema judges those), strings, arrays, and objects
+ * whose prototype is Object.prototype or null, holding only enumerable own
+ * DATA properties with string keys, no cycles, within depth and size bounds.
+ *
+ * It reads property DESCRIPTORS and never a property value through a getter,
+ * so an accessor is refused without being run. It cannot see through a
+ * Proxy: a Proxy's traps run during inspection, which is why the caller
+ * wraps this in try/catch and why untrusted input should arrive as JSON text.
+ */
+function isPlainData(input: unknown): boolean {
+  let nodes = 0
+  const stack = new Set<object>()
+  const visit = (value: unknown, depth: number): boolean => {
+    if (++nodes > MAX_NODES || depth > MAX_DEPTH) return false
+    if (value === null) return true
+    const kind = typeof value
+    if (kind === 'string' || kind === 'number' || kind === 'boolean') return true
+    if (kind !== 'object') return false // undefined, bigint, symbol, function
+    const object = value as object
+    if (stack.has(object)) return false
+    const isArray = Array.isArray(object)
+    const proto = Object.getPrototypeOf(object)
+    if (isArray ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) return false
+    stack.add(object)
+    try {
+      for (const key of Reflect.ownKeys(object)) {
+        if (typeof key !== 'string') return false
+        const descriptor = Object.getOwnPropertyDescriptor(object, key)
+        if (!descriptor || !('value' in descriptor)) return false // accessor: refuse, never call it
+        if (isArray && key === 'length') continue
+        if (!descriptor.enumerable) return false
+        if (!visit(descriptor.value, depth + 1)) return false
+      }
+      return true
+    } finally {
+      stack.delete(object)
+    }
+  }
+  return visit(input, 0)
+}
+
+const NOT_PLAIN: ValidationIssue = {
+  path: '',
+  code: 'not_plain_data',
+  message: 'Input must be plain JSON data: no accessors, symbols, class instances, cycles or excessive nesting.',
 }
 
 /** Finds a `contractVersion` that is present but not supported, anywhere a top-level message keeps one. */
@@ -76,7 +141,9 @@ function unsupportedVersion(name: ContractName, input: unknown): ValidationIssue
   const items = name === 'AgentEventStream' && Array.isArray(input) ? input : [input]
   for (let i = 0; i < items.length; i++) {
     const item: unknown = items[i]
-    if (item === null || typeof item !== 'object' || !('contractVersion' in item)) continue
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+    // Already proven a data property by isPlainData, so reading it runs no code.
+    if (!Object.prototype.hasOwnProperty.call(item, 'contractVersion')) continue
     const version = (item as { contractVersion: unknown }).contractVersion
     if (!isSupportedContractVersion(version)) {
       return {
@@ -89,29 +156,77 @@ function unsupportedVersion(name: ContractName, input: unknown): ValidationIssue
   return null
 }
 
+/* ------------------------------------------------------------------ *
+ * Redaction
+ * ------------------------------------------------------------------ */
+
+/** Fixed wording per validator code. The validator's own text is never returned: it can quote input keys. */
+const SAFE_MESSAGES: Record<string, string> = {
+  invalid_type: 'Wrong type, or a required field is missing.',
+  too_big: 'Too large or too long.',
+  too_small: 'Too small, too short or empty.',
+  invalid_format: 'Wrong format.',
+  not_multiple_of: 'Not an allowed increment.',
+  unrecognized_keys: 'Unexpected field(s) present.',
+  invalid_union: 'Matches none of the allowed variants.',
+  invalid_key: 'Invalid key.',
+  invalid_element: 'Invalid element.',
+  invalid_value: 'Not one of the allowed values.',
+}
+
+const SAFE_SEGMENT = /^[A-Za-z][A-Za-z0-9]{0,63}$/
+
+function redact(issue: z.core.$ZodIssue): ValidationIssue {
+  const path = issue.path
+    .map((segment) => (typeof segment === 'number' || (typeof segment === 'string' && SAFE_SEGMENT.test(segment)) ? String(segment) : '?'))
+    .join('.')
+  // Custom issues carry messages written in these contracts, which interpolate only schema values.
+  const message = issue.code === 'custom' ? issue.message.slice(0, 200) : (SAFE_MESSAGES[issue.code] ?? 'Invalid.')
+  const count = issue.code === 'unrecognized_keys' ? ` (${issue.keys.length})` : ''
+  return { path, code: issue.code, message: message + count }
+}
+
+/* ------------------------------------------------------------------ *
+ * Parsing
+ * ------------------------------------------------------------------ */
+
 /**
  * Validate a JavaScript value against a named contract.
  *
- * Never throws, never coerces, never strips: an unexpected field is an error,
- * a numeric parcel id is an error, NaN and Infinity are errors. On success
- * `value` is the input, typed. Issue messages describe the rule broken and
- * do not echo input values.
+ * Guarantees, for ANY input:
+ *   - it returns; it never throws (an exception during inspection becomes
+ *     `invalid-schema` with code `uninspectable_input`, and the exception is
+ *     discarded);
+ *   - it never coerces or strips: an unexpected field, a numeric parcel id,
+ *     NaN or Infinity is an error;
+ *   - it never invokes a getter on a plain object (accessors are refused by
+ *     inspecting descriptors);
+ *   - issues never contain input values or input key names;
+ *   - on success, `value` is a fresh copy built by the validator, not the
+ *     caller's object.
+ *
+ * It does NOT guarantee:
+ *   - safety against a Proxy, whose traps run during inspection (they are
+ *     caught, but they run);
+ *   - an aggregate byte limit: strings and arrays are bounded per field, but
+ *     only parseContractJson caps total size. Wire input belongs in
+ *     parseContractJson, behind the backend's own transport limit.
  */
 export function safeParseContract<N extends ContractName>(name: N, input: unknown): ParseResult<ContractOf<N>> {
-  const version = unsupportedVersion(name, input)
-  if (version) return fail('unsupported-contract-version', [version])
+  try {
+    if (!isPlainData(input)) return fail('invalid-schema', [NOT_PLAIN])
+    const version = unsupportedVersion(name, input)
+    if (version) return fail('unsupported-contract-version', [version])
 
-  const schema = CONTRACT_SCHEMAS[name] as unknown as z.ZodType<ContractOf<N>>
-  const parsed = schema.safeParse(input)
-  if (parsed.success) return { ok: true, value: parsed.data }
-  return fail(
-    'invalid-schema',
-    parsed.error.issues.map((issue) => ({
-      path: clip(issue.path.map(String).join('.'), 200),
-      code: issue.code,
-      message: clip(issue.message, 200),
-    })),
-  )
+    const schema = CONTRACT_SCHEMAS[name] as unknown as z.ZodType<ContractOf<N>>
+    const parsed = schema.safeParse(input)
+    if (parsed.success) return { ok: true, value: parsed.data }
+    return fail('invalid-schema', parsed.error.issues.map(redact))
+  } catch {
+    return fail('invalid-schema', [
+      { path: '', code: 'uninspectable_input', message: 'The input could not be inspected safely.' },
+    ])
+  }
 }
 
 /** UTF-8 encoded length of a string, without TextEncoder (so it needs no DOM or Node types). */

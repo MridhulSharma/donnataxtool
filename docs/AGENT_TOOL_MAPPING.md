@@ -17,7 +17,17 @@ this stage.
 Every result is `success` (tool-specific) or one of the shared failures:
 `not-found`, `year-mismatch`, `invalid-input`, `unavailable`, `execution-error`,
 plus `insufficient-evidence` for the tools marked below. No failure variant can
-carry a value, a range, evidence or a document.
+carry a value, a range, evidence or a document. A failure that a claim may later
+rest on **cites** the evidence the registry issued for it, by id:
+
+| Failure | Cites (exactly one) | Counts |
+| --- | --- | --- |
+| `insufficient-evidence: too-few-comparables` | the abstention record (`sales-valuation` `insufficient-sales`, or `equity-comparison` `insufficient-data`) | `found < needed`; `needed` is 3 for `valueBySales`, 5 for `assess` |
+| `insufficient-evidence: no-floor-area` | the `equity-comparison` `insufficient-data` record | `found` and `needed` null |
+| `insufficient-evidence: filing-date-required` | the `appeal-timeline` `awaiting-filing-date` record | null |
+| `insufficient-evidence: no-evidence-selected` | nothing | null |
+| `not-found`, `year-mismatch`, `unavailable` from `lookupParcel` | the `parcel-lookup-outcome` for that call | — |
+| any other failure | nothing (`evidenceIds: []`) | — |
 
 `findComps` is **not** a tool and is not in `valuation.ts`: it is the equity
 comparable filter in `assess.ts`, used inside `assess()`.
@@ -55,17 +65,32 @@ that `findComps` is absent from `valuation.ts`.
   - Citywide, **by id: nothing exists.** A-05 needs `datastoreSearch({ resourceId, filters: { <pid column>: pid } })`
     (`ckan.ts`) + `mapRow(record, fiscalYear)` (`live.ts`).
   - History and permits: `loadDetail(pid): Promise<ParcelDetail | null>` (`src/data/index.ts`), local only.
-- **Success:** `match: 'single'` with one `property-record` plus optional
-  `assessment-history` and `permits` evidence, and `coverage: 'local-detail' | 'citywide-assessment'`;
-  or `match: 'candidates'` (2–25). Both carry `requiresConfirmation: true`: the
-  homeowner confirms before anything runs.
+- **Success:** `match: 'single'` with one `property-record`, one
+  `parcel-lookup-outcome` (conclusion `found`, issued for **this** `toolCallId`),
+  plus optional `assessment-history` and `permits` evidence, and
+  `coverage: 'local-detail' | 'citywide-assessment'`; or `match: 'candidates'` (2–25).
+  Both carry `requiresConfirmation: true`: the homeowner confirms before anything runs.
+- **Outcome evidence, always.** Every lookup by id issues one
+  `parcel-lookup-outcome` recording what each source said for the **requested**
+  parcel and year (see AGENT_CONTRACTS.md §5, "Negative outcomes"). The adapter
+  reports `absent` only after a search that completed; a CKAN call that failed is
+  `unavailable`, a truncated result is `incomplete`, a source that does not hold the
+  year is `year-unavailable`. The conclusion is derived, not chosen.
 - **Mapping:** `Property` → `PropertyRecordData`: `tv` → `assessedTotal`, `la`/`areaSrc` →
   `floorArea`/`areaSource`, `ex` 0/1/null → `residentialExemptionApplied` false/true/null,
   `ownerOcc` likewise, `cond`, `remodel` → `yearRemodelled`, `gt` → `grossTax` (rounded
   to the dollar if a citywide row carries cents). `valuationDate` = the dataset's.
-- **Failures:** `not-found` lists **every** source searched (a parcel absent from the
-  02134 extract may exist citywide); `year-mismatch` when the requested year is not
-  the data's; `unavailable: source-unreachable` when CKAN is down.
+- **Failures**, each citing the outcome evidence:
+
+  | Sources said | Result | Outcome conclusion | Fixture |
+  | --- | --- | --- | --- |
+  | local `absent`, citywide `absent` | `not-found` | `absent-from-authoritative-source` | `f07a` |
+  | local `absent`, citywide `found` | `success`, `coverage: 'citywide-assessment'` | `found` | `f07b` |
+  | local `absent`, citywide `unavailable` | `unavailable: source-unreachable`, `retryable: true` | `absence-not-established` | `f07e` |
+  | both `year-unavailable` | `year-mismatch` with `availableFiscalYears` | `requested-year-unavailable` | `f06`, `f06b` |
+  | local `year-unavailable`, citywide `found` | `success`, citywide | `found` | `f06c` |
+
+  A local miss alone is never `not-found`: the extract covers a few ZIPs.
 - **Data:** `parcels.json`, `details.json`; Analyze Boston CKAN.
 - **Limitations:** citywide records have no sales, no history and no permits.
   Citywide fiscal-year detection goes through `ckan.ts` `fiscalYearOf`, which has
@@ -100,12 +125,15 @@ that `findComps` is absent from `valuation.ts`.
   | `windowMonths`, `taxAtStake` | same |
   | — | `minimumRequired = TUNING.minComps` (**3**) |
   | `excluded`, `model.note`, `model.fit` | not carried (prose / diagnostics) |
-- **`status: 'insufficient-sales'`** → `insufficient-evidence { reason: 'too-few-comparables', found, needed }`,
-  and a `sales-valuation` abstention record with counts only. `nearMisses` are **not**
+- **`status: 'insufficient-sales'`** → `insufficient-evidence { reason: 'too-few-comparables', found, needed: 3, evidenceIds: [<abstention>] }`,
+  with `found < needed`, and a `sales-valuation` abstention record with counts only. `nearMisses` are **not**
   carried, so nothing can be read as an estimate. If the near-miss sales are to be
   shown as evidence (as `Estimate.tsx` does), that needs a separate, estimate-free
   evidence type: a contract change for 0.2.
-- **Minimum:** `TUNING.minComps = 3` sales. Do not confuse with the equity minimum (5).
+- **Minimum:** `TUNING.minComps = 3` sales, pinned in the contract as
+  `SALES_MINIMUM_COMPARABLES`. Do not confuse with the equity minimum (5).
+- **Comparables:** one sale per parcel (`valueBySales` keeps one per parcel), so a
+  parcel appears once; `comparableCount` is the list's length.
 
 ## `assess` (equity comparison: supporting material only)
 
@@ -120,7 +148,10 @@ that `findComps` is absent from `valuation.ts`.
   The disproportionate ground needs proof of an intentional, widespread scheme
   (`legal.GROUNDS.disproportionate`); this comparison is never presented as the
   easy ground.
-- **Insufficient:** no floor area → `no-floor-area`; fewer than `MIN_COMPS` (**5**) → `too-few-comparables`.
+- **Insufficient:** no floor area → `no-floor-area` (counts null; the
+  `insufficient-data` record has `comparableCount: 0`); fewer than `MIN_COMPS`
+  (**5**, pinned as `EQUITY_MINIMUM_COMPARABLES`) → `too-few-comparables` with
+  `found < 5`. Either way the result cites the `insufficient-data` record.
 
 ## `checkRecord`
 
@@ -193,8 +224,10 @@ that `findComps` is absent from `valuation.ts`.
 - **Adapter:** `filedOn` / `deniedOn` from `filed-on` / `written-denial-on`
   statements, cited in `provenance.inputs`. **Never pass `fallbackFilingDate`**:
   that produces projected dates counted from the deadline, which CLAUDE.md forbids
-  showing as fixed dates. With no filing date → `insufficient-evidence: filing-date-required`
-  and a `provide-filing-date` clarification.
+  showing as fixed dates. With no filing date → an `appeal-timeline` record with
+  `status: 'awaiting-filing-date'` (no dates, no inputs), `insufficient-evidence:
+  filing-date-required` citing it, and a `provide-filing-date` clarification. A
+  `success` always has `status: 'computed'`.
 
 ## `buildCaseSummary`
 

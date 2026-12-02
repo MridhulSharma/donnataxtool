@@ -9,6 +9,8 @@
  *   deterministic-calculation  what Donna's own code computed from records
  *   homeowner-statement        what the homeowner told us (unverified)
  *   legal-reference            a fact from src/lib/legal.ts
+ *   tool-outcome               what a search found, failed to reach, or
+ *                              could not establish (negative outcomes)
  *
  * TRUST. Evidence ids and provenance are issued by application code (the
  * tool registry, A-05), never by a model. A syntactically valid evidence id
@@ -30,6 +32,7 @@ import {
   Condition,
   ConfidenceLevel,
   Count,
+  EQUITY_MINIMUM_COMPARABLES,
   EvidenceId,
   FiniteNumber,
   FiscalYear,
@@ -39,8 +42,10 @@ import {
   LIMITS,
   ParcelId,
   RangePosition,
+  SALES_MINIMUM_COMPARABLES,
   SquareFeet,
   StatementId,
+  ToolCallId,
   UntrustedText,
   UsdSigned,
   UsdWhole,
@@ -99,11 +104,22 @@ const LegalProvenance = z.strictObject({
   legalSource: LegalSourceRef,
 })
 
+/**
+ * What a tool call established, including what it could NOT establish.
+ * Issued by the registry for the call it ran, never by a model.
+ */
+const ToolOutcomeProvenance = z.strictObject({
+  kind: z.literal('tool-outcome'),
+  toolCallId: ToolCallId,
+  tool: z.literal('lookupParcel'),
+})
+
 export const ProvenanceKind = z.enum([
   'public-record',
   'deterministic-calculation',
   'homeowner-statement',
   'legal-reference',
+  'tool-outcome',
 ])
 export type ProvenanceKind = z.infer<typeof ProvenanceKind>
 
@@ -126,6 +142,10 @@ export const Limitation = z.enum([
   'historical-year-deadline-passed',
   'unverified-homeowner-statement',
   'citywide-record-no-sales',
+  /** Absence from the local extract (a few ZIPs) says nothing about the city. */
+  'local-absence-not-citywide',
+  /** A search failed or was incomplete, so absence was not established. */
+  'absence-not-established',
   'synthetic-data',
 ])
 export type Limitation = z.infer<typeof Limitation>
@@ -245,8 +265,8 @@ export const SalesValued = z.strictObject({
   valuationDate: CalendarDate,
   method: z.enum(['regression-adjusted', 'time-adjusted', 'unadjusted']),
   comparableCount: Count.min(1).max(LIMITS.comparablesPerValuation),
-  /** The minimum the method requires (TUNING.minComps in valuation.ts). */
-  minimumRequired: Count.min(1),
+  /** TUNING.minComps in valuation.ts. */
+  minimumRequired: z.literal(SALES_MINIMUM_COMPARABLES),
   windowMonths: z.int().min(1).max(120),
   range: z.strictObject({ low: UsdWhole, high: UsdWhole }),
   /** The middle of the adjusted sales. An estimate, never an appraisal. */
@@ -270,7 +290,7 @@ export const SalesInsufficient = z.strictObject({
   status: z.literal('insufficient-sales'),
   valuationDate: CalendarDate,
   found: Count,
-  minimumRequired: Count.min(1),
+  minimumRequired: z.literal(SALES_MINIMUM_COMPARABLES),
   windowMonths: z.int().min(1).max(120),
 })
 
@@ -332,7 +352,13 @@ export const SalesValuationEvidence = z
     if (d.taxAtStake !== null && d.position !== 'above-range') {
       ctx.addIssue({ code: 'custom', path: at('taxAtStake'), message: 'Tax at stake exists only above the range.' })
     }
+    // valueBySales keeps one sale per parcel (oneEach in valuation.ts), so a parcel appears once.
+    const comparableParcels = new Set<string>()
     d.comparables.forEach((c, i) => {
+      if (comparableParcels.has(c.parcelId)) {
+        ctx.addIssue({ code: 'custom', path: [...at('comparables'), i, 'parcelId'], message: 'A parcel counts once as a comparable.' })
+      }
+      comparableParcels.add(c.parcelId)
       if (!isoLE(c.saleDate, d.valuationDate)) {
         ctx.addIssue({ code: 'custom', path: [...at('comparables'), i, 'saleDate'], message: 'A comparable sale must precede the valuation date.' })
       }
@@ -350,7 +376,7 @@ export const EquityScored = z.strictObject({
   status: z.literal('scored'),
   comparableCount: Count.min(1),
   /** MIN_COMPS in assess.ts. */
-  minimumRequired: Count.min(1),
+  minimumRequired: z.literal(EQUITY_MINIMUM_COMPARABLES),
   subjectRate: CentsPerSqft,
   medianRate: CentsPerSqft,
   rangeLowRate: CentsPerSqft,
@@ -367,7 +393,7 @@ export const EquityScored = z.strictObject({
 export const EquityInsufficient = z.strictObject({
   status: z.literal('insufficient-data'),
   comparableCount: Count,
-  minimumRequired: Count.min(1),
+  minimumRequired: z.literal(EQUITY_MINIMUM_COMPARABLES),
   reason: z.enum(['no-floor-area', 'too-few-comparables']),
 })
 
@@ -385,6 +411,10 @@ export const EquityEvidence = z
     if (d.status === 'insufficient-data') {
       if (d.reason === 'too-few-comparables' && d.comparableCount >= d.minimumRequired) {
         ctx.addIssue({ code: 'custom', path: ['data', 'comparableCount'], message: 'Too few means fewer than the minimum.' })
+      }
+      // assess.ts returns compCount 0 when the record has no floor area.
+      if (d.reason === 'no-floor-area' && d.comparableCount !== 0) {
+        ctx.addIssue({ code: 'custom', path: ['data', 'comparableCount'], message: 'No floor area means nothing was compared.' })
       }
       return
     }
@@ -603,6 +633,9 @@ export const FilingDeadlineEvidence = z
     if (!isoLE(d.nominal, d.deadline)) {
       ctx.addIssue({ code: 'custom', path: ['data', 'deadline'], message: 'A deadline only rolls forward.' })
     }
+    if (d.computedFrom !== e.issuedOn) {
+      ctx.addIssue({ code: 'custom', path: ['data', 'computedFrom'], message: 'A deadline is computed from the day it is issued (the case asOf).' })
+    }
     const passed = d.deadline < d.computedFrom
     if ((d.timing === 'passed') !== passed) {
       ctx.addIssue({ code: 'custom', path: ['data', 'timing'], message: 'timing must agree with the dates.' })
@@ -619,31 +652,46 @@ export const FilingDeadlineEvidence = z
   })
 
 /* ------------------------------------------------------------------ *
- * 9. Appeal timeline (only once a filing date is known)
+ * 9. Appeal timeline
  * ------------------------------------------------------------------ */
 
 /**
- * Dates after filing run from the FILING DATE. There is deliberately no
- * variant for "projected" dates: before a filing date is known, the tool
- * returns insufficient-evidence and asks for it.
+ * Dates after filing run from the FILING DATE. Before one is known there are
+ * no dates at all: `awaiting-filing-date` records that, and is the evidence an
+ * insufficient-evidence claim about the timeline cites. There is deliberately
+ * no variant for "projected" dates.
  */
+export const TimelineComputed = z.strictObject({
+  status: z.literal('computed'),
+  filedOn: CalendarDate,
+  deemedDeniedOn: CalendarDate,
+  writtenDenialOn: CalendarDate.nullable(),
+  atbPetitionBy: CalendarDate,
+  atbCountedFrom: z.enum(['written-denial', 'deemed-denial']),
+})
+
+export const TimelineAwaitingFilingDate = z.strictObject({ status: z.literal('awaiting-filing-date') })
+
 export const AppealTimelineEvidence = z
   .strictObject({
     ...base,
     type: z.literal('appeal-timeline'),
     scope: ParcelScope,
     provenance: calculationProvenance('deadline.appealTimeline', { dataset: false, legal: true }),
-    data: z.strictObject({
-      filedOn: CalendarDate,
-      deemedDeniedOn: CalendarDate,
-      writtenDenialOn: CalendarDate.nullable(),
-      atbPetitionBy: CalendarDate,
-      atbCountedFrom: z.enum(['written-denial', 'deemed-denial']),
-    }),
+    data: z.discriminatedUnion('status', [TimelineComputed, TimelineAwaitingFilingDate]),
   })
   .superRefine((e, ctx) => {
-    commonRules(['unverified-homeowner-statement'])(e, ctx)
+    commonRules([])(e, ctx)
     const d = e.data
+    if (d.status === 'awaiting-filing-date') {
+      if (e.provenance.inputs.length !== 0) {
+        ctx.addIssue({ code: 'custom', path: ['provenance', 'inputs'], message: 'Nothing was computed, so nothing was consumed.' })
+      }
+      return
+    }
+    if (!e.limitations.includes('unverified-homeowner-statement')) {
+      ctx.addIssue({ code: 'custom', path: ['limitations'], message: 'Dates from a homeowner-reported filing must say so.' })
+    }
     if (e.provenance.inputs.length === 0) {
       ctx.addIssue({ code: 'custom', path: ['provenance', 'inputs'], message: 'The filing date must come from recorded evidence.' })
     }
@@ -659,6 +707,10 @@ export const AppealTimelineEvidence = z
     const from = d.writtenDenialOn ?? d.deemedDeniedOn
     if (!(from < d.atbPetitionBy)) {
       ctx.addIssue({ code: 'custom', path: ['data', 'atbPetitionBy'], message: 'The petition deadline follows the denial.' })
+    }
+    // Evidence cannot be issued before the facts it was computed from were known.
+    if (e.issuedOn < d.filedOn || (d.writtenDenialOn !== null && e.issuedOn < d.writtenDenialOn)) {
+      ctx.addIssue({ code: 'custom', path: ['issuedOn'], message: 'Issued before the filing or denial it counts from.' })
     }
   })
 
@@ -717,9 +769,136 @@ export const HomeownerStatementEvidence = z
     if (e.data.statementId !== e.provenance.statementId) {
       ctx.addIssue({ code: 'custom', path: ['provenance', 'statementId'], message: 'Must match the statement.' })
     }
+    if (e.issuedOn < e.data.recordedOn) {
+      ctx.addIssue({ code: 'custom', path: ['issuedOn'], message: 'A statement cannot be issued as evidence before it was recorded.' })
+    }
     const scopeParcel = e.scope.kind === 'parcel' ? e.scope.parcelId : null
     if (e.data.parcelId !== scopeParcel) {
       ctx.addIssue({ code: 'custom', path: ['scope'], message: 'Scope must match the statement’s parcel.' })
+    }
+  })
+
+/* ------------------------------------------------------------------ *
+ * 13. Parcel lookup outcome (negative outcomes included)
+ * ------------------------------------------------------------------ */
+
+/** The role a source plays. Its dataset may be `synthetic-fixture` in tests. */
+export const LookupSource = z.enum(['local-extract', 'analyze-boston-ckan'])
+export type LookupSource = z.infer<typeof LookupSource>
+
+/**
+ * What one source said about the requested parcel and fiscal year. Kept per
+ * source, because "absent from the Allston extract" and "absent from the
+ * city's records" are different facts, and "could not reach the city" is not
+ * a fact about the parcel at all.
+ */
+export const SourceOutcome = z.discriminatedUnion('status', [
+  /** The parcel is in this source for the requested year. */
+  z.strictObject({ source: LookupSource, status: z.literal('found'), dataset: DatasetRef }),
+  /** The source was searched successfully and completely for the requested year; the parcel is not in it. */
+  z.strictObject({ source: LookupSource, status: z.literal('absent'), dataset: DatasetRef }),
+  /** The source was reached but does not hold the requested fiscal year. */
+  z.strictObject({
+    source: LookupSource,
+    status: z.literal('year-unavailable'),
+    availableFiscalYears: z.array(FiscalYear).min(1).max(10),
+  }),
+  /** The source could not be searched. Proves nothing about the parcel. */
+  z.strictObject({
+    source: LookupSource,
+    status: z.literal('unavailable'),
+    reason: z.enum(['source-unreachable', 'rate-limited', 'timeout']),
+  }),
+  /** A search ran but cannot support absence (truncated, or the query was not one the source answers). */
+  z.strictObject({
+    source: LookupSource,
+    status: z.literal('incomplete'),
+    reason: z.enum(['results-truncated', 'unsupported-query']),
+  }),
+  /** Not searched at all. */
+  z.strictObject({
+    source: LookupSource,
+    status: z.literal('not-searched'),
+    reason: z.enum(['outside-coverage', 'disabled']),
+  }),
+])
+export type SourceOutcome = z.infer<typeof SourceOutcome>
+
+/**
+ * What the lookup established, derived from the source outcomes by a fixed rule
+ * the schema enforces:
+ *
+ *   found                            any source found it
+ *   absent-from-authoritative-source the citywide source was searched completely and it is not there
+ *   requested-year-unavailable       the citywide source was reached and lacks the year, and no source
+ *                                    was unreachable, incomplete or absent-for-that-year
+ *   absence-not-established          anything else (e.g. local miss + citywide unreachable)
+ *
+ * Absence from the local extract alone NEVER establishes absence: it covers a few ZIPs.
+ */
+export const LookupConclusion = z.enum([
+  'found',
+  'absent-from-authoritative-source',
+  'requested-year-unavailable',
+  'absence-not-established',
+])
+export type LookupConclusion = z.infer<typeof LookupConclusion>
+
+export function deriveLookupConclusion(sources: readonly SourceOutcome[]): LookupConclusion {
+  if (sources.some((o) => o.status === 'found')) return 'found'
+  const city = sources.find((o) => o.source === 'analyze-boston-ckan')
+  if (city?.status === 'absent') return 'absent-from-authoritative-source'
+  if (city?.status === 'year-unavailable' && sources.every((o) => o.status === 'year-unavailable' || o.status === 'not-searched')) {
+    return 'requested-year-unavailable'
+  }
+  return 'absence-not-established'
+}
+
+export const ParcelLookupOutcomeEvidence = z
+  .strictObject({
+    ...base,
+    type: z.literal('parcel-lookup-outcome'),
+    /** The parcel and fiscal year that were REQUESTED, whether or not they exist. */
+    scope: ParcelScope,
+    provenance: ToolOutcomeProvenance,
+    data: z.strictObject({
+      sources: z.array(SourceOutcome).min(1).max(2),
+      conclusion: LookupConclusion,
+    }),
+  })
+  .superRefine((e, ctx) => {
+    commonRules([])(e, ctx)
+    const { sources, conclusion } = e.data
+    const roles = new Set<string>()
+    sources.forEach((o, i) => {
+      const at = ['data', 'sources', i]
+      if (roles.has(o.source)) ctx.addIssue({ code: 'custom', path: at, message: 'One outcome per source.' })
+      roles.add(o.source)
+      if (o.status === 'found' || o.status === 'absent') {
+        if (o.dataset.source !== o.source && o.dataset.source !== 'synthetic-fixture') {
+          ctx.addIssue({ code: 'custom', path: [...at, 'dataset'], message: 'The dataset is not the source named.' })
+        }
+        if (o.dataset.fiscalYear !== e.scope.fiscalYear) {
+          ctx.addIssue({ code: 'custom', path: [...at, 'dataset', 'fiscalYear'], message: 'Searched a different fiscal year from the one requested.' })
+        }
+        if (o.dataset.source === 'synthetic-fixture' && !e.limitations.includes('synthetic-data')) {
+          ctx.addIssue({ code: 'custom', path: ['limitations'], message: 'Synthetic data must say so.' })
+        }
+      }
+      if (o.status === 'year-unavailable' && o.availableFiscalYears.includes(e.scope.fiscalYear)) {
+        ctx.addIssue({ code: 'custom', path: [...at, 'availableFiscalYears'], message: 'The requested year cannot be both unavailable and available.' })
+      }
+    })
+    const derived = deriveLookupConclusion(sources)
+    if (conclusion !== derived) {
+      ctx.addIssue({ code: 'custom', path: ['data', 'conclusion'], message: `These source outcomes establish "${derived}".` })
+    }
+    const localAbsent = sources.some((o) => o.source === 'local-extract' && o.status === 'absent')
+    if (localAbsent && conclusion !== 'found' && !e.limitations.includes('local-absence-not-citywide')) {
+      ctx.addIssue({ code: 'custom', path: ['limitations'], message: 'A local miss must say it is not a citywide miss.' })
+    }
+    if (conclusion === 'absence-not-established' && !e.limitations.includes('absence-not-established')) {
+      ctx.addIssue({ code: 'custom', path: ['limitations'], message: 'An unestablished absence must say so.' })
     }
   })
 
@@ -740,6 +919,7 @@ export const Evidence = z.discriminatedUnion('type', [
   AppealFeeEvidence,
   LegalFactEvidence,
   HomeownerStatementEvidence,
+  ParcelLookupOutcomeEvidence,
 ])
 export type Evidence = z.infer<typeof Evidence>
 export type EvidenceType = Evidence['type']
@@ -758,4 +938,5 @@ export const PROVENANCE_OF: Readonly<Record<EvidenceType, ProvenanceKind>> = {
   'appeal-fee': 'deterministic-calculation',
   'legal-fact': 'legal-reference',
   'homeowner-statement': 'homeowner-statement',
+  'parcel-lookup-outcome': 'tool-outcome',
 }
