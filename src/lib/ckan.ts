@@ -9,6 +9,7 @@
  * discovered at runtime; and a request can fail, so every failure carries a
  * sentence a resident can act on.
  */
+import { todayInBoston } from './deadline'
 import type { DatastoreRecord } from './fields'
 
 const CKAN_ACTION = 'https://data.boston.gov/api/3/action'
@@ -116,21 +117,47 @@ interface PackageResource {
  *   data2021-full.csv                              -> 2021
  *   fy19fullpropassess.csv                         -> no 4-digit year, so the
  *                                                     created date stands in
+ *
+ * Both years are calendar years that do not depend on the reader's time zone:
+ * the ceiling is two years past today in Boston, and the created year is read
+ * from the date as written (see createdYearOf).
  */
 export function fiscalYearOf(resource: PackageResource, now: Date = new Date()): number | null {
   const haystack = [resource.name, resource.url, resource.description]
     .filter((part): part is string => typeof part === 'string')
     .join(' ')
 
-  const ceiling = now.getFullYear() + 2
+  const ceiling = todayInBoston(now).year + 2
   const years = [...haystack.matchAll(/(?:19|20)\d{2}/g)]
     .map((match) => Number(match[0]))
     .filter((year) => year >= 2000 && year <= ceiling)
 
   if (years.length > 0) return Math.max(...years)
 
-  const createdYear = resource.created ? new Date(resource.created).getFullYear() : Number.NaN
-  return Number.isFinite(createdYear) ? createdYear : null
+  return createdYearOf(resource.created)
+}
+
+/**
+ * The calendar year written in a CKAN `created` value, e.g. `2018-07-02` or
+ * `2018-07-02T14:22:11.123456`, or null if it is missing or not a real date.
+ *
+ * The year is taken from the text, never through `new Date(...)`, because the
+ * result of that depends on the reader's zone: a date-only string is parsed as
+ * UTC midnight (so `getFullYear()` gives the year before, anywhere west of
+ * UTC), and a timestamp without an offset is parsed as local time (so
+ * `getUTCFullYear()` gives the year after, anywhere east of UTC on 1 January).
+ */
+export function createdYearOf(created: string | null | undefined): number | null {
+  if (typeof created !== 'string') return null
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/.exec(created.trim())
+  if (!match) return null
+  const [year, month, day] = match.slice(1).map(Number)
+  // Reject a day that does not exist, e.g. 2020-02-30 or 2020-13-01.
+  const probe = new Date(Date.UTC(year, month - 1, day))
+  if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) {
+    return null
+  }
+  return year
 }
 
 const CACHE_KEY = 'donna.assessment-resource.v1'

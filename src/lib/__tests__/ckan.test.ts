@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { datastoreSearchAll, fiscalYearOf } from '../ckan'
+import { createdYearOf, datastoreSearchAll, fiscalYearOf } from '../ckan'
 import { indexRecord, parseNumber, pickField } from '../fields'
 import { mapRow } from '../live'
 
@@ -28,6 +28,72 @@ describe('finding the right fiscal year table', () => {
     expect(fiscalYearOf({ id: 'e', name: 'archive-2099-backup.csv', created: '2020-01-01' }, at)).toBe(
       2020,
     )
+  })
+
+  // These run in whatever zone the suite runs in; CI should run them in
+  // UTC and in America/New_York, where Boston users are.
+  it('reads the created year as written, on and around 1 January', () => {
+    const at = new Date('2026-11-15T12:00:00Z')
+    const noYear = { id: 'f', name: 'fy19fullpropassess.csv' }
+    // Date only: was parsed as UTC midnight, so the year before west of UTC.
+    expect(fiscalYearOf({ ...noYear, created: '2020-01-01' }, at)).toBe(2020)
+    // No offset: parsed as local time, so reading it with getUTCFullYear()
+    // instead would give the year before east of UTC (e.g. Asia/Tokyo).
+    expect(fiscalYearOf({ ...noYear, created: '2020-01-01T00:00:00' }, at)).toBe(2020)
+    expect(fiscalYearOf({ ...noYear, created: '2020-01-01T00:00:00.000000' }, at)).toBe(2020)
+    // The last moment of a year stays in that year.
+    expect(fiscalYearOf({ ...noYear, created: '2019-12-31' }, at)).toBe(2019)
+    expect(fiscalYearOf({ ...noYear, created: '2019-12-31T23:59:59.999999' }, at)).toBe(2019)
+    expect(fiscalYearOf({ ...noYear, created: '2019-12-31 23:59:59' }, at)).toBe(2019)
+    // A trailing offset or Z does not move the written date.
+    expect(createdYearOf('2020-01-01T00:30:00Z')).toBe(2020)
+    expect(createdYearOf('2019-12-31T22:00:00-05:00')).toBe(2019)
+    expect(createdYearOf('2024-02-29')).toBe(2024)
+  })
+
+  it('has no year when the created date is missing', () => {
+    const at = new Date('2026-11-15T12:00:00Z')
+    const noYear = { id: 'g', name: 'fullpropassess.csv' }
+    expect(fiscalYearOf(noYear, at)).toBeNull()
+    expect(fiscalYearOf({ ...noYear, created: null }, at)).toBeNull()
+    expect(fiscalYearOf({ ...noYear, created: '' }, at)).toBeNull()
+    expect(fiscalYearOf({ ...noYear, created: '   ' }, at)).toBeNull()
+  })
+
+  it('has no year when the created date is not a real date', () => {
+    const at = new Date('2026-11-15T12:00:00Z')
+    const noYear = { id: 'h', name: 'fullpropassess.csv' }
+    for (const created of [
+      'not a date',
+      '2020',
+      '2020-1-1',
+      '20200101',
+      '2020-13-01',
+      '2020-00-10',
+      '2021-02-29',
+      '2020-04-31',
+      '2020-01-01garbage',
+      '01/01/2020',
+    ]) {
+      expect(fiscalYearOf({ ...noYear, created }, at), created).toBeNull()
+    }
+    // Metadata of the wrong type, as an untyped API response might carry.
+    expect(createdYearOf(20200101 as unknown as string)).toBeNull()
+    expect(fiscalYearOf({ ...noYear, created: {} as unknown as string }, at)).toBeNull()
+  })
+
+  it('a year in the name still wins over the created date', () => {
+    const at = new Date('2026-11-15T12:00:00Z')
+    expect(fiscalYearOf({ id: 'i', name: 'fy2024-assessment.csv', created: '2023-12-31' }, at)).toBe(2024)
+    expect(fiscalYearOf({ id: 'j', name: 'fy2024-assessment.csv', created: 'garbage' }, at)).toBe(2024)
+  })
+
+  it('sets the future-year ceiling by the calendar year in Boston', () => {
+    const name = { id: 'k', name: 'fy2028-assessment.csv', created: '2025-07-01' }
+    // 31 Dec 2025 at 23:30 in Boston is already 2026 in UTC: the ceiling is 2027.
+    expect(fiscalYearOf(name, new Date('2026-01-01T04:30:00Z'))).toBe(2025)
+    // 1 Jan 2026 at 00:30 in Boston: the ceiling is 2028.
+    expect(fiscalYearOf(name, new Date('2026-01-01T05:30:00Z'))).toBe(2028)
   })
 })
 
