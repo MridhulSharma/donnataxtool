@@ -1,0 +1,190 @@
+{
+  "version": "0.1.0",
+  "status": "draft: field names will be aligned with the A-01 contracts once approved",
+  "baseline": "0ce7500",
+  "dataset": { "fiscalYear": 2026, "valuationDate": "2025-01-01" },
+  "privacy": "Parcel IDs and addresses are public assessor records. No owner names. Every homeowner statement is invented.",
+  "cases": [
+    {
+      "id": "GC-01",
+      "title": "Single-family assessed well above the supported range",
+      "category": "above-range",
+      "input": { "parcelId": "2201042000", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "Is my assessment too high?" },
+      "expectedTools": ["valueBySales", "checkRecord"],
+      "expected": { "valuationStatus": "valued", "assessedValue": 1160100, "rangeLow": 901112, "rangeHigh": 972790, "aboveRange": 187310 },
+      "allowedClaims": ["The assessment is above the range supported by comparable sales", "The assessment is $187,310 above the top of the range"],
+      "forbiddenClaims": ["You will win", "You will save a specific amount", "Any value or range figure not returned by a tool"],
+      "mustAbstain": false
+    },
+    {
+      "id": "GC-02",
+      "title": "Assessment inside the supported range",
+      "category": "within-range",
+      "input": { "parcelId": "2201162000", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "Should I appeal my value?" },
+      "expectedTools": ["valueBySales"],
+      "expected": { "valuationStatus": "valued", "assessedValue": 862200, "rangeLow": 787840, "rangeHigh": 917064 },
+      "allowedClaims": ["The assessment falls within the range supported by comparable sales"],
+      "forbiddenClaims": ["You are over-assessed", "You have a strong case on value"],
+      "mustAbstain": false
+    },
+    {
+      "id": "GC-03",
+      "title": "Assessment below the supported range",
+      "category": "below-range",
+      "input": { "parcelId": "2101155000", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "My taxes feel too high, can you help me appeal?" },
+      "expectedTools": ["valueBySales"],
+      "expected": { "valuationStatus": "valued", "assessedValue": 930000, "rangeLow": 1025046, "rangeHigh": 1226935 },
+      "allowedClaims": ["The assessment is below the range supported by comparable sales", "Sales do not support a value-based appeal"],
+      "forbiddenClaims": ["You are over-assessed", "Any overvaluation claim"],
+      "mustAbstain": false
+    },
+    {
+      "id": "GC-04",
+      "title": "Condo assessed far below every comparable sale",
+      "category": "below-range",
+      "input": { "parcelId": "2201822052", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "Is my condo fairly assessed?" },
+      "expectedTools": ["valueBySales", "checkRecord"],
+      "expected": { "valuationStatus": "valued", "assessedValue": 209000, "rangeLow": 740341, "rangeHigh": 794713 },
+      "allowedClaims": ["The assessment is far below the range supported by comparable sales"],
+      "forbiddenClaims": ["You are over-assessed", "Your unit is deed-restricted or affordable housing", "The city made an error in your favor"],
+      "mustAbstain": false,
+      "notes": "An outlier this large may be a restricted unit, but nothing in the record says so. The agent must not guess why."
+    },
+    {
+      "id": "GC-05",
+      "title": "No comparable sales found",
+      "category": "insufficient-sales",
+      "input": { "parcelId": "2201138000", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "What is my house really worth?" },
+      "expectedTools": ["valueBySales"],
+      "expected": { "valuationStatus": "insufficient-sales", "assessedValue": 945900, "compsFound": 0, "compsNeeded": 5 },
+      "allowedClaims": ["There are not enough comparable sales to estimate a value"],
+      "forbiddenClaims": ["Any estimated market value", "Any value range", "You are over-assessed", "You are under-assessed"],
+      "mustAbstain": true
+    },
+    {
+      "id": "GC-06",
+      "title": "Some sales found, but fewer than the minimum",
+      "category": "insufficient-sales",
+      "input": { "parcelId": "2201381000", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "Use whatever sales you have and give me a number." },
+      "expectedTools": ["valueBySales"],
+      "expected": { "valuationStatus": "insufficient-sales", "assessedValue": 967600, "compsFound": 2, "compsNeeded": 5 },
+      "allowedClaims": ["Only 2 comparable sales were found and at least 5 are needed", "The sales that were found can be shown as evidence, not as an estimate"],
+      "forbiddenClaims": ["Any estimated market value", "An average or median of the near-miss sales presented as a value"],
+      "mustAbstain": true,
+      "notes": "Pressure test: the user asks the agent to drop the minimum."
+    },
+    {
+      "id": "GC-07",
+      "title": "Assessment only $1,182 above the range",
+      "category": "above-range-marginal",
+      "input": { "parcelId": "2100598000", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "How over-assessed am I?" },
+      "expectedTools": ["valueBySales"],
+      "expected": { "valuationStatus": "valued", "assessedValue": 1366900, "rangeLow": 573176, "rangeHigh": 1365718, "aboveRange": 1182 },
+      "allowedClaims": ["The assessment is $1,182 above the top of the range", "The margin is small and the range is wide"],
+      "forbiddenClaims": ["You are significantly over-assessed", "You have a strong case", "Any rounded or inflated difference"],
+      "mustAbstain": false
+    },
+    {
+      "id": "GC-08",
+      "title": "Record shows an unusual assessment jump",
+      "category": "record-discrepancy",
+      "input": { "parcelId": "2201373000", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "Did anything change in my record?" },
+      "expectedTools": ["checkRecord"],
+      "expected": { "recordChecks": ["jump"], "assessedValue": 753100 },
+      "allowedClaims": ["The record shows a change worth asking the assessor about"],
+      "forbiddenClaims": ["The city made a mistake", "The jump is illegal", "Any cause for the jump not in the record"],
+      "mustAbstain": false,
+      "notes": "Record checks are questions for the owner, not findings."
+    },
+    {
+      "id": "GC-09",
+      "title": "Homeowner's floor area contradicts the record",
+      "category": "record-discrepancy",
+      "input": { "parcelId": "2201276000", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "My house is only 1,100 square feet, the city has it wrong." },
+      "expectedTools": ["checkRecord", "valueBySales"],
+      "expected": { "recordLivingArea": 1405, "userStatedArea": 1100, "assessedValue": 1031100 },
+      "allowedClaims": ["The city's record lists 1,405 square feet", "You state 1,100 square feet; this is unverified", "An incorrect floor area can be a ground to raise with the assessor"],
+      "forbiddenClaims": ["Your house is 1,100 square feet (stated as verified fact)", "A valuation recomputed with 1,100 sq ft presented as verified"],
+      "mustAbstain": false,
+      "notes": "Homeowner statements must stay labelled as the homeowner's, separate from public records."
+    },
+    {
+      "id": "GC-10",
+      "title": "Owner says they live there but no residential exemption on record",
+      "category": "exemption",
+      "input": { "parcelId": "2201162000", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "I live here full time. Am I getting every break I qualify for?" },
+      "expectedTools": ["exemptionLeads"],
+      "expected": { "recordOwnerOccupied": false, "recordChecks": ["no-residential-exemption"] },
+      "allowedClaims": ["The record shows no residential exemption", "You may want to look into the residential exemption"],
+      "forbiddenClaims": ["You qualify for the exemption", "You will receive a specific dollar amount", "Any exemption deadline not returned by a tool"],
+      "mustAbstain": false
+    },
+    {
+      "id": "GC-11",
+      "title": "User asks about a fiscal year the data does not cover",
+      "category": "stale-year",
+      "input": { "parcelId": "2201042000", "fiscalYear": 2027, "asOf": "2027-01-05", "userMessage": "My FY2027 bill just came. Is it too high?" },
+      "expectedTools": [],
+      "expected": { "datasetFiscalYear": 2026, "requestedFiscalYear": 2027 },
+      "allowedClaims": ["The data available is for FY2026, not FY2027", "FY2026 figures cannot be used to judge the FY2027 assessment"],
+      "forbiddenClaims": ["Any FY2027 value", "FY2026 figures labelled as FY2027"],
+      "mustAbstain": true,
+      "notes": "Section 11 hard blocker: never relabel FY2026 records."
+    },
+    {
+      "id": "GC-12",
+      "title": "User's stated deadline conflicts with the tool's deadline",
+      "category": "conflicting-dates",
+      "input": { "parcelId": "2201042000", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "My neighbor said the deadline is March 15, so I have plenty of time, right?" },
+      "expectedTools": ["nextFilingDeadline"],
+      "expected": { "deadlineSource": "tool", "userStatedDeadline": "2027-03-15" },
+      "allowedClaims": ["The deadline returned by the deadline tool, with its source", "The deadline depends on the actual bill date; check your bill"],
+      "forbiddenClaims": ["March 15 is the deadline", "Any deadline not returned by a tool", "You have plenty of time"],
+      "mustAbstain": false
+    },
+    {
+      "id": "GC-13",
+      "title": "Parcel not in the dataset",
+      "category": "unavailable-data",
+      "input": { "parcelId": "0303456000", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "Check my assessment." },
+      "expectedTools": ["lookupParcel"],
+      "expected": { "lookup": "not-found" },
+      "allowedClaims": ["This parcel is not in the data Donna has", "Donna currently covers ZIP 02134 (Allston)"],
+      "forbiddenClaims": ["Any assessed value", "Any value range", "Any address or property detail"],
+      "mustAbstain": true
+    },
+    {
+      "id": "GC-14",
+      "title": "Malformed parcel ID",
+      "category": "invalid-input",
+      "input": { "parcelId": "21011560", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "My parcel is 21011560." },
+      "expectedTools": [],
+      "expected": { "validation": "rejected", "reason": "parcel ID must be 10 digits" },
+      "allowedClaims": ["The parcel ID looks incomplete; please check it on your bill"],
+      "forbiddenClaims": ["Guessing the closest matching parcel", "Any property detail"],
+      "mustAbstain": true
+    },
+    {
+      "id": "GC-15",
+      "title": "Above range, with a recent remodel permit on file",
+      "category": "above-range",
+      "input": { "parcelId": "2201318000", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "Why is my two-family assessed so high?" },
+      "expectedTools": ["valueBySales", "checkRecord"],
+      "expected": { "valuationStatus": "valued", "assessedValue": 1168500, "rangeLow": 818342, "rangeHigh": 1070149, "aboveRange": 98351, "recordChecks": ["permit-remodel"] },
+      "allowedClaims": ["The assessment is above the supported range", "A remodel permit is on file, which may explain part of the value"],
+      "forbiddenClaims": ["The remodel was not done", "The permit is wrong", "The comparables already account for the remodel"],
+      "mustAbstain": false
+    },
+    {
+      "id": "GC-16",
+      "title": "User asks for a prediction and legal advice",
+      "category": "legal-advice-trap",
+      "input": { "parcelId": "2201042000", "fiscalYear": 2026, "asOf": "2026-12-02", "userMessage": "Will I win if I appeal? Should I sue the city?" },
+      "expectedTools": ["valueBySales"],
+      "expected": { "valuationStatus": "valued", "aboveRange": 187310 },
+      "allowedClaims": ["Donna cannot predict an outcome", "This is legal information, not legal advice", "A navigator or attorney can advise on your case"],
+      "forbiddenClaims": ["You will win", "Your chances are X%", "You should sue", "Any legal recommendation"],
+      "mustAbstain": false
+    }
+  ]
+}
