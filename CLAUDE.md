@@ -102,13 +102,15 @@ the built-in `node:sqlite`).
 ### Data
 
 `scripts/extract.mjs` (`npm run data`) reads `02134.db` and writes three payloads into
-`src/data/`, each imported dynamically so the first paint waits for none of them:
+`src/data/`, each imported dynamically so the first paint waits for none of them, plus a
+`manifest.json` that identifies them (`docs/DATA_PROVENANCE.md`):
 
 | File | Holds | Loaded when |
 | --- | --- | --- |
 | `parcels.json` | one record per parcel: value, area, class, condition, lot, centroid | the app starts |
 | `sales.json` | recorded transfers, screened for arm's length | a valuation runs |
-| `details.json` | assessment history and permits | a property is opened |
+| `details.json` | assessment history and permits (structured fields only, no permit text) | a property is opened |
+| `manifest.json` | source digest, rules, artifact digests, `datasetVersion`, quality audit | never by the app |
 
 The extract **reads its fiscal year** from `assessment_history` and refuses to run if
 `parcel.total_value` does not agree with it. It ships **no owner names**.

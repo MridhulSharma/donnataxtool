@@ -111,7 +111,7 @@ export function checkRecord(
         id: 'permit-remodel',
         severity: 'ask',
         title: 'A permit lines up with the recorded remodel',
-        detail: `A permit was issued on ${recent.d}${recent.x ? ` for ${recent.x.toLowerCase()}` : ''}${
+        detail: `A permit was issued on ${recent.d}${
           recent.v ? `, with a declared value of $${recent.v.toLocaleString('en-US')}` : ''
         }. The record shows a remodel in ${subject.remodel}.`,
         question:
@@ -122,7 +122,7 @@ export function checkRecord(
         id: 'permit-no-remodel',
         severity: 'ask',
         title: 'Recent permitted work is not reflected as a remodel',
-        detail: `A permit was issued on ${recent.d}${recent.x ? ` for ${recent.x.toLowerCase()}` : ''}, with a declared value of $${recent.v.toLocaleString('en-US')}.`,
+        detail: `A permit was issued on ${recent.d}, with a declared value of $${recent.v.toLocaleString('en-US')}.`,
         question:
           'Check that the work described matches what was actually done. Permits are often pulled for work that is scaled back or never finished.',
       })

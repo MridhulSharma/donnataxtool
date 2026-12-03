@@ -136,14 +136,16 @@ export interface CompactRow {
   oo: 0 | 1 | null
 }
 
-/** The payload written by scripts/extract.mjs. */
+/**
+ * The payload written by scripts/extract.mjs. When and from what it was
+ * extracted is recorded in src/data/manifest.json, not here, so that an
+ * identical extraction writes identical bytes (docs/DATA_PROVENANCE.md).
+ */
 export interface LocalPayload {
   /** Fiscal year every assessed value in this file belongs to. */
   fy: number
   /** Assessment date for that fiscal year, ISO. Values are as of this date. */
   valuationDate: string
-  /** When the file was generated. */
-  generated: string
   /** The ZIP codes covered. */
   zips: string[]
   /** Land-use code to description, so the strings are stored once. */
@@ -172,12 +174,18 @@ export interface SalesPayload {
 export interface ParcelDetail {
   /** Assessment history, [fiscal year, assessed value], newest first. */
   h: [number, number][]
-  /** Recent permits. */
+  /**
+   * Recent permits, structured fields only. Permit description text is not
+   * extracted (docs/DATA_PROVENANCE.md, "Permit privacy").
+   */
   pm: {
+    /** Issue date, ISO. */
     d: string
+    /** The city's work-type code, e.g. INTREN. */
     w: string | null
-    x: string | null
+    /** Declared valuation, whole dollars. */
     v: number | null
+    /** Square feet, when the permit gives it. */
     s: number | null
   }[]
 }

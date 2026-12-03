@@ -26,8 +26,6 @@ export interface Vintage {
   fy: number
   /** The January 1 the values are as of, ISO. */
   valuationDate: string
-  /** When the extract was generated. */
-  generated: string
   zips: string[]
 }
 
@@ -78,7 +76,6 @@ export function loadLocal(): Promise<Local> {
         vintage: {
           fy: payload.fy,
           valuationDate: payload.valuationDate,
-          generated: payload.generated,
           zips: payload.zips,
         },
         records,
