@@ -1,0 +1,45 @@
+{
+  "fixture": {
+    "id": "f19b-year-search-unresolved-outcome",
+    "contract": "Evidence",
+    "synthetic": true,
+    "description": "The outcome f19 cites. One source lacks the year and the other was not reached, so the conclusion is absence-not-established, not requested-year-unavailable."
+  },
+  "data": {
+    "evidenceId": "ev_f19_outcome",
+    "investigationId": "inv_fixture0001",
+    "issuedOn": "2026-12-02",
+    "limitations": [
+      "synthetic-data",
+      "absence-not-established"
+    ],
+    "type": "parcel-lookup-outcome",
+    "scope": {
+      "kind": "parcel",
+      "parcelId": "2209990000",
+      "fiscalYear": 2027
+    },
+    "provenance": {
+      "kind": "tool-outcome",
+      "toolCallId": "call_fixture0020",
+      "tool": "lookupParcel"
+    },
+    "data": {
+      "sources": [
+        {
+          "source": "local-extract",
+          "status": "year-unavailable",
+          "availableFiscalYears": [
+            2026
+          ]
+        },
+        {
+          "source": "analyze-boston-ckan",
+          "status": "unavailable",
+          "reason": "source-unreachable"
+        }
+      ],
+      "conclusion": "absence-not-established"
+    }
+  }
+}

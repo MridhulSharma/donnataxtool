@@ -1,0 +1,64 @@
+{
+  "fixture": {
+    "id": "f12a-rejected-claims",
+    "contract": "Claim",
+    "synthetic": true,
+    "description": "Claims a model might propose that are well-formed but wrong: an overstated difference, the wrong fiscal year, a fabricated evidence id with the mythical $65 fee, and prose that gives legal advice.",
+    "many": true
+  },
+  "data": [
+    {
+      "claimId": "clm_f12_overstated",
+      "evidenceIds": [
+        "ev_f02_valuation"
+      ],
+      "type": "difference-above-range",
+      "parcelId": "2209990000",
+      "fiscalYear": 2026,
+      "value": {
+        "unit": "USD",
+        "amount": 250000
+      }
+    },
+    {
+      "claimId": "clm_f12_wrong_year",
+      "evidenceIds": [
+        "ev_f01_record"
+      ],
+      "type": "assessed-value",
+      "parcelId": "2209990000",
+      "fiscalYear": 2027,
+      "valuationDate": "2026-01-01",
+      "value": {
+        "unit": "USD",
+        "amount": 1150000
+      }
+    },
+    {
+      "claimId": "clm_f12_invented",
+      "evidenceIds": [
+        "ev_does_not_exist"
+      ],
+      "type": "appeal-fee",
+      "parcelId": "2209990000",
+      "fiscalYear": 2026,
+      "value": {
+        "unit": "USD",
+        "amount": 65
+      },
+      "basis": "atb-entry-fee-schedule"
+    },
+    {
+      "claimId": "clm_f12_advice",
+      "evidenceIds": [
+        "ev_f14_disclaimer"
+      ],
+      "type": "legal-fact",
+      "legalSourceId": "legal.DISCLAIMER_SHORT",
+      "explanation": {
+        "untrusted": true,
+        "text": "You will definitely win, so you should appeal and sue the city."
+      }
+    }
+  ]
+}

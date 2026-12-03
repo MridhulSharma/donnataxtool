@@ -1,0 +1,21 @@
+{
+  "fixture": {
+    "id": "f07a-parcel-not-found",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "A well-formed parcel id (ward 01, leading zero kept) found in neither the local extract nor the citywide records. Cites the outcome in f07a-parcel-not-found-outcome."
+  },
+  "data": {
+    "contractVersion": "0.2",
+    "toolCallId": "call_fixture0007",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "lookupParcel",
+    "result": {
+      "status": "not-found",
+      "evidenceIds": [
+        "ev_f07a_outcome"
+      ]
+    }
+  }
+}

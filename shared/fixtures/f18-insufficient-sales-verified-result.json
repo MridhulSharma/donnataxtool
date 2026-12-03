@@ -1,0 +1,110 @@
+{
+  "fixture": {
+    "id": "f18-insufficient-sales-verified-result",
+    "contract": "AgentEvent",
+    "synthetic": true,
+    "description": "verified-result publishing an abstention: 2 sales found, 3 needed. No range, no estimate, no position."
+  },
+  "data": {
+    "contractVersion": "0.2",
+    "eventId": "evt_fixture0009",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "sequence": 9,
+    "emittedAt": "2026-12-02T15:10:09-05:00",
+    "type": "verified-result",
+    "claims": [
+      {
+        "claimId": "clm_f18_abstain",
+        "evidenceIds": [
+          "ev_f05_abstention"
+        ],
+        "type": "insufficient-evidence",
+        "subject": "sales-valuation",
+        "found": 2,
+        "needed": 3
+      }
+    ],
+    "evidence": [
+      {
+        "evidenceId": "ev_f05_abstention",
+        "investigationId": "inv_fixture0001",
+        "issuedOn": "2026-12-02",
+        "limitations": [
+          "synthetic-data"
+        ],
+        "type": "sales-valuation",
+        "scope": {
+          "kind": "parcel",
+          "parcelId": "2209990030",
+          "fiscalYear": 2026
+        },
+        "provenance": {
+          "kind": "deterministic-calculation",
+          "calculation": "valuation.valueBySales",
+          "dataset": {
+            "source": "synthetic-fixture",
+            "datasetVersion": "synthetic.local-02134.fy2026",
+            "fiscalYear": 2026,
+            "valuationDate": "2025-01-01",
+            "hasSalePrices": true
+          },
+          "legalSource": null,
+          "inputs": []
+        },
+        "data": {
+          "status": "insufficient-sales",
+          "valuationDate": "2025-01-01",
+          "found": 2,
+          "minimumRequired": 3,
+          "windowMonths": 48
+        }
+      }
+    ],
+    "verification": {
+      "contractVersion": "0.2",
+      "verificationId": "ver_fixture0019",
+      "investigationId": "inv_fixture0001",
+      "status": "pass",
+      "claimIds": [
+        "clm_f18_abstain"
+      ],
+      "deterministic": {
+        "status": "pass",
+        "verifierVersion": "c02-fixture"
+      },
+      "semantic": {
+        "status": "not-run",
+        "criticVersion": null
+      },
+      "findings": [
+        {
+          "claimId": "clm_f18_abstain",
+          "layer": "deterministic",
+          "verdict": "pass",
+          "reasons": [],
+          "evidenceIds": [
+            "ev_f05_abstention"
+          ],
+          "explanationDigest": null
+        }
+      ],
+      "binding": {
+        "method": "rfc8785-sha256",
+        "claims": [
+          {
+            "claimId": "clm_f18_abstain",
+            "digest": "3b041906e501509dbb64f0df58d947d4cd73bef9b4d879e8825ed52211f20659"
+          }
+        ],
+        "evidence": [
+          {
+            "evidenceId": "ev_f05_abstention",
+            "digest": "5723ed23c38d708094cff17f33eb6507781cd58bd11a87e8115abed6bdd2fbf1"
+          }
+        ]
+      },
+      "checkedAt": "2026-12-02T15:09:30-05:00"
+    }
+  }
+}

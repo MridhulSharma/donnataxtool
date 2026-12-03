@@ -1,0 +1,42 @@
+{
+  "fixture": {
+    "id": "f05b-valuation-abstention-evidence",
+    "contract": "Evidence",
+    "synthetic": true,
+    "description": "The abstention record the insufficient-evidence result cites. Counts only."
+  },
+  "data": {
+    "evidenceId": "ev_f05_abstention",
+    "investigationId": "inv_fixture0001",
+    "issuedOn": "2026-12-02",
+    "limitations": [
+      "synthetic-data"
+    ],
+    "type": "sales-valuation",
+    "scope": {
+      "kind": "parcel",
+      "parcelId": "2209990030",
+      "fiscalYear": 2026
+    },
+    "provenance": {
+      "kind": "deterministic-calculation",
+      "calculation": "valuation.valueBySales",
+      "dataset": {
+        "source": "synthetic-fixture",
+        "datasetVersion": "synthetic.local-02134.fy2026",
+        "fiscalYear": 2026,
+        "valuationDate": "2025-01-01",
+        "hasSalePrices": true
+      },
+      "legalSource": null,
+      "inputs": []
+    },
+    "data": {
+      "status": "insufficient-sales",
+      "valuationDate": "2025-01-01",
+      "found": 2,
+      "minimumRequired": 3,
+      "windowMonths": 48
+    }
+  }
+}

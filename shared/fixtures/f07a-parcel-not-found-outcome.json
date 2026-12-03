@@ -1,0 +1,55 @@
+{
+  "fixture": {
+    "id": "f07a-parcel-not-found-outcome",
+    "contract": "Evidence",
+    "synthetic": true,
+    "description": "Both sources searched completely for FY2026; absent from both. Absent from the authoritative (citywide) source, so a not-found claim is supported."
+  },
+  "data": {
+    "evidenceId": "ev_f07a_outcome",
+    "investigationId": "inv_fixture0001",
+    "issuedOn": "2026-12-02",
+    "limitations": [
+      "synthetic-data",
+      "local-absence-not-citywide"
+    ],
+    "type": "parcel-lookup-outcome",
+    "scope": {
+      "kind": "parcel",
+      "parcelId": "0109990000",
+      "fiscalYear": 2026
+    },
+    "provenance": {
+      "kind": "tool-outcome",
+      "toolCallId": "call_fixture0007",
+      "tool": "lookupParcel"
+    },
+    "data": {
+      "sources": [
+        {
+          "source": "local-extract",
+          "status": "absent",
+          "dataset": {
+            "source": "synthetic-fixture",
+            "datasetVersion": "synthetic.local-02134.fy2026",
+            "fiscalYear": 2026,
+            "valuationDate": "2025-01-01",
+            "hasSalePrices": true
+          }
+        },
+        {
+          "source": "analyze-boston-ckan",
+          "status": "absent",
+          "dataset": {
+            "source": "synthetic-fixture",
+            "datasetVersion": "synthetic.citywide.fy2026",
+            "fiscalYear": 2026,
+            "valuationDate": "2025-01-01",
+            "hasSalePrices": false
+          }
+        }
+      ],
+      "conclusion": "absent-from-authoritative-source"
+    }
+  }
+}

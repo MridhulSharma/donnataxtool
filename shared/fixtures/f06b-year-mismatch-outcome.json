@@ -1,0 +1,46 @@
+{
+  "fixture": {
+    "id": "f06b-year-mismatch-outcome",
+    "contract": "Evidence",
+    "synthetic": true,
+    "description": "The outcome f06 cites: both sources reached, neither holds FY2027. Conclusion requested-year-unavailable."
+  },
+  "data": {
+    "evidenceId": "ev_f06_outcome",
+    "investigationId": "inv_fixture0001",
+    "issuedOn": "2026-12-02",
+    "limitations": [
+      "synthetic-data"
+    ],
+    "type": "parcel-lookup-outcome",
+    "scope": {
+      "kind": "parcel",
+      "parcelId": "2209990000",
+      "fiscalYear": 2027
+    },
+    "provenance": {
+      "kind": "tool-outcome",
+      "toolCallId": "call_fixture0006",
+      "tool": "lookupParcel"
+    },
+    "data": {
+      "sources": [
+        {
+          "source": "local-extract",
+          "status": "year-unavailable",
+          "availableFiscalYears": [
+            2026
+          ]
+        },
+        {
+          "source": "analyze-boston-ckan",
+          "status": "year-unavailable",
+          "availableFiscalYears": [
+            2026
+          ]
+        }
+      ],
+      "conclusion": "requested-year-unavailable"
+    }
+  }
+}
