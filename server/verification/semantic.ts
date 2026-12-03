@@ -348,7 +348,7 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
       const providerVersion: unknown = readField(provider, 'version')
       // The provider's own version must name it on its own: a non-empty tag, checked before the prefix is added.
       if (typeof providerVersion !== 'string' || !VERSION_TAG.test(providerVersion)) return UNAVAILABLE
-      const version = `c03-0.2.0+${providerVersion}`
+      const version = `${CRITIC_VERSION}+${providerVersion}`
       if (!VERSION_TAG.test(version)) return UNAVAILABLE
 
       // What the provider sees: copies, and only the evidence C-02 consulted for each claim.

@@ -20,7 +20,7 @@ import {
 } from '../../shared/contracts'
 import { loadFixture, loadFixtureMany } from '../../shared/fixtures'
 import { createDeterministicVerifier, storeOf } from './deterministic'
-import { createSemanticCritic, renderRequest, type CriticProvider, type CriticRequest, type ProviderVerdict, type SemanticCriticResult } from './semantic'
+import { createSemanticCritic, CRITIC_VERSION, renderRequest, type CriticProvider, type CriticRequest, type ProviderVerdict, type SemanticCriticResult } from './semantic'
 import { ALL_EVIDENCE, caseFor, claim, clone, evidence, F14, F14_CASE, f14, said, STORE, type Json } from './testkit'
 
 let n = 0
@@ -77,6 +77,8 @@ describe('C-03 reproduces the answer keys', () => {
     const { det, sem } = await review(claims, F14_CASE, passing())
     expect(sem.status).toBe('pass')
     expect(sem.criticVersion).toBe('c03-0.2.0+mock-pass')
+    // The reported identity is built from the exported constant, so a version bump cannot leave it stale.
+    expect(sem.criticVersion).toBe(`${CRITIC_VERSION}+mock-pass`)
     expect(sem.findings.map(shape)).toEqual(event.verification.findings.filter((f) => f.layer === 'semantic').map(shape))
     expect(assemble(det, sem).status).toBe('pass')
   })
