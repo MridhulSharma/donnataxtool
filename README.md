@@ -183,12 +183,15 @@ payloads into `src/data/`, each imported dynamically so the first paint waits fo
 | --- | --- | --- |
 | `parcels.json` | one row per parcel: value, area, class, condition, lot, parcel centroid | the app starts |
 | `sales.json` | recorded transfers, screened for arm's length with the reason kept | a valuation runs |
-| `details.json` | assessment history and recent permits | a property is opened |
+| `details.json` | assessment history and recent permits (structured fields, no free text) | a property is opened |
+| `manifest.json` | the source digest, rules, payload digests, dataset version and quality audit | never by the app |
 
 The extract **reads its fiscal year** from `assessment_history` and refuses to run if
 `parcel.total_value` does not agree with it, because shipping last year's values under this
 year's label would send people to file against the wrong assessment. It ships **no owner
-names**. The 40MB source database is a local input, not a repo artifact, so it is gitignored —
+names** and no permit free text. Every extraction writes `src/data/manifest.json`, which
+identifies the dataset by its source digest, rules version and payload digests, and records
+the quality audit; see [`docs/DATA_PROVENANCE.md`](docs/DATA_PROVENANCE.md). The 40MB source database is a local input, not a repo artifact, so it is gitignored —
 the generated payloads are committed, which is what lets a clean clone and a CI build work
 without it.
 
@@ -304,7 +307,8 @@ src/
                 outreach     answers sized for a text message
                 ckan/fields  the citywide client, and the column drift it survives
                 live/local/search/format/ics/clipboard/router/theme
-scripts/        extract.mjs       02134.db -> src/data/*.json
+scripts/        extract.mjs       02134.db -> src/data/*.json and manifest.json
+                lib/              extract-core, integrity, provenance
                 check-source.mjs  watches the city's data for drift
 ```
 
@@ -349,8 +353,10 @@ reports a newer published fiscal year than the one this build ships, and any col
 longer find under a known spelling. `.github/workflows/check-source.yml` runs it weekly and
 opens an issue when something needs a person.
 
-**Before each filing season:** re-run `npm run data` against the new database and commit the
-payloads in `src/data/`.
+**Before each filing season:** follow "Updating the source" in
+[`docs/DATA_PROVENANCE.md`](docs/DATA_PROVENANCE.md). `npm run data` refuses a new source
+until it is accepted with `--accept-new-source`. Commit the payloads and the manifest in
+`src/data/` together.
 
 ---
 
