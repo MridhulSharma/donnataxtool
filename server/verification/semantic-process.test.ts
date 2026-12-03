@@ -1,8 +1,8 @@
 /**
  * C-03: a provider Promise the critic refuses must not end the process (Codex review of C-03 at 8ac0a99).
  *
- * The critic refuses a provider answer that is not an untouched native Promise, and never awaits it. Before the
- * correction, a refused Promise that rejected (an ordinary rejected Promise carrying an annotation such as `traceId`)
+ * The critic accepts native Promises with the standard protocol, including async-hook metadata and annotations.
+ * It refuses unsafe Promise protocols and non-Promises without invoking their code. Before the first correction, a refused Promise that rejected (an ordinary rejected Promise carrying an annotation such as `traceId`)
  * stayed unobserved, and Node ended the process with an unhandled rejection after the critic had returned.
  *
  * Vitest installs its own unhandled-rejection handling, so each case here runs the critic in a separate, plain Node
@@ -23,6 +23,7 @@ import { ALL_EVIDENCE, F14_CASE, said } from './testkit'
 /** The child: runs one named provider scenario through the bundled critic and prints what happened. */
 const CHILD = String.raw`
 import { readFileSync } from 'node:fs'
+import { createHook } from 'node:async_hooks'
 import { createSemanticCritic } from './semantic.mjs'
 
 const { claims, deterministicResult, evidence, caseState } = JSON.parse(readFileSync(new URL('./input.json', import.meta.url), 'utf8'))
@@ -33,8 +34,17 @@ const pass = (rs) => ({ verdicts: rs.map((r) => ({ claimId: r.claimId, verdict: 
 const outage = () => new Error('mock provider outage')
 const annotated = (p) => Object.assign(p, { traceId: 'ordinary-annotation' })
 
+const hook = createHook({ init() {} })
+if (process.argv[2].endsWith('-async-hooks')) hook.enable()
 const scenarios = {
   'valid': (rs) => Promise.resolve(pass(rs)),
+  'valid-async-hooks': (rs) => Promise.resolve(pass(rs)),
+  'rejected-async-hooks': () => Promise.reject(outage()),
+  'symbol-annotation': (rs) => Object.defineProperty(Promise.resolve(pass(rs)), Symbol('async_id_symbol'), { get() { ran.push('annotation getter'); return 1 } }),
+  'fake-native': () => Object.assign(Object.create(Promise.prototype), { [Symbol('async_id_symbol')]: 1 }),
+  'rejected-data-species': () => Object.defineProperty(Promise.reject(outage()), 'constructor', { value: { [Symbol.species]: Promise } }),
+  'rejected-null-species': () => Object.defineProperty(Promise.reject(outage()), 'constructor', { value: { [Symbol.species]: null } }),
+  'rejected-default-species': () => Object.defineProperty(Promise.reject(outage()), 'constructor', { value: {} }),
   'rejected': () => Promise.reject(outage()),
   'rejected-annotated': () => annotated(Promise.reject(outage())),
   'fulfilled-annotated': (rs) => annotated(Promise.resolve(pass(rs))),
@@ -52,6 +62,14 @@ const scenarios = {
   'fulfilled-custom-species': (rs) => {
     class Traced extends Promise { static get [Symbol.species]() { ran.push('species getter'); return Promise } }
     return Object.defineProperty(Promise.resolve(pass(rs)), 'constructor', { value: Traced })
+  },
+  'fulfilled-data-custom-species': (rs) => {
+    class Custom extends Promise { constructor(...args) { ran.push('custom species constructor'); super(...args) } }
+    return Object.defineProperty(Promise.resolve(pass(rs)), 'constructor', { value: { [Symbol.species]: Custom } })
+  },
+  'rejected-custom-species': () => {
+    class Traced extends Promise { static get [Symbol.species]() { ran.push('species getter'); return Promise } }
+    return Object.defineProperty(Promise.reject(outage()), 'constructor', { value: Traced })
   },
   'rejected-constructor-accessor': () => Object.defineProperty(Promise.reject(outage()), 'constructor', { get() { ran.push('constructor getter'); return Promise } }),
 }
@@ -114,12 +132,17 @@ describe.each(Object.entries(MODES))('C-03 refused provider Promises in a plain 
 
   it.each([
     ['an ordinary rejected native Promise (accepted, awaited, rejected)', 'rejected'],
-    ['a fulfilled native Promise with an annotation (refused, even though its answer would pass)', 'fulfilled-annotated'],
+    ['an ordinary rejected Promise with async hooks enabled', 'rejected-async-hooks'],
+    ['an object imitating a native Promise and an async-hook symbol', 'fake-native'],
+    ['a refused constructor with intrinsic Promise as its data species', 'rejected-data-species'],
+    ['a refused constructor with null data species (intrinsic default)', 'rejected-null-species'],
+    ['a refused constructor with absent species (intrinsic default)', 'rejected-default-species'],
     ['a rejected Promise with its own then and catch (observed with the intrinsic then; its own methods never run)', 'rejected-own-then-catch'],
     ['a thenable that is not a Promise (never called)', 'thenable'],
     ['a proxy around a Promise (no trap runs)', 'proxy'],
     ['a Promise whose constructor is an accessor (the getter never runs)', 'fulfilled-constructor-accessor'],
     ['a Promise whose constructor has its own species (the species never runs)', 'fulfilled-custom-species'],
+    ['a Promise with a data species naming a custom constructor (never called)', 'fulfilled-data-custom-species'],
   ])('%s → unavailable, no provider code run, exit 0', (_, scenario) => {
     const r = run(scenario, flags)
     expect(r.report).toEqual({ result: UNAVAILABLE, ran: [] })
@@ -128,17 +151,19 @@ describe.each(Object.entries(MODES))('C-03 refused provider Promises in a plain 
     expect(r.exit).toBe(0)
   })
 
-  it('a valid provider answer still passes, with its version', () => {
-    const r = run('valid', flags)
+  it.each(['valid', 'valid-async-hooks', 'fulfilled-annotated', 'symbol-annotation'])('a valid provider answer still passes, including annotations and instrumentation (%s)', (scenario) => {
+    const r = run(scenario, flags)
     expect(r.report?.ran).toEqual([])
     expect(r.report?.result).toMatchObject({ status: 'pass', criticVersion: 'c03-0.2.0+mock-process' })
+    expect(r.stderr).toBe('')
+    expect(r.survived).toBe(true)
     expect(r.exit).toBe(0)
   })
 
-  it('the boundary: a rejected Promise whose constructor is an accessor is refused but not observed, because observing it would run the getter', () => {
+  it.each(['rejected-constructor-accessor', 'rejected-custom-species'])('the boundary: unsafe rejected Promise protocol is refused but not observed (%s)', (scenario) => {
     // Documented limit, not a goal: the critic still answers unavailable and runs none of the provider's code, but the
     // provider's own unhandled rejection is left to the process, as it would be for any code that drops a Promise.
-    const r = run('rejected-constructor-accessor', flags)
+    const r = run(scenario, flags)
     expect(r.report).toEqual({ result: UNAVAILABLE, ran: [] })
     expect(r.survived).toBe(false)
     expect(r.exit).not.toBe(0)

@@ -89,6 +89,12 @@ const ProviderResponse = z.strictObject({ verdicts: z.array(ProviderVerdict) })
 /**
  * The injectable provider. A-06 supplies the production one; tests use mocks.
  * It receives copies, so nothing it does can reach the claims, the store or C-02's result.
+ * `review` must return a same-realm native Promise with the standard prototype, constructor and species,
+ * and no own `then` or `catch`. Instrumentation and annotation properties are allowed and never read.
+ * Unsupported thenables, proxies and Promise protocols are refused. A refused Promise is observed only
+ * when its constructor/species can be resolved without caller code. A provider returning an unsafe
+ * constructor/species accessor (or a proxy) must handle its own rejection: the critic cannot safely
+ * attach a handler, so an unhandled rejection can still terminate Node. No global suppression is installed.
  */
 export interface CriticProvider {
   /** Identifies the provider and model; becomes part of `criticVersion`. Lowercase, digits, `.`, `+`, `-`. */
@@ -145,13 +151,13 @@ const VERSION_TAG = /^[a-z0-9][a-z0-9.+-]{0,39}$/
  * the object and every prototype on the way must not be a proxy, and the field must be a data property, own or
  * inherited (so methods on a class still work). An accessor or a proxy means the wrapper cannot be read safely.
  */
-function readField(object: unknown, key: string): unknown {
+function readField(object: unknown, key: string | symbol): unknown {
   let o: unknown = object
   for (let depth = 0; o !== null && o !== undefined; depth++) {
     if (depth > 32 || (typeof o !== 'object' && typeof o !== 'function') || types.isProxy(o)) throw new Error('unreadable wrapper')
     const d = Object.getOwnPropertyDescriptor(o, key)
     if (d) {
-      if (!('value' in d)) throw new Error(`${key} is an accessor`)
+      if (!('value' in d)) throw new Error(`${String(key)} is an accessor`)
       return d.value
     }
     o = Object.getPrototypeOf(o)
@@ -166,30 +172,60 @@ function readMethod(object: unknown, key: string): (...args: unknown[]) => unkno
 }
 
 /*
- * Observing a refused provider Promise. A Promise the critic refuses is never awaited, so if it rejects, nothing
- * would handle the rejection and Node would end the process. Where it is safe, the refusal marks the rejection as
- * handled, with the intrinsic `then` captured here when the module loads: never the value's own `then` or `catch`.
- * The intrinsic `then` still runs SpeciesConstructor(value, Promise): it reads `value.constructor` and then that
- * constructor's Symbol.species. So it is used only when both resolve, through data properties and with no proxy on the
- * way, to the intrinsic Promise and its original species getter. Then it runs no code the provider supplied.
- * Anything else (a proxy, a thenable, a subclass, an accessor or other `constructor`, a replaced species) is left
- * untouched: observing it would run the provider's code. Its rejection, if any, stays the provider's to handle.
+ * Observe only native Promises whose SpeciesConstructor path can be checked by descriptor, without invoking
+ * provider code. Never read the value's then/catch: use the captured intrinsic then. Node async hooks may add
+ * arbitrary own symbols to otherwise ordinary Promises, so property counts and symbol names prove nothing.
+ * Intrinsics are trusted process infrastructure; providers must not replace them globally.
  */
 const INTRINSIC_PROMISE = Promise
+const intrinsicPromisePrototype = Promise.prototype
 const intrinsicThen = Promise.prototype.then
 const intrinsicSpecies = Object.getOwnPropertyDescriptor(Promise, Symbol.species)?.get
 const ignoreSettlement = (): void => {}
 
-/** Mark a refused native Promise's rejection as handled, if that runs none of the provider's code. Never throws. */
+/** Is the intrinsic constructor's species still its original native getter? Never invokes a getter. */
+function standardSpecies(): boolean {
+  return intrinsicSpecies !== undefined && Object.getOwnPropertyDescriptor(INTRINSIC_PROMISE, Symbol.species)?.get === intrinsicSpecies
+}
+
+/**
+ * Safe, narrow observation also covers a refused constructor whose species is plain data resolving to the
+ * intrinsic Promise (or null/undefined, which select the intrinsic default). The constructor itself is never
+ * called. Accessor constructors/species, proxies and custom species constructors remain the provider's responsibility.
+ */
+function canObservePromise(value: unknown): boolean {
+  if (types.isProxy(value) || !types.isPromise(value)) return false
+  const constructor = readField(value, 'constructor')
+  if (constructor === undefined) return true
+  if (constructor === INTRINSIC_PROMISE) return standardSpecies()
+  if (constructor === null || (typeof constructor !== 'object' && typeof constructor !== 'function')) return false
+  const species = readField(constructor, Symbol.species)
+  return species === undefined || species === null || species === INTRINSIC_PROMISE
+}
+
+/** Mark a refused Promise's rejection as handled where safe. Never throws or invokes its own then/catch. */
 function observeRefused(value: unknown): void {
   try {
-    if (types.isProxy(value) || !types.isPromise(value)) return
-    if (readField(value, 'constructor') !== INTRINSIC_PROMISE) return
-    const species = Object.getOwnPropertyDescriptor(INTRINSIC_PROMISE, Symbol.species)
-    if (intrinsicSpecies === undefined || species?.get !== intrinsicSpecies) return
-    Reflect.apply(intrinsicThen, value, [ignoreSettlement, ignoreSettlement])
+    if (canObservePromise(value)) Reflect.apply(intrinsicThen, value, [ignoreSettlement, ignoreSettlement])
   } catch {
-    // An unreadable value (a proxy or an accessor on the way) is left alone.
+    // An unreadable constructor/species path is left alone, never invoked or temporarily rewritten.
+  }
+}
+
+/**
+ * Await only an actual native Promise with the standard protocol. Annotations (including Node async-hook
+ * symbols) do not affect that protocol and are not inspected. The native await path uses the intrinsic Promise
+ * identity; the checked constructor is a data field, and no own then/catch or custom species is accepted.
+ */
+function supportedPromise(value: unknown): value is Promise<unknown> {
+  try {
+    return !types.isProxy(value) && types.isPromise(value) &&
+      Object.getPrototypeOf(value) === intrinsicPromisePrototype &&
+      readField(value, 'constructor') === INTRINSIC_PROMISE && standardSpecies() &&
+      Object.getOwnPropertyDescriptor(value, 'then') === undefined &&
+      Object.getOwnPropertyDescriptor(value, 'catch') === undefined
+  } catch {
+    return false // unreadable protocol: refuse without invoking it
   }
 }
 
@@ -400,9 +436,9 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
       // The answer is copied as plain data inside the deadline: reading it runs none of its code, and if reading it
       // blocks past the deadline, the measured time still catches it.
       const plain = await withTimeout(async (signal) => {
-        // The provider must return a real, untouched Promise; anything else could run code when awaited (a "then" getter).
+        // Native Promise identity and its protocol matter; instrumentation metadata does not.
         const pending: unknown = Reflect.apply(readMethod(provider, 'review'), provider, [structuredClone(requests), { signal }])
-        if (types.isProxy(pending) || !(pending instanceof Promise) || Object.getPrototypeOf(pending) !== Promise.prototype || Reflect.ownKeys(pending).length > 0) {
+        if (!supportedPromise(pending)) {
           // Refused, so never awaited: handle its rejection where that is safe, so it cannot end the process.
           observeRefused(pending)
           throw new Error('provider did not return a Promise')
