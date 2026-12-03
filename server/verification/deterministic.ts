@@ -24,8 +24,11 @@
  * Prose (`explanation`) is not read here. That is C-03's job, and a semantic
  * pass can never override a rejection from this layer (the schema enforces it).
  *
- * The verifier never throws. If anything unexpected happens, the result is
- * `unavailable`, which can never publish.
+ * It fails closed in one of two ways, and never with a pass: if checking
+ * throws or the result would not parse, the result is `unavailable`, which can
+ * never publish; if not even that can be built (the input breaks a
+ * precondition of createDeterministicVerifier), it throws
+ * `VerifierUnavailableError`, which the caller treats as `unavailable`.
  */
 import {
   CONTRACT_VERSION,
@@ -39,7 +42,6 @@ import {
   type Evidence,
   type RejectionReason,
   type TrustedEvidenceStore,
-  type VerificationResult,
 } from '../../shared/contracts'
 import { appealTimeline, nextFilingDeadline, parseISO, rollToBusinessDay, toISO, type CalendarDay } from '../../src/lib/deadline'
 import { atbEntryFee, FILING_CUTOFF_HOUR_ET } from '../../src/lib/legal'
@@ -102,6 +104,20 @@ export function supportingTypes(claim: Claim): readonly EvidenceType[] {
 const deadlineForYear = (fy: number): string => toISO(rollToBusinessDay({ year: fy, month: 2, day: 1 }))
 const day = (iso: string): CalendarDay | null => parseISO(iso)
 
+/**
+ * The fiscal year of the one deadline that may differ from the investigation's: in a historical
+ * investigation, the next filing deadline, recomputed here from the case's own day with
+ * deadline.nextFilingDeadline. It must be later than the requested year (its deadline has passed).
+ * Null when no such exception applies.
+ */
+function nextDeadlineYear(state: CaseState): number | null {
+  if (state.analysisMode !== 'historical') return null
+  const today = day(state.asOf)
+  if (!today) return null
+  const next = nextFilingDeadline(today).fiscalYear
+  return next > state.requestedFiscalYear ? next : null
+}
+
 /** The confirmed parcel of the case, if there is one. */
 function caseParcel(state: CaseState): string | null {
   return state.parcel.status === 'none' ? null : state.parcel.parcelId
@@ -142,16 +158,29 @@ export function checkClaim(claim: Claim, store: TrustedEvidenceStore, state: Cas
 
   // 3. Parcel and fiscal year: the claim, its evidence and the case must agree. (A claim that names a
   //    parcel always cites parcel-scoped evidence, so claim-vs-case follows from the two evidence checks.)
+  //    Every non-general evidence item is held to the investigation's year on its own, whether or not the
+  //    claim carries a fiscal year, so no citation can bring in another year's figures.
   const parcel = caseParcel(state)
   const claimParcel = 'parcelId' in claim ? claim.parcelId : null
   const claimYear = 'fiscalYear' in claim ? claim.fiscalYear : null
+  const nextYear = nextDeadlineYear(state)
   for (const ev of consulted) {
     if (ev.scope.kind === 'parcel' && claimParcel !== null && ev.scope.parcelId !== claimParcel) reject('wrong-parcel')
     if (ev.scope.kind === 'parcel' && parcel !== null && ev.scope.parcelId !== parcel) reject('wrong-parcel')
-    if (ev.scope.kind !== 'general' && claimYear !== null && ev.scope.fiscalYear !== claimYear) reject('wrong-fiscal-year')
+    if (ev.scope.kind === 'general') continue
+    if (claimYear !== null && ev.scope.fiscalYear !== claimYear) reject('wrong-fiscal-year')
+    const nextDeadline = ev.type === 'filing-deadline' && ev.provenance.calculation === 'deadline.nextFilingDeadline' && ev.scope.fiscalYear === nextYear
+    if (ev.scope.fiscalYear !== state.requestedFiscalYear && !nextDeadline) reject('wrong-fiscal-year')
   }
-  // A deadline may be for another year than the one under analysis (the next deadline, in historical mode).
-  if (claimYear !== null && claim.type !== 'filing-deadline' && claimYear !== state.requestedFiscalYear) reject('wrong-fiscal-year')
+  // A filing deadline may be for another year than the one under analysis only as the next deadline in a
+  // historical investigation (AGENT_CONTRACTS.md, analysisMode); every other claim is for the case's year.
+  if (claimYear !== null && claimYear !== state.requestedFiscalYear) {
+    const nextDeadline =
+      claim.type === 'filing-deadline' &&
+      claimYear === nextYear &&
+      consulted.every((e) => e.type === 'filing-deadline' && e.provenance.calculation === 'deadline.nextFilingDeadline')
+    if (!nextDeadline) reject('wrong-fiscal-year')
+  }
   // Once the year is wrong, its dates and values are wrong as a consequence; report the cause, not every symptom.
   if (reasons.has('wrong-fiscal-year') || reasons.has('wrong-parcel')) return done(consulted)
 
@@ -357,45 +386,57 @@ export interface VerifierOptions {
 }
 
 /**
+ * Thrown only when no valid VerificationResult can be built at all, so there is nothing to return but a refusal.
+ * The caller (A-08) treats it exactly like a result with status `unavailable`: nothing publishes.
+ */
+export class VerifierUnavailableError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options)
+    this.name = 'VerifierUnavailableError'
+  }
+}
+
+/**
  * Build the C-02 verifier. The result covers the deterministic layer. If any
  * claim carries an explanation, the semantic layer is `unavailable` until C-03
  * rules on it, so such a result cannot pass on its own; with no prose it is
  * `not-run`.
  *
- * Every result is checked against the VerificationResult schema before it is
- * returned. One that would not parse (for example a batch that consults more
- * evidence than one message may bind, LIMITS.evidencePerMessage) is replaced
- * by `unavailable`: the caller must split the batch, and nothing publishes.
+ * Fail-closed guarantee. The verifier returns a VerificationResult that parses,
+ * or throws `VerifierUnavailableError`. It never returns an unchecked pass:
+ *   - every result is checked against the VerificationResult schema before it
+ *     is returned;
+ *   - if checking the claims throws (the store, the law, a bug), or the result
+ *     would not parse (for example more evidence than one message may bind,
+ *     LIMITS.evidencePerMessage), the result is `unavailable` instead;
+ *   - if even that cannot be built, it throws `VerifierUnavailableError`.
  *
- * Precondition (from the seam's schema): 1 to LIMITS.claimsPerMessage claims.
- * An empty or larger batch has no valid result at all; the caller must not
- * submit one, and what comes back is `unavailable` and must not be published.
+ * Preconditions (the seam's schema): 1 to LIMITS.claimsPerMessage claims, each
+ * plain JSON data with a well-formed claim id; a working id source and clock.
+ * A claim that is plain data but malformed is not a violation: it is rejected
+ * with `invalid-schema`. Input that breaks a precondition (an empty or
+ * oversized batch, a claim that cannot be digested or has no valid id, an id
+ * source or clock that throws or returns a bad value) has no valid result, so
+ * the verifier throws `VerifierUnavailableError`.
  */
 export function createDeterministicVerifier(options: VerifierOptions): DeterministicVerifier {
   return ({ claims, store, caseState }) => {
-    const base = {
-      contractVersion: CONTRACT_VERSION,
-      verificationId: options.newVerificationId(),
-      investigationId: caseState.investigationId,
-      claimIds: claims.map((c) => c.claimId),
-      checkedAt: options.now(),
-    }
-    const semantic = claims.some((c) => c.explanation)
-      ? ({ status: 'unavailable', criticVersion: null } as const)
-      : ({ status: 'not-run', criticVersion: null } as const)
-    const claimBinding = () => claims.map((c) => ({ claimId: c.claimId, digest: contentDigest(c) }))
-    // Fail closed: an unexpected error, or a result that would not parse, is "verifier unavailable", never a pass.
-    const unavailable = () =>
-      ({
-        ...base,
-        status: 'unavailable',
-        deterministic: { status: 'unavailable', verifierVersion: VERIFIER_VERSION },
-        semantic,
-        findings: [],
-        binding: { method: DIGEST_METHOD, claims: claimBinding(), evidence: [] },
-      }) as unknown as VerificationResult
+    // Everything that can throw runs inside a try. What the fallback needs is computed once, here, and reused.
+    let base: Record<string, unknown> | null = null
+    let claimBinding: { claimId: string; digest: string }[] | null = null
+    let semantic: { status: 'unavailable' | 'not-run'; criticVersion: null } = { status: 'unavailable', criticVersion: null }
 
     try {
+      base = {
+        contractVersion: CONTRACT_VERSION,
+        verificationId: options.newVerificationId(),
+        investigationId: caseState.investigationId,
+        claimIds: claims.map((c) => c.claimId),
+        checkedAt: options.now(),
+      }
+      semantic = claims.some((c) => c.explanation) ? { status: 'unavailable', criticVersion: null } : { status: 'not-run', criticVersion: null }
+      claimBinding = claims.map((c) => ({ claimId: c.claimId, digest: contentDigest(c) }))
+
       const findings: ClaimFinding[] = []
       const consulted = new Map<string, Evidence>()
       for (const claim of claims) {
@@ -414,7 +455,7 @@ export function createDeterministicVerifier(options: VerifierOptions): Determini
       }
       const det = findings.some((f) => f.verdict === 'reject') ? 'reject' : 'pass'
       const status = det === 'reject' ? 'reject' : semantic.status === 'unavailable' ? 'unavailable' : 'pass'
-      const result = {
+      const checked = safeParseContract('VerificationResult', {
         ...base,
         status,
         deterministic: { status: det, verifierVersion: VERIFIER_VERSION },
@@ -422,19 +463,38 @@ export function createDeterministicVerifier(options: VerifierOptions): Determini
         findings,
         binding: {
           method: DIGEST_METHOD,
-          claims: claimBinding(),
+          claims: claimBinding,
           evidence: [...consulted.values()].map((e) => ({ evidenceId: e.evidenceId, digest: contentDigest(e) })),
         },
-      }
-      const checked = safeParseContract('VerificationResult', result)
-      return checked.ok ? checked.value : unavailable()
+      })
+      if (checked.ok) return checked.value
     } catch {
-      return unavailable()
+      // Fall through to `unavailable`.
     }
+
+    // Fail closed: "verifier unavailable", never a pass. It must parse too, or there is no result to give.
+    if (base && claimBinding) {
+      const unavailable = safeParseContract('VerificationResult', {
+        ...base,
+        status: 'unavailable',
+        deterministic: { status: 'unavailable', verifierVersion: VERIFIER_VERSION },
+        semantic,
+        findings: [],
+        binding: { method: DIGEST_METHOD, claims: claimBinding, evidence: [] },
+      })
+      if (unavailable.ok) return unavailable.value
+    }
+    throw new VerifierUnavailableError('No valid verification result can be built for this input (see the preconditions of createDeterministicVerifier).')
   }
 }
 
-/** A trusted store over a list of evidence items, as A-05 would hold them for one investigation. */
+/**
+ * A store over a list of evidence items, FOR TESTS AND FIXTURES ONLY. It is not the trusted evidence
+ * store, which A-05 owns, and nothing in production may build one from it. If an id is listed more than
+ * once, the LAST item with that id is the one held, exactly like a Map built from the list; callers that
+ * need one id to mean one item must not list conflicting duplicates. The verifier itself never trusts an
+ * id alone: every finding binds the digest of the item it actually consulted.
+ */
 export function storeOf(items: readonly Evidence[]): TrustedEvidenceStore {
   const byId = new Map(items.map((e) => [e.evidenceId as string, e]))
   return { get: (id) => byId.get(id) }

@@ -1,0 +1,65 @@
+
+> donna@1.0.0 test
+> vitest run
+
+
+ RUN  v3.2.7 /Users/rabiagenc/Desktop/donnataxtool
+
+ ✓ src/lib/__tests__/stats.test.ts (7 tests) 6ms
+ ✓ src/lib/__tests__/assess.test.ts (10 tests) 7ms
+ ✓ src/lib/__tests__/caseTrack.test.ts (9 tests) 7ms
+ ✓ src/lib/__tests__/deadline.test.ts (14 tests) 32ms
+ ✓ src/lib/__tests__/valuation.test.ts (10 tests) 42ms
+ ✓ src/lib/__tests__/outreach.test.ts (8 tests) 16ms
+ ❯ src/lib/__tests__/ckan.test.ts (12 tests | 1 failed) 19ms
+   ✓ finding the right fiscal year table > reads the year out of whatever carries it 2ms
+   ✓ finding the right fiscal year table > falls back to the created date when no year is in the name 0ms
+   × finding the right fiscal year table > ignores a year too far in the future to be real 10ms
+     → expected 2019 to be 2020 // Object.is equality
+   ✓ reading a record whose columns have drifted > finds a field under any of its known spellings 0ms
+   ✓ reading a record whose columns have drifted > survives a stray space in a column name 0ms
+   ✓ reading a record whose columns have drifted > matches a year-stamped column by shape 0ms
+   ✓ reading a record whose columns have drifted > maps a row into the shape the rest of the app uses 1ms
+   ✓ reading a record whose columns have drifted > falls back to gross area and remembers that it did 0ms
+   ✓ reading a record whose columns have drifted > refuses a record with no value, id or address 0ms
+   ✓ fetching a whole cohort > pages until the match is exhausted 3ms
+   ✓ fetching a whole cohort > says so when it had to stop short 0ms
+   ✓ fetching a whole cohort > turns a failed request into a sentence a resident can act on 1ms
+ ✓ src/lib/__tests__/packet.test.ts (11 tests) 21ms
+ ✓ src/lib/__tests__/legal.test.ts (5 tests) 3ms
+ ✓ src/lib/__tests__/form128.test.ts (5 tests) 796ms
+   ✓ State Tax Form 128 > fills the identifying fields from the record  396ms
+(node:36907) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36906) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/__tests__/app.test.tsx (7 tests) 586ms
+ ✓ src/__tests__/accessibility.test.tsx (9 tests) 684ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/lib/__tests__/ckan.test.ts > finding the right fiscal year table > ignores a year too far in the future to be real
+AssertionError: expected 2019 to be 2020 // Object.is equality
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 2020[39m
+[31m+ 2019[39m
+
+ ❯ src/lib/__tests__/ckan.test.ts:28:99
+     26|   it('ignores a year too far in the future to be real', () => {
+     27|     const at = new Date('2026-11-15')
+     28|     expect(fiscalYearOf({ id: 'e', name: 'archive-2099-backup.csv', cr…
+       |                                                                                                   ^
+     29|       2020,
+     30|     )
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 11 passed (12)
+      Tests  1 failed | 106 passed (107)
+   Start at  00:44:34
+   Duration  2.77s (transform 1.25s, setup 0ms, collect 2.64s, tests 2.22s, environment 566ms, prepare 1.50s)
+

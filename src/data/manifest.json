@@ -1,0 +1,162 @@
+{
+  "manifestVersion": 1,
+  "datasetVersion": "local-extract.fy2026.r1.4645d8d14a68",
+  "identity": {
+    "datasetSha256": "4645d8d14a68d2a3cad5addb44943b96c0ecc663beba274410f4c476d38cab04",
+    "artifactSetSha256": "34360a0e785b7145eaf024acb9ecc32c81036389e312aa5c0d1cd9b32ecd3259",
+    "basis": "SHA-256 over the source digest, the rules version and every artifact digest"
+  },
+  "source": {
+    "id": "02134-pilot-sqlite",
+    "fileName": "02134.db",
+    "description": "SQLite database of City of Boston assessing, sales, assessment-history and permit records for ZIP 02134.",
+    "identifiedBy": "content digest (SHA-256)",
+    "sha256": "4ec160834d4145008ae5dbbfde3d926b682c589027175489b9b194c13e384b7f",
+    "bytes": 40271872,
+    "tables": {
+      "assessment_history": 168252,
+      "building": 9847,
+      "owner": 4392,
+      "parcel": 4428,
+      "permit": 12992,
+      "qa_counts": 28,
+      "res_attrib": 1220,
+      "sale": 11493,
+      "tax_bill": 8850,
+      "title_doc": 47196,
+      "zoning": 2179
+    }
+  },
+  "extraction": {
+    "rulesVersion": 1,
+    "rules": {
+      "parcelEligibility": "total_value > 0 and an address",
+      "nominalPriceCeiling": 10000,
+      "permitYears": 8,
+      "permitsPerParcel": 12,
+      "historyYearsPerParcel": 8,
+      "permitFreeText": "excluded",
+      "fiscalYearAgreementMinimum": 0.9,
+      "perParcelFiscalYear": "withhold-on-disagreement"
+    },
+    "implementation": {
+      "files": {
+        "scripts/extract.mjs": "317e64fc4681662df7d14e9107abcce05f8d8913665c1701271e4a431f45464d",
+        "scripts/lib/extract-core.mjs": "47a6ba522b95dfe6f7495d8474fc084da9d6db6a9b505a209febdbad29f783ca",
+        "scripts/lib/integrity.mjs": "019b7b4ab81b31edcc91f977dd1f98822894ac08a26bda148a7a633cbac1374b",
+        "scripts/lib/provenance.mjs": "523edae9a896ff4782e358bdf1a55a9b2284deb171ce4a69d5a06d51c74434c7",
+        "scripts/lib/publish.mjs": "c95c64fc88631f3f4564e0f875a05c0076e1af4ba3bb13cbd0d870b739b994ca",
+        "scripts/lib/source.mjs": "0b6985538dde7db7eeaa212ce7161aa8efc31734f75ef19ff357d98321b7d6ff"
+      }
+    }
+  },
+  "coverage": {
+    "fiscalYear": 2026,
+    "valuationDate": "2025-01-01",
+    "zips": [
+      "02134"
+    ]
+  },
+  "artifacts": [
+    {
+      "name": "parcels.json",
+      "sha256": "c594738d2fe54c49f8f412731ab6df16105e8a30bfec847dfe0ce2ce5104e2f9",
+      "bytes": 1035523,
+      "records": 4284
+    },
+    {
+      "name": "sales.json",
+      "sha256": "4998700fe27a2a8686428aa1a5490258831e6b2509c61de756e0580019cf6f51",
+      "bytes": 489144,
+      "records": 5338
+    },
+    {
+      "name": "details.json",
+      "sha256": "07d544de839a3d519e6f91e6cfe8c605628b9f06a3267bcb2d3158e8437ca454",
+      "bytes": 789868,
+      "records": 4284
+    }
+  ],
+  "quality": {
+    "source": {
+      "duplicateParcelIds": 0,
+      "duplicateSaleGroups": 1275,
+      "unlinkedSales": 2956,
+      "missingSalePrices": 910,
+      "zeroOrNegativeSalePrices": 0,
+      "nominalSales": 2837,
+      "invalidSaleDates": 0,
+      "parcelsMissingLivingArea": 394,
+      "parcelsMissingLandUse": 0,
+      "historyRowsMissingYear": 0,
+      "duplicateHistoryYears": 0,
+      "unmatchedPermits": 1292
+    },
+    "extraction": {
+      "parcels": {
+        "inSource": 4428,
+        "notPositiveAssessment": 144,
+        "notPositiveAssessmentByLandUse": {
+          "CM": 144
+        },
+        "eligible": 4284,
+        "noAddressOrValue": 0,
+        "fiscalYearAgreement": 1,
+        "withheldForFiscalYear": {
+          "no-history-for-year": 0,
+          "value-matches-earlier-year": 0,
+          "value-differs-from-year": 0
+        },
+        "written": 4284,
+        "withFloorArea": 4035,
+        "withGrossAreaOnly": 1,
+        "withLocation": 4284
+      },
+      "sales": {
+        "read": 7877,
+        "parcelNotExtractedOrFieldMissing": 1357,
+        "badDate": 0,
+        "duplicate": 1182,
+        "written": 5338,
+        "armsLength": 2187,
+        "excludedByReason": {
+          "Confirmatory deed correcting an earlier one": 7,
+          "Foreclosure deed": 71,
+          "Nominal transfer, not a market sale": 1551,
+          "Source does not confirm the price": 1455,
+          "Superseded by another record of the same transfer": 67
+        }
+      },
+      "history": {
+        "parcels": 4284,
+        "written": 33634,
+        "beyondCap": 128612
+      },
+      "permits": {
+        "written": 3963,
+        "beyondCap": 1128
+      }
+    },
+    "integrity": {
+      "failures": [],
+      "observations": {
+        "parcelsWithoutFloorArea": 249,
+        "parcelsWithGrossAreaOnly": 1,
+        "parcelsWithoutLocation": 0,
+        "parcelsWithoutLandUse": 0,
+        "parcelsWithoutCondition": 54,
+        "landUseCodesWithoutDescription": 0,
+        "salesAfterValuationDate": 200,
+        "parcelsWithFewerThan8HistoryYears": 153,
+        "permitsWithoutWorkType": 2,
+        "distinctPermitWorkTypes": 38
+      }
+    }
+  },
+  "run": {
+    "extractedAt": "2026-12-03T06:54:06.986Z",
+    "extractedOn": "2026-12-03",
+    "gitRevision": "2b8ac886172ad4f41242442495a5b7c079635b5f",
+    "implementationCommitted": true
+  }
+}
