@@ -234,6 +234,29 @@ describe('C-03 shows the provider only copies and only the relevant evidence', (
     expect(request.context).toEqual({ asOf: '2026-12-02', requestedFiscalYear: 2026, analysisMode: 'historical', parcelId: '2209990000' })
   })
 
+  it('the provider is shown the evidence exactly as C-02 bound it, even if the store answers differently on a later read (Codex review of C-03 v2)', async () => {
+    const claims = [said('clm_f14_assessed', 'The FY2026 assessed value is $1,150,000.')]
+    const det = deterministic({ claims, store: STORE, caseState: F14_CASE })
+    const boundIds = det.binding.evidence.map((b) => b.evidenceId as string)
+    const reads = new Map<string, number>()
+    const shifty: TrustedEvidenceStore = {
+      get: (id) => {
+        const k = (reads.get(id) ?? 0) + 1
+        reads.set(id, k)
+        const e = STORE.get(id)
+        if (!e || k === 1) return e
+        const changed = clone(e) as unknown as Json
+        if (changed.type === 'property-record') (changed.data as Json).assessedTotal = 1_151_000
+        return changed as unknown as typeof e
+      },
+    }
+    const provider = passing()
+    const sem = await createSemanticCritic({ provider })({ claims, deterministicResult: det, store: shifty, caseState: F14_CASE })
+    expect(sem.status).toBe('pass')
+    for (const r of provider.seen[0]) for (const e of r.evidence) expect(contentDigest(e)).toBe(det.binding.evidence.find((b) => b.evidenceId === e.evidenceId)!.digest)
+    for (const id of boundIds) expect(reads.get(id)).toBe(1)
+  })
+
   it('each claim’s request carries only that claim’s evidence', async () => {
     const provider = passing()
     const claims = [said('clm_f14_position', 'The assessment is above the estimated range.'), said('clm_f14_disclaimer', 'This is legal information, not legal advice.')]

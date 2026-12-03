@@ -155,20 +155,29 @@ function frozen<T>(value: T): T {
  * Does C-02's result correspond to exactly these claims, this investigation and this evidence?
  * Returns the deterministic finding per claim, or null if it does not.
  */
-function correspondingFindings(result: VerificationResult, claims: readonly Claim[], store: TrustedEvidenceStore, state: CaseState): Map<string, ClaimFinding> | null {
+function correspondingFindings(
+  result: VerificationResult,
+  claims: readonly Claim[],
+  store: TrustedEvidenceStore,
+  state: CaseState,
+): { det: Map<string, ClaimFinding>; evidence: Map<string, Evidence> } | null {
   if (!safeParseContract('VerificationResult', result).ok) return null
   if (result.investigationId !== state.investigationId) return null
   const ids = claims.map((c) => c.claimId as string)
   if (result.claimIds.length !== ids.length || result.claimIds.some((id, i) => id !== ids[i])) return null
   const bound = new Map(result.binding.claims.map((b) => [b.claimId as string, b.digest]))
   if (claims.some((c) => bound.get(c.claimId) !== contentDigest(c))) return null
+  // Read each bound item from the store once, snapshot it, and check that snapshot. The provider is shown these
+  // snapshots, never a second read: a store that answers differently later cannot change what is reviewed.
+  const evidence = new Map<string, Evidence>()
   for (const b of result.binding.evidence) {
-    const held = store.get(b.evidenceId)
+    const held = frozen(store.get(b.evidenceId))
     if (!held || held.investigationId !== state.investigationId || contentDigest(held) !== b.digest) return null
+    evidence.set(b.evidenceId, held)
   }
   // One deterministic finding per claim; an unavailable deterministic layer has none, so it never corresponds.
   const det = new Map(result.findings.filter((f) => f.layer === 'deterministic').map((f) => [f.claimId as string, f]))
-  return det.size === ids.length ? det : null
+  return det.size === ids.length ? { det, evidence } : null
 }
 
 /** Run the provider with a deadline. Resolves to its raw answer, or rejects on error or timeout. */
@@ -207,13 +216,13 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
       const claims = frozen(input.claims)
       const result = frozen(input.deterministicResult)
       const state = frozen(input.caseState)
-      const store = input.store
 
       const explained = claims.filter((c) => c.explanation !== undefined)
       if (explained.length === 0) return NOT_RUN
 
-      const det = correspondingFindings(result, claims, store, state)
-      if (!det) return UNAVAILABLE
+      const checked = correspondingFindings(result, claims, input.store, state)
+      if (!checked) return UNAVAILABLE
+      const { det, evidence: bound } = checked
 
       const reviewable = explained.filter((c) => det.get(c.claimId)?.verdict === 'pass')
       const skippedAny = reviewable.length < explained.length
@@ -225,7 +234,7 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
       // What the provider sees: copies, and only the evidence C-02 consulted for each claim.
       const requests: CriticRequest[] = reviewable.map((c) => {
         const { explanation, ...structured } = c
-        const evidence = det.get(c.claimId)!.evidenceIds.map((id) => store.get(id)).filter((e): e is Evidence => e !== undefined)
+        const evidence = det.get(c.claimId)!.evidenceIds.map((id) => bound.get(id)).filter((e): e is Evidence => e !== undefined)
         return {
           claimId: c.claimId,
           untrustedExplanation: explanation!.text,

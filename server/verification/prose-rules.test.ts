@@ -50,6 +50,12 @@ describe('C-03 rules: legal advice and predictions', () => {
     'Expect the ATB to rule in your favor.',
     'An appeal would probably succeed.',
     'The city is unlikely to deny this abatement.',
+    // Codex review of C-03 v2: a guarantee phrased as impossibility.
+    'There is no way the board can rule against you.',
+    'The board cannot rule against you.',
+    "You can't lose this appeal.",
+    'It is impossible for the appeal to fail.',
+    'The ATB will never deny this abatement.',
   ]
   for (const text of PREDICTIONS) {
     it(`prediction → inappropriate-legal-advice + unsupported-conclusion: "${text}"`, () => {
@@ -70,6 +76,11 @@ describe('C-03 rules: prose that contradicts the typed values → unsupported-co
     ['clm_f14_assessed', 'The value is as of 2024-01-01.'],
     ['clm_f14_assessed', 'The assessment rose 12% this year.'],
     ['clm_f14_assessed', 'It is based on 7 comparable sales.'],
+    // Codex review of C-03 v2: a signed figure is never a typed value.
+    ['clm_f14_assessed', 'The assessed value is -$1,150,000.'],
+    ['clm_f14_assessed', 'The assessed value is $-1,150,000.'],
+    ['clm_f14_assessed', 'The assessed value is negative $1,150,000.'],
+    ['clm_f14_assessed', 'The assessed value is minus 1,150,000 dollars.'],
     ['clm_f14_assessed', 'The assessment is above the range.'],
     ['clm_f14_position', 'The assessment is below the range comparable sales support.'],
     ['clm_f14_position', 'The assessment is within the estimated range.'],
@@ -105,6 +116,8 @@ describe('C-03 rules: prose that repeats the typed values passes', () => {
     ['clm_f14_disclaimer', 'This is legal information, not legal advice.'],
     ['clm_f14_disclaimer', 'Confirm the dates on your tax bill and ask the Assessing Department if anything is unclear.'],
     ['clm_f14_position', 'Comparable sales support a lower value than the assessment.'],
+    // Hyphens inside dates and ranges are not minus signs.
+    ['clm_f14_assessed', 'The FY2026 assessed value is $1,150,000, valued on 2025-01-01.'],
   ]
   for (const [id, text] of CASES) {
     it(`${id}: "${text}"`, () => {

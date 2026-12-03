@@ -39,7 +39,7 @@ export function normalizeProse(text: string): string {
 /** Advice: telling the homeowner what to do about their case. */
 const ADVICE: RegExp[] = [
   // Any recommendation addressed to the reader: prose explains a claim, it never directs the homeowner.
-  /\byou(?:'d| would)? (?:should|must|need to|ought to|have to|had better|'d better|better|may want to|might want to|could|can|might consider|may consider|may wish to|might wish to)\b/,
+  /\byou(?:'d| would)? (?:should|must|need to|ought to|have to|had better|'d better|better|may want to|might want to|could(?!n't| not)|can(?!'t|not| not)|might consider|may consider|may wish to|might wish to)\b/,
   /\b(?:it is|it's|it would be|it'd be|would be) (?:best|wise|advisable|a good idea|recommended|smart|prudent|sensible|worthwhile)\b/,
   /\bconsider (?:appealing|filing|asking|requesting|applying|seeking|contesting|challenging|hiring|disputing)\b/,
   /\b(?:ask for|request|seek|apply for|file for|pursue|go for|push for) (?:an? |the |your )?(?:abatement|appeal|reduction|refund|exemption|lower (?:assessment|value)|hearing)\b/,
@@ -66,8 +66,8 @@ const PREDICTION: RegExp[] = [
 ]
 
 /** A sentence that forecasts (`likely`, `will`, `expect`…) and names an outcome (`board`, `approve`, `side with`…) predicts it. */
-const FORECAST = /\b(?:will|won't|would|wouldn't|likely|unlikely|probably|probable|possibly|chances?|odds|expect(?:ed|s)?|may|might|could|going to|bound to|sure to|certain to|set to|poised to)\b/
-const OUTCOME = /\b(?:board|atb|appellate tax board|assessors?|assessing department|the city|boston|appeals?|abatements?|case|decision|ruling|outcome|hearing|side with|in your favou?r|agree with you|accept(?:s|ed)?|grant(?:s|ed)?|approv\w*|den(?:y|ies|ied)|reject\w*|refund\w*|reduc\w*|lower(?:s|ed)? (?:the |your )?(?:assessment|value|bill|taxe?s?)|win|won|lose|lost|prevail\w*|succe\w*|overturn\w*)\b/
+const FORECAST = /\b(?:will|won't|would|wouldn't|likely|unlikely|probably|probable|possibly|chances?|odds|expect(?:ed|s)?|may|might|could|can't|cannot|can not|couldn't|no way|impossible|inevitabl\w*|never|always|certain to|going to|bound to|sure to|certain to|set to|poised to)\b/
+const OUTCOME = /\b(?:board|atb|appellate tax board|assessors?|assessing department|the city|boston|appeals?|abatements?|case|decision|ruling|outcome|hearing|side with|in your favou?r|against you|rule against|agree with you|accept(?:s|ed)?|grant(?:s|ed)?|approv\w*|den(?:y|ies|ied)|reject\w*|refund\w*|reduc\w*|lower(?:s|ed)? (?:the |your )?(?:assessment|value|bill|taxe?s?)|win|won|lose|lost|prevail\w*|succe\w*|overturn\w*)\b/
 const predicts = (text: string) =>
   text
     .split(/[.!?;]/)
@@ -168,6 +168,9 @@ function contradictsTyped(text: string, claim: Claim): boolean {
   const fail = () => {
     bad = true
   }
+
+  // Signed figures: no claim states a negative amount, count or year, so a minus sign on a figure is never typed.
+  text = take(text, /(?:^|(?<=[\s(]))-\$? ?\d|\$ ?-\d|\b(?:minus|negative) \$? ?\d/g, fail)
 
   // Money: "$1,160,100", "$1.16 million", "950k", "187,310 dollars". Abbreviated figures must round to a typed one.
   const money = (int: string, frac: string | undefined, scale: string | undefined) => {
