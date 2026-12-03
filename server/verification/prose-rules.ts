@@ -206,7 +206,7 @@ function contradictsTyped(text: string, claim: Claim): boolean {
   // one after "high / to / top / maximum" the high end, and the two never appear high first.
   const range = claim.type === 'estimated-value-range' ? { low: claim.low.amount, high: claim.high.amount } : null
   const original = text
-  let lastRangeFigure = -Infinity
+  const rangeFigures: { at: number; end: number }[] = []
   const money = (int: string, frac: string | undefined, scale: string | undefined, at: number) => {
     const value = Number(int.replace(/,/g, '') + (frac ? `.${frac}` : ''))
     const mult = !scale ? 1 : /^(?:m|mil|million)$/.test(scale) ? 1e6 : 1e3
@@ -221,9 +221,7 @@ function contradictsTyped(text: string, claim: Claim): boolean {
     const end = !role ? null : role[1] ? 'low' : 'high'
     const ok = end === 'low' ? matches(range.low) : end === 'high' ? matches(range.high) : matches(range.low) || matches(range.high)
     if (!ok) return fail()
-    const which = matches(range.low) && !matches(range.high) ? range.low : range.high
-    if (which < lastRangeFigure) fail()
-    lastRangeFigure = which
+    rangeFigures.push({ at, end: matches(range.low) && !matches(range.high) ? range.low : range.high })
   }
   text = take(text, /\$ ?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))? ?(million|mil|thousand|m|k)?\b/g, (m) => money(m[1], m[2], m[3], m.index))
   text = take(text, /\b(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))? ?(million|thousand|k)? ?(?:dollars|usd)\b/g, (m) => money(m[1], m[2], m[3], m.index))
@@ -267,24 +265,29 @@ function contradictsTyped(text: string, claim: Claim): boolean {
   // in other words ("three are needed"), and contradictsCountRoles checks those; anywhere else it is unconfirmable.
   if (claim.type !== 'insufficient-evidence') text = take(text, /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g, fail)
 
-  // In a sentence about dollars, every figure left is a dollar figure, so it must be one of the typed amounts:
-  // "the assessed value in dollars is 2026" does not get to pass because 2026 is also the fiscal year.
-  text = text
-    .split(/(?<=[.!?;])/)
-    .map((sentence) =>
-      /\b(?:dollars?|usd)\b/.test(sentence)
-        ? take(sentence, /(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/g, (m) => {
-            if (!t.money.includes(Number(m[0].replace(/,/g, '')))) fail()
-          })
-        : sentence,
-    )
-    .join('')
+  // In a sentence about dollars, every figure left is a dollar figure: "the assessed value in dollars is 2026" does
+  // not pass because 2026 is also the fiscal year. It goes through the same check as "$…", ends and order included.
+  {
+    let at = 0
+    text = text
+      .split(/(?<=[.!?;])/)
+      .map((sentence) => {
+        const offset = at
+        at += sentence.length
+        return /\b(?:dollars?|usd)\b/.test(sentence) ? take(sentence, /(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?/g, (m) => money(m[1], m[2], undefined, offset + m.index)) : sentence
+      })
+      .join('')
+  }
 
   // A bare figure attached to a money word ("the assessed value is 2026") is a dollar figure, whatever else it
   // could be: it must be one of the typed amounts.
-  text = take(text, /\b(?:value|valuation|assessment|assessed|amount|price|fee|difference|estimate|low|high)\b(?: [a-z]+){0,3}? (?:is |was |of |at |equals |totals )?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\b/g, (m) => {
-    if (!t.money.includes(Number(m[1].replace(/,/g, '')))) fail()
-  })
+  text = take(text, /\b(?:value|valuation|assessment|assessed|amount|price|fee|difference|estimate|low|high)\b(?: [a-z]+){0,3}? (?:is |was |of |at |equals |totals )?((\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?)\b/g, (m) =>
+    money(m[2], m[3], undefined, m.index + m[0].lastIndexOf(m[1])),
+  )
+
+  // The range ends, in text order whichever form they were written in, never go high then low.
+  rangeFigures.sort((a, b) => a.at - b.at)
+  if (rangeFigures.some((f, i) => i > 0 && f.end < rangeFigures[i - 1].end)) fail()
 
   // Bare years, then any other figure: each must be one the claim states.
   text = take(text, /\b(1[6-9]\d{2}|20\d{2}|2100)\b/g, (m) => {

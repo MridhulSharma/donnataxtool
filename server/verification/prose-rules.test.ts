@@ -330,6 +330,11 @@ describe('C-03 rules: each figure is checked against the field it is attached to
     'The high end of the range is $900,000.',
     'The low end of the range is $1,000,000.',
     'Comparable sales support $1,000,000 and $900,000.', // no role words: the order alone shows the ends swapped
+    // Codex review of C-03 v2 (sixth round): the currency stated once for both ends, and mixed forms.
+    'The estimated range in dollars is 1,000,000 to 900,000.',
+    'The estimated range is 1,000,000 to 900,000 dollars.',
+    'Comparable sales support 1,000,000 dollars and $900,000.',
+    'The low of the range is 1,000,000.',
   ]
   for (const text of SWAPPED) {
     it(`range ends in the wrong roles are rejected: "${text}"`, () => {
@@ -340,6 +345,8 @@ describe('C-03 rules: each figure is checked against the field it is attached to
     'The estimated range is $900,000 to $1,000,000.',
     'The estimated range is from a low of $900,000 to a high of $1,000,000.',
     'The low end of the range is $900,000.',
+    'The estimated range in dollars is 900,000 to 1,000,000.',
+    'The estimated range is 900,000 to 1,000,000 dollars.',
   ]
   for (const text of RIGHT) {
     it(`range ends in the right roles pass: "${text}"`, () => {
