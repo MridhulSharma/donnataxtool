@@ -9,6 +9,7 @@ export default defineConfig({
       'src/**/*.test.tsx',
       'shared/**/*.test.ts',
       'scripts/**/*.test.mjs',
+      'server/**/*.test.ts',
     ],
     // Unit tests run in node; the ones that mount the app ask for a DOM
     // with a `@vitest-environment` comment at the top of the file.
