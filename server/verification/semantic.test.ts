@@ -176,6 +176,26 @@ describe('C-03 refuses a C-02 result that is not for these claims, this investig
     expect(await critic({ claims: [deadline], deterministicResult: det27, store: STORE, caseState: after })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
   })
 
+  it('a result whose deterministic layer is unavailable but keeps a pass finding → unavailable (Codex review of C-03 v2)', async () => {
+    const forged = { ...clone(det()), status: 'unavailable', deterministic: { status: 'unavailable', verifierVersion: 'c02-0.1.0' } }
+    expect(safeParseContract('VerificationResult', forged).ok).toBe(true)
+    expect(await critic({ claims, deterministicResult: forged as unknown as VerificationResult, store: STORE, caseState: F14_CASE })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+  })
+
+  it('a claim C-02 would reject as invalid-schema, paired with a pass finding → unavailable (Codex review of C-03 v2)', async () => {
+    const extra = { ...clone(claims[0]), surprise: true } as unknown as Claim
+    expect(deterministic({ claims: [extra], store: STORE, caseState: F14_CASE }).findings[0].reasons).toEqual(['invalid-schema'])
+    const good = clone(det()) as unknown as Json
+    ;(good.binding as Json).claims = [{ claimId: extra.claimId, digest: contentDigest(extra) }]
+    expect(safeParseContract('VerificationResult', good).ok).toBe(true)
+    expect(await critic({ claims: [extra], deterministicResult: good as unknown as VerificationResult, store: STORE, caseState: F14_CASE })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+  })
+
+  it('a case that does not parse as a CaseState → unavailable', async () => {
+    const broken = { ...F14_CASE, asOf: 'yesterday' } as unknown as CaseState
+    expect(await critic({ claims, deterministicResult: det(), store: STORE, caseState: broken })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+  })
+
   it('the matching result, for comparison, is reviewed', async () => {
     expect((await critic({ claims, deterministicResult: det(), store: STORE, caseState: F14_CASE })).status).toBe('pass')
   })
@@ -215,6 +235,30 @@ describe('C-03 fails closed on any provider problem', () => {
     const { sem } = await review(claims, F14_CASE, sly)
     expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
   })
+
+  it('a provider that blocks past its deadline with synchronous work still times out (Codex review of C-03 v2)', async () => {
+    const blocking: CriticProvider = {
+      version: 'mock',
+      review: async (rs) => {
+        const until = performance.now() + 30
+        while (performance.now() < until) {
+          // busy: the timer cannot fire
+        }
+        return { verdicts: rs.map((r) => ({ claimId: r.claimId, verdict: 'pass', reasons: [] })) }
+      },
+    }
+    const det = deterministic({ claims, store: STORE, caseState: F14_CASE })
+    const sem = await createSemanticCritic({ provider: blocking, timeoutMs: 5 })({ claims, deterministicResult: det, store: STORE, caseState: F14_CASE })
+    expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+  })
+
+  for (const timeoutMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    it(`a timeout of ${timeoutMs} ms would disable the deadline, so the critic is unavailable`, async () => {
+      const det = deterministic({ claims, store: STORE, caseState: F14_CASE })
+      const sem = await createSemanticCritic({ provider: passing(), timeoutMs })({ claims, deterministicResult: det, store: STORE, caseState: F14_CASE })
+      expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+    })
+  }
 
   it('a timeout aborts the provider’s signal', async () => {
     let signal: AbortSignal | undefined

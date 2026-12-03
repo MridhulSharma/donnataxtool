@@ -163,7 +163,10 @@ function correspondingFindings(
   state: CaseState,
 ): { det: Map<string, ClaimFinding>; evidence: Map<string, Evidence> } | null {
   if (!safeParseContract('VerificationResult', result).ok) return null
+  if (!safeParseContract('CaseState', state).ok) return null
   if (result.investigationId !== state.investigationId) return null
+  // An unavailable deterministic layer never vouches for any claim, whatever its findings say.
+  if (result.deterministic.status === 'unavailable') return null
   const ids = claims.map((c) => c.claimId as string)
   if (result.claimIds.length !== ids.length || result.claimIds.some((id, i) => id !== ids[i])) return null
   const bound = new Map(result.binding.claims.map((b) => [b.claimId as string, b.digest]))
@@ -187,7 +190,10 @@ function correspondingFindings(
   for (const c of claims) {
     const f = det.get(c.claimId)!
     if (f.verdict !== 'pass') continue
-    const now = checkClaim(c, boundStore, state)
+    // The claim must be well-formed first: C-02 rejects a malformed claim as invalid-schema without checking it.
+    const parsed = safeParseContract('Claim', c)
+    if (!parsed.ok) return null
+    const now = checkClaim(parsed.value, boundStore, state)
     const cited = [...new Set(c.evidenceIds as readonly string[])].sort()
     if (now.verdict !== 'pass' || [...new Set(f.evidenceIds as readonly string[])].sort().join() !== cited.join()) return null
   }
@@ -199,6 +205,7 @@ async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, ms: numb
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   let expired = false
+  const started = performance.now()
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       // Settle the timeout first; only then tell the provider. An answer it gives on being aborted arrives too late.
@@ -209,7 +216,8 @@ async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, ms: numb
   })
   try {
     const answer = await Promise.race([run(controller.signal), timeout])
-    if (expired) throw new Error('critic provider answered after its deadline')
+    // The timer cannot fire while the provider blocks the thread, so also measure: a late answer is no answer.
+    if (expired || performance.now() - started > ms) throw new Error('critic provider answered after its deadline')
     return answer
   } finally {
     clearTimeout(timer)
@@ -230,6 +238,8 @@ async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, ms: numb
 export function createSemanticCritic(options: CriticOptions): SemanticCritic {
   const timeoutMs = options.timeoutMs ?? 20_000
   return async (input) => {
+    // A timeout that is not a positive, finite number of milliseconds would disable the deadline: fail closed.
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return UNAVAILABLE
     try {
       // Snapshots first: nothing done after this, by us or the provider, can change what was reviewed.
       const claims = frozen(input.claims)
