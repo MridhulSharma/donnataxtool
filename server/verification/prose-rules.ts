@@ -285,6 +285,16 @@ function contradictsTyped(text: string, claim: Claim): boolean {
     money(m[2], m[3], undefined, m.index + m[0].lastIndexOf(m[1])),
   )
 
+  // Any bare figure that equals a typed dollar amount is that dollar figure, whatever words surround it
+  // ("the estimated range is from 1,000,000 to 900,000"): it goes through the same end-and-order check.
+  // Other figures are left in place for the year and number checks below.
+  text = text.replace(/(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![\d.,]?\d)/g, (whole: string, int: string, frac: string | undefined, at: number) => {
+    const value = Number(int.replace(/,/g, '') + (frac ? `.${frac}` : ''))
+    if (!t.money.includes(value) || t.years.has(value) || t.counts.has(value)) return whole
+    money(int, frac, undefined, at)
+    return ' '.repeat(whole.length)
+  })
+
   // The range ends, in text order whichever form they were written in, never go high then low.
   rangeFigures.sort((a, b) => a.at - b.at)
   if (rangeFigures.some((f, i) => i > 0 && f.end < rangeFigures[i - 1].end)) fail()

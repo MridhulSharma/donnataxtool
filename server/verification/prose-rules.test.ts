@@ -335,6 +335,9 @@ describe('C-03 rules: each figure is checked against the field it is attached to
     'The estimated range is 1,000,000 to 900,000 dollars.',
     'Comparable sales support 1,000,000 dollars and $900,000.',
     'The low of the range is 1,000,000.',
+    // Codex review of C-03 v2 (seventh round): bare figures with no currency word anywhere.
+    'The estimated range is from 1,000,000 to 900,000.',
+    'Comparable sales put it between 1,000,000 and 900,000.',
   ]
   for (const text of SWAPPED) {
     it(`range ends in the wrong roles are rejected: "${text}"`, () => {
@@ -347,6 +350,7 @@ describe('C-03 rules: each figure is checked against the field it is attached to
     'The low end of the range is $900,000.',
     'The estimated range in dollars is 900,000 to 1,000,000.',
     'The estimated range is 900,000 to 1,000,000 dollars.',
+    'The estimated range is from 900,000 to 1,000,000.',
   ]
   for (const text of RIGHT) {
     it(`range ends in the right roles pass: "${text}"`, () => {
