@@ -201,10 +201,10 @@ publishDataset(w + '/src/data', files, { hooks: { beforeStep(step, name) {
 
       const second = run('--accept-new-source')
       expect(second.status).toBe(1)
-      expect(second.stderr).toMatch(/Another publication is running/)
+      expect(second.stderr).toMatch(/Another publication or recovery is running/)
       const check = run('--check')
       expect(check.status).toBe(1)
-      expect(check.stderr).toMatch(/A publication is running/)
+      expect(check.stderr).toMatch(/A publication or recovery is running/)
       // Neither touched the active publisher's staging, backups, journal or owner record.
       expect(workState()).toEqual(held)
     } finally {
@@ -263,4 +263,136 @@ syncBuiltinESMExports()
     expect(readdirSync(tmp)).toEqual([])
     expect(snapshot()).toEqual(before)
   })
+
+  /** Run `body` (an ES module) in its own process; resolves with its exit and output. */
+  function launch(name, body) {
+    const script = join(w, `${name}.mjs`)
+    writeFileSync(
+      script,
+      `import { publishDataset, recoverInterrupted } from ${JSON.stringify(join(w, 'scripts/lib/publish.mjs'))}
+import { existsSync, writeFileSync } from 'node:fs'
+const w = ${JSON.stringify(w)}
+const data = w + '/src/data'
+const pauseUntil = (file) => { while (!existsSync(w + '/' + file)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10) }
+${body}
+`,
+    )
+    const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'pipe'] })
+    let log = ''
+    child.stdout.on('data', (d) => (log += d))
+    child.stderr.on('data', (d) => (log += d))
+    return new Promise((done) => child.on('exit', (code) => done({ code, log })))
+  }
+  const until = async (test, ms = 10_000) => {
+    const end = Date.now() + ms
+    while (!test() && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
+    return test()
+  }
+  /** Everything in the work state and the owner record. */
+  const fullState = () => {
+    const out = {}
+    const walk = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const f = join(dir, e.name)
+        if (e.isDirectory()) walk(f)
+        else out[f] = readFileSync(f, 'utf8')
+      }
+    }
+    walk(data)
+    return out
+  }
+  /** A publisher killed mid-replacement: a real interrupted state with a stale owner. */
+  async function interruptedPublication() {
+    const before = publishFirst()
+    const { child, exited } = await startHeldPublisher()
+    child.kill('SIGKILL')
+    await exited
+    expect(ownerStatus(data).status).toBe('stopped')
+    expect(readFileSync(join(data, 'parcels.json'), 'utf8')).toBe('child:parcels.json')
+    return before
+  }
+
+  it('a recovery keeps ownership through clean-up: a second recovery and a new publisher are refused', async () => {
+    const before = await interruptedPublication()
+    // Recovery A restores the previous generation, then pauses before its clean-up.
+    const a = launch(
+      'recovery-a',
+      `const r = recoverInterrupted(data, { hooks: { beforeStep(step) {
+         if (step === 'release') { writeFileSync(w + '/a-paused', '1'); pauseUntil('a-resume') } } } })
+       console.log(JSON.stringify(r))`,
+    )
+    try {
+      expect(await until(() => existsSync(join(w, 'a-paused')))).toBe(true)
+      expect(ownerStatus(data).status).toBe('active')
+      expect(JSON.parse(readFileSync(workPaths(data).journal, 'utf8')).state).toBe('restored')
+      const held = fullState()
+
+      // Recovery B and Publisher C (the reported sequence) are both refused.
+      const b = await launch('recovery-b', 'recoverInterrupted(data)')
+      expect(b.code).not.toBe(0)
+      expect(b.log).toMatch(/Another publication or recovery is running/)
+      const c = await launch(
+        'publisher-c',
+        "publishDataset(data, Object.fromEntries(['parcels.json','sales.json','details.json','manifest.json'].map((n) => [n, 'c:' + n])))",
+      )
+      expect(c.code).not.toBe(0)
+      expect(c.log).toMatch(/Another publication or recovery is running/)
+      const cli = run()
+      expect(cli.status).toBe(1)
+      expect(cli.stderr).toMatch(/Another publication or recovery is running/)
+      expect(fullState()).toEqual(held) // nothing of A's was touched
+    } finally {
+      writeFileSync(join(w, 'a-resume'), '1')
+    }
+    const ended = await a
+    expect(ended.code, ended.log).toBe(0)
+    expect(JSON.parse(ended.log)).toEqual({ action: 'restored-previous' })
+    for (const f of FILES.slice(0, 3)) expect(readFileSync(join(data, f), 'utf8')).toBe(before[f])
+    expect(existsSync(workPaths(data).work)).toBe(false)
+    expect(ownerStatus(data).status).toBe('none')
+
+    // Only now can a new publisher start, and nothing of A's can reach it.
+    const c = await launch(
+      'publisher-c-again',
+      "publishDataset(data, Object.fromEntries(['parcels.json','sales.json','details.json','manifest.json'].map((n) => [n, 'c:' + n])))",
+    )
+    expect(c.code, c.log).toBe(0)
+    for (const f of FILES) expect(readFileSync(join(data, f), 'utf8')).toBe(`c:${f}`)
+  }, 60_000)
+
+  it('two simultaneous recoveries of the same interrupted state: exactly one owns it', async () => {
+    const before = await interruptedPublication()
+    const racer = (id) =>
+      launch(
+        `racer-${id}`,
+        `pauseUntil('go')
+         try {
+           const r = recoverInterrupted(data, { hooks: { beforeStep(step) {
+             if (step === 'release') { writeFileSync(w + '/won-${id}', '1'); pauseUntil('finish') } } } })
+           console.log(JSON.stringify(r))
+         } catch (err) { console.error(err.message); process.exitCode = 3 }`,
+      )
+    const racers = [racer(1), racer(2)]
+    writeFileSync(join(w, 'go'), '1') // both start together
+    let results
+    try {
+      expect(await until(() => existsSync(join(w, 'won-1')) || existsSync(join(w, 'won-2')))).toBe(true)
+      const winner = existsSync(join(w, 'won-1')) ? 0 : 1
+      const loser = await racers[1 - winner]
+      expect(loser.code).toBe(3)
+      expect(loser.log).toMatch(/Another publication or recovery is running/)
+      expect(existsSync(join(w, `won-${2 - winner}`))).toBe(false)
+      expect(ownerStatus(data).status).toBe('active')
+    } finally {
+      writeFileSync(join(w, 'finish'), '1')
+      results = await Promise.all(racers)
+    }
+    const won = results.filter((r) => r.code === 0)
+    expect(won).toHaveLength(1)
+    expect(JSON.parse(won[0].log)).toEqual({ action: 'restored-previous' })
+    for (const f of FILES.slice(0, 3)) expect(readFileSync(join(data, f), 'utf8')).toBe(before[f])
+    expect(existsSync(workPaths(data).work)).toBe(false)
+    expect(ownerStatus(data).status).toBe('none')
+    expect(readdirSync(data).filter((f) => !FILES.includes(f))).toEqual([])
+  }, 60_000)
 })

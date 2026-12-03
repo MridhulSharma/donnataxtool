@@ -32,7 +32,7 @@ import { fileURLToPath } from 'node:url'
 import { ExtractionError, RULES, RULES_VERSION, extractDataset, sourceQuality } from './lib/extract-core.mjs'
 import { checkManifest, checkPayloads } from './lib/integrity.mjs'
 import { ARTIFACT_NAMES, bostonDay, buildManifest, serialize, sha256, stablePart } from './lib/provenance.mjs'
-import { PublishError, WORK_DIR, ownerStatus, publishDataset, recoverInterrupted } from './lib/publish.mjs'
+import { OWNER_FILE, PublishError, WORK_DIR, ownerStatus, publishDataset, recoverInterrupted } from './lib/publish.mjs'
 import { SourceError, takeSnapshot } from './lib/source.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -130,20 +130,28 @@ function main() {
 
   /* An interrupted publication ----------------------------------------- */
 
-  if (existsSync(resolve(OUT_DIR, WORK_DIR))) {
-    if (args.check) {
-      const { status } = ownerStatus(OUT_DIR)
+  if (args.check) {
+    // Read-only: report, never recover.
+    const { status } = ownerStatus(OUT_DIR)
+    if (status === 'active') {
       throw new Stop([
-        status === 'active'
-          ? `A publication is running (src/data/${WORK_DIR}/ is held by a live process).`
-          : `An interrupted publication was found (src/data/${WORK_DIR}/).`,
-        'Wait for it, or run `npm run data` to recover it. --check writes nothing.',
+        'A publication or recovery is running (src/data is owned by a live process).',
+        'Wait for it to finish. --check writes nothing.',
       ])
     }
-    // Refuses, touching nothing, if the owner is still running or unknown.
+    if (status !== 'none' || existsSync(resolve(OUT_DIR, WORK_DIR))) {
+      throw new Stop([
+        `An interrupted publication was found (src/data/${WORK_DIR}/ or src/data/${OWNER_FILE}).`,
+        'Run `npm run data` to recover it first. --check writes nothing.',
+      ])
+    }
+  } else if (existsSync(resolve(OUT_DIR, WORK_DIR)) || existsSync(resolve(OUT_DIR, OWNER_FILE))) {
+    // As the exclusive owner; refuses, touching nothing, if another
+    // operation is running or ownership is uncertain.
     const { action } = recoverInterrupted(OUT_DIR)
     const said = {
       'restored-previous': 'Recovered an interrupted publication: the previous dataset was restored.',
+      'cleaned-restored': 'Finished the clean-up of a publication whose previous dataset had been restored.',
       'completed-cleanup': 'Finished the clean-up of a publication that had already committed its dataset.',
       'discarded-staging': 'Removed an interrupted publication that had not replaced any file.',
     }

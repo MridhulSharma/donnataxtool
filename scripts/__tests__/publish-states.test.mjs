@@ -1,15 +1,15 @@
 /**
- * Publication journal states, terminal commit, interrupted clean-up and
- * ownership (B1, round 3). Each test checks that src/data ends in exactly
- * one generation and that recovery never touches a publication whose owner
- * may still be running.
+ * Publication journal states, the terminal `committed` and `restored`
+ * states, interrupted clean-up and exclusive ownership (B1, rounds 3 and 4).
+ * Each test checks that src/data ends in exactly one complete generation and
+ * that nothing is changed while another operation may still be running.
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { PublishError, ownerStatus, publishDataset, recoverInterrupted, workPaths } from '../lib/publish.mjs'
+import { OWNER_FILE, PublishError, ownerStatus, publishDataset, recoverInterrupted, workPaths } from '../lib/publish.mjs'
 
 const NAMES = ['parcels.json', 'sales.json', 'details.json', 'manifest.json']
 const generation = (tag) => Object.fromEntries(NAMES.map((n) => [n, `${tag}:${n}`]))
@@ -28,6 +28,22 @@ const live = () => {
   return tags.every((t) => t === tags[0]) ? tags[0] : `MIXED ${tags.join(',')}`
 }
 const journalState = () => JSON.parse(readFileSync(workPaths(out).journal, 'utf8')).state
+const backups = () => readdirSync(workPaths(out).backup).filter((n) => !n.endsWith('.restore')).length
+/** Everything in the work state and the owner record, to prove nothing was touched. */
+const stateOf = () => {
+  const p = workPaths(out)
+  const files = {}
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const f = join(dir, e.name)
+      if (e.isDirectory()) walk(f)
+      else files[f] = readFileSync(f, 'utf8')
+    }
+  }
+  if (existsSync(p.work)) walk(p.work)
+  if (existsSync(p.owner)) files[p.owner] = readFileSync(p.owner, 'utf8')
+  return { files, live: live() }
+}
 const interruptAt = (target, observe) => ({
   hooks: {
     beforeStep(step, name) {
@@ -127,6 +143,70 @@ describe('interrupted clean-up after commit', () => {
   })
 })
 
+describe('the terminal `restored` state', () => {
+  const stopped = () => ({ pid: deadPid(), host: hostname(), token: 't' })
+  const observeCleanup = (seen) => ({
+    beforeStep(step) {
+      if (step === 'release') seen.push([journalState(), backups(), live()])
+    },
+  })
+
+  it('a rollback records `restored` after verifying the restore, before any backup is removed', () => {
+    const seen = []
+    const hooks = {
+      beforeStep(step, name) {
+        observeCleanup(seen).beforeStep(step)
+        if (step === 'replace' && name === 'details.json') throw new Error('disk full')
+      },
+    }
+    expect(() => publishDataset(out, NEW, { hooks })).toThrow(/previous dataset was restored/)
+    expect(seen).toEqual([['restored', 4, 'old']])
+    expect(existsSync(workPaths(out).work)).toBe(false)
+  })
+
+  it('recovery records `restored` the same way, before any backup is removed', () => {
+    layout({ state: 'replacing', replaced: 3, owner: stopped() })
+    const seen = []
+    expect(recoverInterrupted(out, { hooks: observeCleanup(seen) })).toEqual({ action: 'restored-previous' })
+    expect(seen).toEqual([['restored', 4, 'old']])
+  })
+
+  it('stays `replacing` (retryable) when the restored files cannot be verified', () => {
+    layout({ state: 'replacing', replaced: 2, owner: stopped() })
+    const fail = { beforeStep: (step) => { if (step === 'verify-restore') throw new Error('read error') } }
+    expect(() => recoverInterrupted(out, { hooks: fail })).toThrow(/read error/)
+    expect(journalState()).toBe('replacing')
+    expect(backups()).toBe(4)
+    expect(recoverInterrupted(out)).toEqual({ action: 'restored-previous' })
+    expect(live()).toBe('old')
+  })
+
+  it('a rollback whose clean-up is interrupted leaves `restored`, finished by the next run', () => {
+    const hooks = {
+      beforeStep(step, name) {
+        if (step === 'replace' && name === 'sales.json') throw new Error('disk full')
+        if (step === 'release') throw Object.assign(new Error('cut'), { code: 'EIO' })
+      },
+    }
+    expect(() => publishDataset(out, NEW, { hooks })).toThrow(/previous dataset was restored, but clean-up/)
+    expect(live()).toBe('old')
+    expect(journalState()).toBe('restored')
+    expect(ownerStatus(out).status).toBe('none') // ownership was released all the same
+    expect(recoverInterrupted(out)).toEqual({ action: 'cleaned-restored' })
+    expect(live()).toBe('old')
+    expect(existsSync(workPaths(out).work)).toBe(false)
+  })
+
+  it('a recovery whose clean-up is interrupted leaves `restored`, not `replacing`', () => {
+    layout({ state: 'replacing', replaced: 2, owner: stopped() })
+    const cut = { beforeStep: (step) => { if (step === 'release') throw new Error('cut') } }
+    expect(() => recoverInterrupted(out, { hooks: cut })).toThrow(/cut/)
+    expect(journalState()).toBe('restored')
+    expect(recoverInterrupted(out)).toEqual({ action: 'cleaned-restored' })
+    expect(live()).toBe('old')
+  })
+})
+
 describe('recovery by state', () => {
   const stopped = () => ({ pid: deadPid(), host: hostname(), token: 't' })
 
@@ -148,6 +228,34 @@ describe('recovery by state', () => {
     expect(live()).toBe('old')
   })
 
+  it('`restored` keeps the previous generation and finishes clean-up, even with backups gone', () => {
+    const p = layout({ state: 'restored', owner: stopped() })
+    rmSync(join(p.backup, 'parcels.json'))
+    rmSync(p.journal.replace('journal.json', 'staged'), { recursive: true })
+    expect(recoverInterrupted(out)).toEqual({ action: 'cleaned-restored' })
+    expect(live()).toBe('old')
+    expect(existsSync(p.work)).toBe(false)
+  })
+
+  it('no journal at all (removed by an interrupted clean-up) never restores from partial backups', () => {
+    const p = layout({ state: 'committed', replaced: 4, owner: stopped() })
+    rmSync(p.journal)
+    rmSync(join(p.backup, 'sales.json'))
+    expect(recoverInterrupted(out)).toEqual({ action: 'discarded-staging' })
+    expect(live()).toBe('new')
+  })
+
+  it('a journal this code did not write is refused, not guessed at', () => {
+    const p = layout({ state: 'replacing', replaced: 2, owner: stopped() })
+    writeFileSync(p.journal, '{"state":"half-written')
+    const before = stateOf()
+    expect(() => recoverInterrupted(out)).toThrow(/not known to be safe/)
+    const after = stateOf()
+    delete before.files[p.owner] // the stale owner record was taken over, then released
+    delete after.files[p.owner]
+    expect(after).toEqual(before)
+  })
+
   it('`staging` discards the staging and leaves the live files', () => {
     layout({ state: 'staging', owner: stopped() })
     expect(recoverInterrupted(out)).toEqual({ action: 'discarded-staging' })
@@ -156,7 +264,7 @@ describe('recovery by state', () => {
 })
 
 describe('ownership', () => {
-  it('records its owner from the moment .publish/ exists', () => {
+  it('holds its owner record before .publish/ exists, and releases it after .publish/ is gone', () => {
     let owner
     publishDataset(out, NEW, {
       hooks: {
@@ -167,19 +275,20 @@ describe('ownership', () => {
     })
     expect(owner.status).toBe('stopped') // this process: synchronous, so not concurrently running
     expect(owner.owner).toMatchObject({ pid: process.pid, host: hostname() })
+    expect(ownerStatus(out).status).toBe('none')
+    expect(readdirSync(out).sort()).toEqual([...NAMES].sort())
   })
 
   it('leaves a publication owned by a live process alone', () => {
     // This test runner's parent: a process that is certainly alive, and not this one.
     const livePid = process.ppid
-    const p = layout({ state: 'replacing', replaced: 2, owner: { pid: livePid, host: hostname(), token: 't' } })
-    const before = readdirSync(p.work).sort()
+    layout({ state: 'replacing', replaced: 2, owner: { pid: livePid, host: hostname(), token: 't' } })
+    const before = stateOf()
     expect(ownerStatus(out).status).toBe('active')
-    expect(() => recoverInterrupted(out)).toThrow(/Another publication is running/)
-    expect(() => publishDataset(out, NEW)).toThrow(/Another publication is running/)
-    expect(readdirSync(p.work).sort()).toEqual(before)
+    expect(() => recoverInterrupted(out)).toThrow(/Another publication or recovery is running/)
+    expect(() => publishDataset(out, NEW)).toThrow(/Another publication or recovery is running/)
+    expect(stateOf()).toEqual(before)
     expect(journalState()).toBe('replacing')
-    expect(live()).toMatch(/^MIXED/)
   })
 
   it.each([
@@ -187,11 +296,12 @@ describe('ownership', () => {
     ['an owner on another host', { pid: 1, host: 'some-other-host', token: 't' }],
     ['a malformed owner record', { host: 'x' }],
   ])('refuses to recover %s, touching nothing', (_label, owner) => {
-    const p = layout({ state: 'replacing', replaced: 2, owner })
+    layout({ state: 'replacing', replaced: 2, owner })
+    const before = stateOf()
     expect(ownerStatus(out).status).toBe('uncertain')
     expect(() => recoverInterrupted(out)).toThrow(/not known to be safe/)
-    expect(existsSync(p.journal)).toBe(true)
-    expect(live()).toMatch(/^MIXED/)
+    expect(() => publishDataset(out, NEW)).toThrow(/not known to be safe/)
+    expect(stateOf()).toEqual(before)
   })
 
   it('recovers once the owner process has exited', () => {
@@ -201,30 +311,66 @@ describe('ownership', () => {
     expect(live()).toBe('old')
   })
 
-  it('removes an acquisition directory left by an exited process, not a live one', () => {
-    const dead = join(out, `.publish-acquire-${deadPid()}-abc123`)
-    const alive = join(out, `.publish-acquire-${process.ppid}-def456`)
-    mkdirSync(dead)
-    mkdirSync(alive)
-    recoverInterrupted(out)
-    expect(existsSync(dead)).toBe(false)
-    expect(existsSync(alive)).toBe(true)
+  it('takes over a stale record only once: a second taker of the same record is refused', () => {
+    const stale = { pid: deadPid(), host: hostname(), token: 'stale-token' }
+    layout({ state: 'replacing', replaced: 2, owner: stale })
+    // Another, live, process has already claimed the takeover of exactly this record.
+    const marker = `${workPaths(out).owner}.takeover-stale-token`
+    writeFileSync(marker, JSON.stringify({ pid: process.ppid, host: hostname(), token: 'taker' }))
+    const before = stateOf()
+    expect(() => recoverInterrupted(out)).toThrow(/taking over an interrupted operation/)
+    expect(() => publishDataset(out, NEW)).toThrow(/taking over an interrupted operation/)
+    expect(stateOf()).toEqual(before)
+    expect(existsSync(marker)).toBe(true)
   })
 
-  it('does not release a .publish/ that is no longer its own', () => {
+  it('a takeover whose process died is uncertain: refused, for a person to resolve', () => {
+    layout({ state: 'replacing', replaced: 2, owner: { pid: deadPid(), host: hostname(), token: 'stale-token' } })
+    const marker = `${workPaths(out).owner}.takeover-stale-token`
+    writeFileSync(marker, JSON.stringify({ pid: deadPid(), host: hostname(), token: 'taker' }))
+    const before = stateOf()
+    expect(() => recoverInterrupted(out)).toThrow(/earlier takeover was interrupted.*not known|not known.*earlier takeover was interrupted/)
+    expect(stateOf()).toEqual(before)
+    expect(existsSync(marker)).toBe(true)
+  })
+
+  it('an obsolete takeover decision cannot displace a later owner', () => {
+    // A process judged record `old-token` stale, but before it acted the record
+    // was replaced by a live owner. Its marker is for `old-token`, which the
+    // record no longer carries, so nothing of the live owner is touched.
+    layout({ state: 'replacing', replaced: 2, owner: { pid: process.ppid, host: hostname(), token: 'live-token' } })
+    writeFileSync(`${workPaths(out).owner}.takeover-old-token`, JSON.stringify({ pid: deadPid(), host: hostname(), token: 'x' }))
+    const before = stateOf()
+    expect(() => recoverInterrupted(out)).toThrow(/Another publication or recovery is running/)
+    expect(stateOf()).toEqual(before)
+  })
+
+  it('clears takeover markers and owner temporaries of exited processes once it owns src/data', () => {
+    const marker = `${workPaths(out).owner}.takeover-gone`
+    const deadTmp = join(out, `${OWNER_FILE}.${deadPid()}.abc.tmp`)
+    const liveTmp = join(out, `${OWNER_FILE}.${process.ppid}.def.tmp`)
+    writeFileSync(marker, '{}')
+    writeFileSync(deadTmp, '{}')
+    writeFileSync(liveTmp, '{}')
+    publishDataset(out, NEW)
+    expect(existsSync(marker)).toBe(false)
+    expect(existsSync(deadTmp)).toBe(false)
+    expect(existsSync(liveTmp)).toBe(true)
+  })
+
+  it('does not release an owner record that no longer names it', () => {
     expect(() =>
       publishDataset(out, NEW, {
         hooks: {
           beforeStep(step) {
             if (step === 'release') {
-              const p = workPaths(out)
-              writeFileSync(p.owner, JSON.stringify({ pid: process.pid, host: hostname(), token: 'someone-else' }))
+              writeFileSync(workPaths(out).owner, JSON.stringify({ pid: process.pid, host: hostname(), token: 'someone-else' }))
             }
           },
         },
       }),
-    ).toThrow(/did not finish \(EOWNER\)/)
-    expect(existsSync(workPaths(out).work)).toBe(true)
+    ).toThrow(/published, but ownership could not be released \(EOWNER\)/)
+    expect(JSON.parse(readFileSync(workPaths(out).owner, 'utf8')).token).toBe('someone-else')
     expect(live()).toBe('new')
   })
 })

@@ -33,6 +33,6 @@ dist-ssr
 # A working copy at the project root is not needed in the repository.
 /form128.pdf
 
-# An interrupted `npm run data` publication; recovered by the next run.
+# An interrupted `npm run data` publication and its owner record; recovered by the next run.
 src/data/.publish/
-src/data/.publish-acquire-*/
+src/data/.publish-owner.json*

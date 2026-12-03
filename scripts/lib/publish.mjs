@@ -4,32 +4,32 @@
  * A generation is four files (three payloads and the manifest) that must
  * always be seen together. A filesystem cannot replace four files in one
  * atomic step, and this does not claim to. It makes every outcome end in
- * exactly one generation, and says precisely how (docs/DATA_PROVENANCE.md,
- * "Publication and recovery"):
+ * exactly one complete generation, and says precisely how
+ * (docs/DATA_PROVENANCE.md, "Publication and recovery").
  *
- *   1. ACQUIRE  write an owner record into a private directory, then rename
- *               that directory to src/data/.publish/. The rename either
- *               succeeds whole or fails because another publication holds
- *               .publish/, so a publisher's directory ALWAYS carries its
- *               owner record from the moment it exists.
- *   2. STAGE    write every new file into .publish/staged/, fsync each.
- *   3. VALIDATE read the staged files back and run the caller's validator.
- *   4. PREFLIGHT every live file and the directory must be writable.
- *   5. BACKUP   copy every live file into .publish/backup/; journal `replacing`.
- *   6. REPLACE  rename each staged file over its live file, manifest last.
- *   7. VERIFY   read the complete live generation back and validate it.
- *   8. COMMIT   journal `committed`. Only now may the backups go.
- *   9. RELEASE  remove .publish/ (checking it is still ours).
+ * OWNERSHIP. Every operation that changes src/data or its work state
+ * (publication, rollback, recovery, clean-up) runs while holding one
+ * exclusive local owner record, src/data/.publish-owner.json, from before
+ * it first looks at the work state until after its clean-up has finished.
+ * The record is created with link(2), which fails if it exists, so two
+ * processes cannot both create it. A record whose process has exited is
+ * taken over only by the one process that creates (again with link(2)) a
+ * marker named after that record's token, and only if the record still
+ * carries that token, so a stale decision can never displace a later owner.
+ * Anything uncertain (unreadable record, another host, a takeover whose
+ * process died) is refused, never removed.
  *
- * Journal states and what recovery does with each:
+ * THE WORK STATE, .publish/, holds the staging, the backups and the journal.
+ * Its journal moves through:
  *
- *   (none) / staging   live files never touched: discard the staging
- *   replacing          live files may be mixed: restore every one from backup
- *   committed          the new generation is complete: keep it, finish clean-up
+ *   staging    nothing live touched yet
+ *   replacing  live files are being replaced; backups are authoritative
+ *   committed  the new generation is live and verified       (terminal)
+ *   restored   the previous generation is live and verified  (terminal)
  *
- * Recovery runs only when the owner of .publish/ is known not to be running
- * (see ownerStatus). An owner that is alive, on another host, or unreadable
- * is never touched.
+ * .publish/ is removed only in a terminal state (or while still staging),
+ * so whatever a partial removal leaves (even with the journal gone) never
+ * calls for a restore: no journal means the live files are complete.
  */
 import {
   accessSync,
@@ -38,8 +38,8 @@ import {
   copyFileSync,
   existsSync,
   fsyncSync,
+  linkSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readFileSync,
   readdirSync,
@@ -53,13 +53,14 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 
 export const WORK_DIR = '.publish'
-const ACQUIRE_PREFIX = `${WORK_DIR}-acquire-`
+export const OWNER_FILE = '.publish-owner.json'
+const TOKEN = /^[A-Za-z0-9_-]{1,100}$/
 
 /**
- * Publication failed or could not start.
+ * Publication or recovery failed or could not start.
  *   restored   the previous generation is in place (or was never touched)
  *   committed  the NEW generation is complete and live; only clean-up failed
- *   active     another publication owns .publish/ and was left alone
+ *   active     another operation owns src/data and was left alone
  */
 export class PublishError extends Error {
   constructor(message, { code = null, restored = true, committed = false, active = false, cause } = {}) {
@@ -79,7 +80,7 @@ export function workPaths(outDir) {
     staged: join(work, 'staged'),
     backup: join(work, 'backup'),
     journal: join(work, 'journal.json'),
-    owner: join(work, 'owner.json'),
+    owner: join(outDir, OWNER_FILE),
   }
 }
 
@@ -128,107 +129,218 @@ function processAlive(pid) {
 }
 
 /**
- * Who owns .publish/, and whether it may be recovered:
+ * Who owns src/data, read-only:
  *
- *   none       no .publish/
- *   ownerless  no owner record. Acquisition is atomic with the record, so no
- *              running publisher of this code has such a directory: it was
- *              left by an interrupted run or laid out by hand. Recoverable.
- *   stopped    the owner process has exited, or is this very process (whose
- *              publication, being synchronous, is not running). Recoverable.
- *   active     the owner process is still running on this machine. Untouchable.
- *   uncertain  the record is unreadable or names another machine. Untouchable:
- *              a person must decide.
+ *   none       no owner record: no operation is running
+ *   active     its process is running on this machine: never touched
+ *   stopped    its process has exited, or is this very process (operations
+ *              are synchronous and never nest, so a record naming this
+ *              process is left over from a call that could not release it)
+ *   uncertain  the record is unreadable, malformed or from another host:
+ *              never touched; a person must decide
  */
 export function ownerStatus(outDir) {
-  const paths = workPaths(outDir)
-  if (!existsSync(paths.work)) return { status: 'none' }
-  if (!existsSync(paths.owner)) return { status: 'ownerless' }
+  const { owner: path } = workPaths(outDir)
+  let text
+  try {
+    text = readFileSync(path, 'utf8')
+  } catch (err) {
+    if (err.code === 'ENOENT') return { status: 'none' }
+    return { status: 'uncertain', reason: `its owner record cannot be read (${err.code})` }
+  }
   let owner
   try {
-    owner = JSON.parse(readFileSync(paths.owner, 'utf8'))
+    owner = JSON.parse(text)
   } catch {
     return { status: 'uncertain', reason: 'its owner record cannot be read' }
   }
-  if (!Number.isSafeInteger(owner?.pid) || typeof owner?.token !== 'string') {
+  if (!Number.isSafeInteger(owner?.pid) || typeof owner?.token !== 'string' || !TOKEN.test(owner.token)) {
     return { status: 'uncertain', reason: 'its owner record is malformed' }
   }
   if (owner.host !== hostname()) {
-    return { status: 'uncertain', owner, reason: `it belongs to host ${owner.host}` }
+    return { status: 'uncertain', owner, reason: `its owner record names another host (${owner.host})` }
   }
   if (owner.pid === process.pid) return { status: 'stopped', owner }
   if (processAlive(owner.pid)) return { status: 'active', owner }
   return { status: 'stopped', owner }
 }
 
-/** Remove acquisition directories left by processes that no longer exist. */
-function removeStaleAcquisitions(outDir) {
-  for (const name of readdirSync(outDir)) {
-    if (!name.startsWith(ACQUIRE_PREFIX)) continue
-    const pid = Number(name.slice(ACQUIRE_PREFIX.length).split('-')[0])
-    if (Number.isSafeInteger(pid) && pid !== process.pid && processAlive(pid)) continue
-    rmSync(join(outDir, name), { recursive: true, force: true })
+function busy(detail) {
+  return new PublishError(`Another publication or recovery is running (${detail}). Nothing was changed.`, {
+    code: 'EBUSY',
+    active: true,
+  })
+}
+
+function uncertain(reason) {
+  return new PublishError(
+    `src/data is not known to be safe to change: ${reason}. Nothing was changed. ` +
+      `Check that no extraction is running, then remove src/data/${OWNER_FILE} by hand.`,
+    { code: 'EOWNER' },
+  )
+}
+
+const tokenOf = (path) => {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')).token
+  } catch {
+    return null
   }
 }
 
-/** Take .publish/ with an owner record already inside it. Returns the token. */
-function acquire(outDir, paths) {
-  const token = randomUUID()
-  const pending = mkdtempSync(join(outDir, `${ACQUIRE_PREFIX}${process.pid}-`))
-  try {
-    writeDurable(
-      join(pending, 'owner.json'),
-      JSON.stringify({ pid: process.pid, host: hostname(), token, startedAt: new Date().toISOString() }),
-    )
-    fsyncPath(pending)
-    if (existsSync(paths.work)) throw Object.assign(new Error('held'), { code: 'EEXIST' })
-    renameSync(pending, paths.work)
-    fsyncPath(outDir)
-    return token
-  } catch (err) {
-    rmSync(pending, { recursive: true, force: true })
-    if (err.code === 'EEXIST' || err.code === 'ENOTEMPTY') {
-      const { status } = ownerStatus(outDir)
-      throw new PublishError(
-        status === 'active'
-          ? `Another publication is running (${WORK_DIR}/ is held by a live process). Nothing was changed.`
-          : `An earlier publication was interrupted (${WORK_DIR}/ exists). Run \`npm run data\` to recover it first.`,
-        { code: 'EEXIST', active: status === 'active', cause: err },
-      )
+/** Remove owner temporaries of exited processes, and takeover markers of replaced records. */
+function sweep(outDir, ownToken) {
+  for (const name of readdirSync(outDir)) {
+    if (!name.startsWith(`${OWNER_FILE}.`)) continue
+    const rest = name.slice(OWNER_FILE.length + 1)
+    if (rest.startsWith('takeover-')) {
+      // While we hold the record, no takeover of another token can succeed.
+      if (rest.slice('takeover-'.length) !== ownToken) rmSync(join(outDir, name), { recursive: true, force: true })
+    } else if (rest.endsWith('.tmp')) {
+      const pid = Number(rest.split('.')[0])
+      if (pid !== process.pid && !(Number.isSafeInteger(pid) && processAlive(pid))) {
+        rmSync(join(outDir, name), { force: true })
+      }
     }
-    throw new PublishError(`Could not start publication (${err.code ?? err.message}).`, {
+  }
+}
+
+/**
+ * Become the exclusive owner of outDir's publication state. Returns a token.
+ * Refuses (PublishError, nothing changed) if another owner is active or
+ * uncertain, or if another process is taking over the same stale record.
+ */
+function acquire(outDir) {
+  const { owner: lock } = workPaths(outDir)
+  const token = randomUUID()
+  const tmp = join(outDir, `${OWNER_FILE}.${process.pid}.${token}.tmp`)
+  writeDurable(
+    tmp,
+    JSON.stringify({ pid: process.pid, host: hostname(), token, startedAt: new Date().toISOString() }),
+  )
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        linkSync(tmp, lock) // atomic: fails if a record exists
+        fsyncPath(outDir)
+        sweep(outDir, token)
+        return token
+      } catch (err) {
+        if (err.code !== 'EEXIST') throw err
+      }
+      const found = ownerStatus(outDir)
+      if (found.status === 'none') continue // released meanwhile: try again
+      if (found.status === 'active') throw busy(`process ${found.owner.pid} owns src/data`)
+      if (found.status === 'uncertain') throw uncertain(found.reason)
+
+      // Stopped: take over exactly that record. Only one process can create
+      // the marker for its token, and the record is replaced only if it still
+      // carries that token, so no one else's later record can be displaced.
+      // The marker is a link to this process's own record, so a competitor
+      // can tell a live taker (busy) from one that died mid-takeover (uncertain).
+      const marker = `${lock}.takeover-${found.owner.token}`
+      try {
+        linkSync(tmp, marker)
+      } catch (err) {
+        if (err.code !== 'EEXIST') throw err
+        let taker = null
+        try {
+          taker = JSON.parse(readFileSync(marker, 'utf8'))
+        } catch {
+          taker = null
+        }
+        if (Number.isSafeInteger(taker?.pid) && taker.host === hostname() && taker.pid !== process.pid && processAlive(taker.pid)) {
+          throw busy('another process is taking over an interrupted operation')
+        }
+        throw uncertain(`an earlier takeover was interrupted (src/data/${OWNER_FILE}.takeover-${found.owner.token} remains)`)
+      }
+      if (tokenOf(lock) !== found.owner.token) {
+        rmSync(marker, { force: true })
+        throw busy('ownership changed while it was being taken over')
+      }
+      renameSync(tmp, lock)
+      fsyncPath(outDir)
+      sweep(outDir, token)
+      return token
+    }
+    throw busy('ownership kept changing')
+  } catch (err) {
+    if (err instanceof PublishError) throw err
+    throw new PublishError(`Could not take ownership of src/data (${err.code ?? err.message}).`, {
       code: err.code,
       cause: err,
     })
+  } finally {
+    rmSync(tmp, { force: true })
   }
 }
 
-/** Remove .publish/ only if it still carries our token. */
-function release(paths, token) {
-  let owner = null
-  try {
-    owner = JSON.parse(readFileSync(paths.owner, 'utf8'))
-  } catch {
-    owner = null
-  }
-  if (owner?.token !== token) {
-    throw new PublishError(`${WORK_DIR}/ is no longer this publication's; it was left in place.`, {
+/** Give up ownership, only if the record is still ours. */
+function release(outDir, token) {
+  const { owner: lock } = workPaths(outDir)
+  if (tokenOf(lock) !== token) {
+    throw new PublishError(`src/data/${OWNER_FILE} no longer names this operation; it was left in place.`, {
       code: 'EOWNER',
     })
   }
-  rmSync(paths.work, { recursive: true, force: true })
+  unlinkSync(lock)
+  fsyncPath(outDir)
+}
+
+/**
+ * Run `operation` as the exclusive owner. Ownership is held until it has
+ * returned or thrown, clean-up included, and then released.
+ */
+function owned(outDir, operation, onReleaseFailure) {
+  const token = acquire(outDir)
+  let result
+  try {
+    result = operation()
+  } catch (err) {
+    try {
+      release(outDir, token)
+    } catch {
+      // The operation's own error is the one to report. A record left behind
+      // names this process; once it exits, the next run takes it over.
+    }
+    throw err
+  }
+  try {
+    release(outDir, token)
+  } catch (err) {
+    throw onReleaseFailure(err)
+  }
+  return result
 }
 
 /* ------------------------------------------------------------------ *
- * Restore and recovery
+ * Terminal transitions, shared by publication and recovery
  * ------------------------------------------------------------------ */
 
+function readJournal(paths) {
+  let text
+  try {
+    text = readFileSync(paths.journal, 'utf8')
+  } catch (err) {
+    if (err.code === 'ENOENT') return null
+    throw uncertain(`its journal cannot be read (${err.code})`)
+  }
+  try {
+    const journal = JSON.parse(text)
+    if (['staging', 'replacing', 'committed', 'restored'].includes(journal?.state)) return journal
+  } catch {
+    // fall through
+  }
+  throw uncertain(`src/data/${WORK_DIR}/journal.json is not a journal this code wrote`)
+}
+
 /**
- * Put every file back as it was before replacement began: a file that existed
- * is restored from its backup copy, a file that did not exist is removed.
- * Throws if any step fails; the journal stays `replacing`, so it can be retried.
+ * Roll back to the previous generation: restore every file from its backup
+ * (a file that did not exist is removed), verify the live files now equal
+ * the backups byte for byte, and only then record `restored`. Throws, leaving
+ * the journal at `replacing` so it can be retried, if any step fails.
  */
-function restore(outDir, journal, paths) {
+function rollBack(outDir, journal, paths, step) {
   for (const name of journal.files) {
     const live = join(outDir, name)
     if (journal.existed.includes(name)) {
@@ -240,57 +352,67 @@ function restore(outDir, journal, paths) {
     }
   }
   fsyncPath(outDir)
+
+  step('verify-restore')
+  for (const name of journal.files) {
+    const live = join(outDir, name)
+    const ok = journal.existed.includes(name)
+      ? existsSync(live) && readFileSync(live).equals(readFileSync(join(paths.backup, name)))
+      : !existsSync(live)
+    if (!ok) throw new PublishError(`The restored ${name} does not match its backup.`, { restored: false })
+  }
+  journal.state = 'restored'
+  writeJournal(paths, journal)
 }
 
+/** Remove .publish/. Called only in a terminal state or while staging. */
+function cleanUp(paths, step) {
+  step('release')
+  rmSync(paths.work, { recursive: true, force: true })
+}
+
+/* ------------------------------------------------------------------ *
+ * Recovery
+ * ------------------------------------------------------------------ */
+
 /**
- * Finish what an interrupted publication left behind, if its owner is not
- * running. Returns `{ action }`, one of:
+ * Finish what an interrupted operation left behind, as the exclusive owner.
+ * Returns `{ action }`, one of:
  *
  *   none                nothing to recover
  *   discarded-staging   replacement had not begun; the live files are untouched
  *   restored-previous   replacement had begun; the previous generation is back
- *   completed-cleanup   the new generation was committed; clean-up is finished
+ *   cleaned-restored    the previous generation had been restored; clean-up finished
+ *   completed-cleanup   the new generation had been committed; clean-up finished
  *
- * Throws PublishError, touching nothing, when the owner is active or uncertain.
- * Throws, leaving the journal in place for a retry, when a restore step fails.
+ * Throws PublishError, changing nothing, when another operation owns
+ * src/data or ownership is uncertain. Throws, leaving the journal at
+ * `replacing` for a retry, when a restore step fails.
+ * `hooks.beforeStep` is for tests ('verify-restore', 'release').
  */
-export function recoverInterrupted(outDir) {
+export function recoverInterrupted(outDir, { hooks = {} } = {}) {
+  const step = (name, file) => hooks.beforeStep?.(name, file)
   const paths = workPaths(outDir)
-  if (existsSync(outDir)) removeStaleAcquisitions(outDir)
-  const ownership = ownerStatus(outDir)
-  if (ownership.status === 'none') return { action: 'none' }
-  if (ownership.status === 'active') {
-    throw new PublishError(
-      `Another publication is running (${WORK_DIR}/ is held by process ${ownership.owner.pid}). Nothing was changed.`,
-      { code: 'EBUSY', active: true },
-    )
-  }
-  if (ownership.status === 'uncertain') {
-    throw new PublishError(
-      `${WORK_DIR}/ exists but ${ownership.reason}, so it is not known to be safe to recover. ` +
-        'Nothing was changed. Check that no extraction is running, then remove it by hand.',
-      { code: 'EOWNER' },
-    )
-  }
-
-  let journal = null
-  try {
-    journal = JSON.parse(readFileSync(paths.journal, 'utf8'))
-  } catch {
-    journal = null
-  }
-  if (journal?.state === 'replacing') {
-    restore(outDir, journal, paths)
-    rmSync(paths.work, { recursive: true, force: true })
-    return { action: 'restored-previous' }
-  }
-  if (journal?.state === 'committed') {
-    rmSync(paths.work, { recursive: true, force: true })
-    return { action: 'completed-cleanup' }
-  }
-  // No journal, or still staging: the live files were never touched.
-  rmSync(paths.work, { recursive: true, force: true })
-  return { action: 'discarded-staging' }
+  if (!existsSync(outDir)) return { action: 'none' }
+  return owned(
+    outDir,
+    () => {
+      if (!existsSync(paths.work)) return { action: 'none' }
+      const journal = readJournal(paths)
+      let action = 'discarded-staging' // no journal, or still staging
+      if (journal?.state === 'replacing') {
+        rollBack(outDir, journal, paths, step)
+        action = 'restored-previous'
+      } else if (journal?.state === 'restored') {
+        action = 'cleaned-restored'
+      } else if (journal?.state === 'committed') {
+        action = 'completed-cleanup'
+      }
+      cleanUp(paths, step)
+      return { action }
+    },
+    (err) => err,
+  )
 }
 
 /* ------------------------------------------------------------------ *
@@ -299,25 +421,45 @@ export function recoverInterrupted(outDir) {
 
 /**
  * Publish `files` (name -> bytes, in replacement order; put the manifest
- * last) into `outDir`.
+ * last) into `outDir`, as the exclusive owner.
  *
  * `validate(files)` receives a complete set of files as read back from disk,
  * staged and then live, and returns a list of problems; any problem aborts.
  * `hooks.beforeStep(step, name)` is for tests: it may throw to simulate a
- * failure at 'stage', 'validate', 'backup', 'replace', 'verify' or 'release'.
+ * failure at 'stage', 'validate', 'backup', 'replace', 'verify',
+ * 'verify-restore' or 'release' (terminal clean-up).
  */
 export function publishDataset(outDir, files, { validate = () => [], hooks = {} } = {}) {
+  mkdirSync(outDir, { recursive: true })
+  return owned(
+    outDir,
+    () => publishOwned(outDir, files, validate, hooks),
+    (err) =>
+      new PublishError(
+        `The new dataset is published, but ownership could not be released (${err.code ?? err.message}). ` +
+          'The next `npm run data` clears it.',
+        { code: err.code, committed: true, cause: err },
+      ),
+  )
+}
+
+function publishOwned(outDir, files, validate, hooks) {
   const step = (name, file) => hooks.beforeStep?.(name, file)
   const paths = workPaths(outDir)
   const names = Object.keys(files)
   const readSet = (dir) => Object.fromEntries(names.map((n) => [n, readFileSync(join(dir, n))]))
 
-  mkdirSync(outDir, { recursive: true })
-  const token = acquire(outDir, paths)
+  if (existsSync(paths.work)) {
+    throw new PublishError(
+      `An earlier publication was interrupted (${WORK_DIR}/ exists). Run \`npm run data\` to recover it first.`,
+      { code: 'EEXIST' },
+    )
+  }
 
   /* Before anything live changes: stage, validate, preflight, back up. */
   const journal = { state: 'staging', files: names, existed: [] }
   try {
+    mkdirSync(paths.work)
     mkdirSync(paths.staged)
     mkdirSync(paths.backup)
     writeJournal(paths, journal)
@@ -350,7 +492,7 @@ export function publishDataset(outDir, files, { validate = () => [], hooks = {} 
     }
     fsyncPath(paths.backup)
   } catch (err) {
-    release(paths, token)
+    rmSync(paths.work, { recursive: true, force: true }) // still staging: nothing live changed
     if (err instanceof PublishError) throw err
     throw new PublishError(
       `Publication stopped before any file was replaced (${err.code ?? err.message}). The previous dataset is unchanged.`,
@@ -358,7 +500,7 @@ export function publishDataset(outDir, files, { validate = () => [], hooks = {} 
     )
   }
 
-  /* Replace, manifest last; verify the whole live generation; on any failure, restore. */
+  /* Replace, manifest last, then verify the whole live generation. */
   try {
     journal.state = 'replacing'
     writeJournal(paths, journal)
@@ -378,28 +520,37 @@ export function publishDataset(outDir, files, { validate = () => [], hooks = {} 
       throw new PublishError(`The published dataset failed verification: ${problems.join('; ')}`)
     }
   } catch (err) {
+    /* Roll back exactly as recovery would: restore, verify, record `restored`, clean up. */
+    const reason = err.code ?? err.message
     try {
-      restore(outDir, journal, paths)
-      release(paths, token)
+      rollBack(outDir, journal, paths, step)
     } catch (restoreErr) {
       throw new PublishError(
-        `Replacement failed (${err.code ?? err.message}) and so did restoring the previous dataset ` +
+        `Replacement failed (${reason}) and so did restoring the previous dataset ` +
           `(${restoreErr.code ?? restoreErr.message}). ${WORK_DIR}/ is kept: run \`npm run data\` to recover.`,
         { code: err.code, restored: false, cause: err },
       )
     }
-    throw new PublishError(
-      `Replacement failed (${err.code ?? err.message}). The previous dataset was restored.`,
-      { code: err.code, cause: err },
-    )
+    try {
+      cleanUp(paths, step)
+    } catch (cleanupErr) {
+      throw new PublishError(
+        `Replacement failed (${reason}). The previous dataset was restored, but clean-up of ${WORK_DIR}/ ` +
+          `did not finish (${cleanupErr.code ?? cleanupErr.message}); the next \`npm run data\` finishes it.`,
+        { code: err.code, cause: err },
+      )
+    }
+    throw new PublishError(`Replacement failed (${reason}). The previous dataset was restored.`, {
+      code: err.code,
+      cause: err,
+    })
   }
 
   /* The new generation is complete. Record that BEFORE the backups can go. */
   journal.state = 'committed'
   writeJournal(paths, journal)
   try {
-    step('release')
-    release(paths, token)
+    cleanUp(paths, step)
   } catch (err) {
     throw new PublishError(
       `The new dataset is published, but clean-up of ${WORK_DIR}/ did not finish ` +
