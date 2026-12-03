@@ -20,7 +20,9 @@ time, have no sale prices, and are not described by this manifest.
 | `scripts/lib/extract-core.mjs` | what is extracted: `extractDataset`, `RULES`, `RULES_VERSION`, `screenSale`, `sourceQuality` |
 | `scripts/lib/integrity.mjs` | `checkPayloads` and `checkManifest` |
 | `scripts/lib/provenance.mjs` | `datasetIdentity`, `buildManifest`, `serialize` |
-| `scripts/__tests__/` | synthetic-database tests, and checks of the committed dataset |
+| `scripts/lib/source.mjs` | `takeSnapshot`, `assertStandaloneSource`: the standalone-snapshot source policy |
+| `scripts/lib/publish.mjs` | `publishDataset`, `recoverInterrupted`: staged, restorable publication |
+| `scripts/__tests__/` | synthetic-database, publication and command tests, and checks of the committed dataset |
 
 The app loads only the three payloads. The manifest is not imported by the app, so it
 adds nothing to the bundle.
@@ -40,6 +42,36 @@ this was the original file.
 
 The manifest names the source only as `02134.db`. No local path is recorded, and a test
 fails if one appears.
+
+### The standalone-snapshot policy
+
+The digest must identify exactly the content the extraction reads. SQLite does not
+guarantee that for a database file on its own:
+- in WAL mode, committed transactions can sit in a `-wal` file beside the database until
+  a checkpoint moves them in;
+- a `-journal` file means a transaction was in progress or interrupted.
+
+Hashing the main file while SQLite reads through such a sidecar would record one content
+and extract another. So the extraction (`scripts/lib/source.mjs`) works like this:
+
+1. **Only a standalone SQLite file is accepted.** It must be a regular file with the SQLite
+   header, with no non-empty `-wal` and no `-journal` beside it. Otherwise the run is
+   **refused**: the sidecar may hold committed data, and ignoring it would be silent. An
+   empty `-wal`, which a checkpointed WAL database leaves, holds nothing and is accepted.
+   - The remedy is a standalone copy, made by a person, e.g.
+     `sqlite3 source.db "VACUUM INTO 'standalone.db'"`. The extraction never
+     checkpoints, opens or otherwise writes the source.
+2. **The bytes are read once and hashed.** Those exact bytes are written to a private
+   temporary file, and SQLite opens only that copy. Nothing, not even a `-shm`, is created
+   beside the original, and nothing written to it later can reach the extraction.
+3. **`PRAGMA quick_check` must pass** on the copy, so a copy torn by a concurrent writer is
+   refused rather than read.
+4. **After extraction, the original is hashed again and its sidecars re-checked.** If
+   either changed, the run is refused and nothing is published.
+5. **The copy is always removed**, whether the run publishes or refuses.
+
+The audited `02134.db` is a rollback-journal database (header bytes 18–19 are `01 01`)
+with no sidecars, so it is standalone, and its digest is unchanged by this policy.
 
 ## Dataset identity
 
@@ -111,11 +143,62 @@ To check a checkout against its source without writing anything:
 npm run data -- --check          # or: --db <file> --check
 ```
 
-This re-extracts in memory. It then confirms that every payload's digest matches both the
-manifest and the file in `src/data`, and that the manifest's stable fields match a fresh
-extraction. It exits non-zero otherwise. When `02134.db` is at the project root, the test
-suite does the same (`scripts/__tests__/committed-data.test.mjs`); without it, those two
-tests are skipped and say so.
+This re-extracts from a snapshot of the source. It then confirms that every payload's
+digest matches both the manifest and the file in `src/data`, and that the manifest's
+stable fields match a fresh extraction. It exits non-zero otherwise, and it **never
+writes**: if it finds an interrupted publication, it reports it and stops, leaving
+recovery to `npm run data`.
+
+When `02134.db` is at the project root, the test suite does the same
+(`scripts/__tests__/committed-data.test.mjs`); without it, those two tests are skipped and
+say so.
+
+## Publication and recovery
+
+A dataset generation is four files: the three payloads and the manifest. They must be
+seen together. A filesystem cannot replace four files in one atomic step, and this
+procedure does **not** claim to. Here is what `scripts/lib/publish.mjs` does:
+
+1. **Lock.** Create `src/data/.publish/`. If it already exists, an earlier publication
+   was interrupted, and that is recovered first (below).
+2. **Stage.** Write all four new files into `.publish/staged/`, each flushed to disk.
+3. **Validate.** Read the staged files back from disk, and run every integrity check and
+   the manifest check on those bytes.
+4. **Preflight.** The directory and every live file must be writable. A read-only live
+   file stops the run here, reporting its error code (e.g. `EACCES`).
+5. **Back up.** Copy every live file into `.publish/backup/`, then record the journal
+   state `replacing`.
+6. **Replace.** Rename each staged file over its live file: the payloads first, the
+   manifest last.
+7. **Commit.** Remove `.publish/`.
+
+**The guarantees:**
+- **A failure before step 6** (in extraction, a check, staging, validation, preflight or
+  backup) leaves every live file **byte-for-byte unchanged**.
+- **A failure during step 6** restores **every** live file from its backup before the
+  error is reported. A file that did not exist before is removed. The previous generation
+  is back in place, and nothing is left in `.publish/`.
+- **A crash** (the process is killed, or the power fails) during step 6 leaves
+  `.publish/` and its journal behind. The next `npm run data` restores the previous
+  generation from the backup **before doing anything else**. A crash before step 6 leaves
+  only a staging area, which is discarded. `--check` refuses to run until recovery has
+  happened.
+- **Each single replacement is atomic.** `rename` within one directory replaces a file
+  whole, so no file is ever seen half-written.
+
+**The limits:**
+- The four replacements are **not atomic together**. During step 6, which takes
+  milliseconds, a reader could see some new files and some old ones. Nothing reads
+  `src/data` while the command runs: the app reads it at build time, and the tests read
+  it when they run. If a mix were ever left behind, the committed-data tests and
+  `--check` would detect it as a digest mismatch.
+- If the restore itself fails (for example, the disk fills during recovery),
+  `.publish/` is kept and the error says so. The next run retries the restore.
+- Durability across a power failure depends on the filesystem honouring `fsync`. Files
+  are flushed, and directories are flushed where the platform allows it.
+- Two simultaneous runs in one checkout are **not supported**. The second run would take
+  the first run's `.publish/` for an interrupted publication and recover it, interfering
+  with the first. Run one extraction at a time.
 
 ## Updating the source
 
@@ -201,13 +284,36 @@ written, and by the tests on the committed files.
 - **Fiscal year:** one fiscal year and its valuation date across payloads. Each parcel's
   value equals its own history entry for that year, and no history entry is later than
   the year. History is newest first, with no repeated year.
-- **Values:** whole and finite numbers where the field requires them. Positive assessed
-  values and sale prices. Area and area source either both present or both absent.
-  Conditions from the closed set. Strict calendar dates.
+- **Values:**
+  - **Every integer-valued field must be a *safe* integer** (`Number.isSafeInteger`,
+    at most 2^53 − 1 in magnitude): assessed, land, building and tax values; sale prices;
+    history years and values; floor area, lot, year built and remodelled, bedrooms, units;
+    and permit valuations and square feet.
+    - A larger number cannot be held exactly. A source REAL such as `1e20` may already
+      have lost its digits when SQLite converted it, so it is refused rather than
+      published.
+    - Integer columns beyond that range cannot reach the checks at all: `node:sqlite`
+      throws when it reads one, which stops the extraction.
+    - Contract 0.2's `z.int()` has the same safe-integer bound, so every published
+      integer is also valid there.
+  - Each field keeps its own range:
+    - assessed values, sale prices and floor areas are positive;
+    - history values are positive;
+    - the fiscal year is between 1990 and 2100.
+  - Fractional fields (baths, latitude, longitude) must be finite.
+  - Area and area source are either both present or both absent.
+  - Conditions come from the closed set.
+  - Dates are strict calendar dates.
+- **Permit work types:** a short uppercase code (`^[A-Z0-9]{2,10}$`, e.g. `INTREN`,
+  `ROOF`, `CHGOCC`), or none. Prose in that column stops the extraction **before
+  publication**. This is checked on every run, not only by the tests on the committed
+  files. All 3,961 work types in the current dataset match it; the other 2 permits have
+  none.
 - **Sales:** no duplicate transfer. Every sale set aside carries a reason; no
   arm's-length sale carries one.
-- **Manifest:** every artifact's digest, size and record count match the bytes, and the
-  coverage and counts agree with the payloads.
+- **Manifest:** every artifact's digest, size and record count match the bytes. The
+  coverage agrees with the payloads, and so do the totals: parcels written, sales written,
+  parcels with detail, assessment-history entries (33,634) and permits (3,963).
 
 *Observations* are recorded in the manifest and reject nothing:
 - parcels without floor area, with gross area only, without a location, land use or
@@ -247,8 +353,9 @@ their text cannot reach a payload, a log or the manifest.
 - What is lost is the human-readable description of the work, which the app no longer
   shows.
 
-Work-type codes are strings from the source too. A test pins them to short uppercase
-codes, so prose arriving in that column would fail it.
+Work-type codes are strings from the source too. The integrity check requires short
+uppercase codes before anything is published, so prose arriving in that column stops
+the extraction.
 
 The extract has never selected the owner, deed-party or applicant columns. Before A-02,
 though, a name could have reached a payload inside permit description text. The integrity
@@ -265,14 +372,28 @@ never assumed. Each input condition has an explicit outcome:
 | A history row with no fiscal year | **refused**: history cannot be labelled |
 | A parcel-year recorded more than once | **refused**: the year's value is ambiguous |
 | Fewer than 90% of eligible parcels carry the year's value (e.g. the parcel table is last year's, or the newest year is only partly loaded) | **refused**: the label is wrong for the file as a whole |
-| A parcel whose value equals an earlier year's history value | **withheld**, counted as `value-matches-earlier-year` |
+| A parcel whose value is the year's history value | **extracted**, even if an earlier year had the same value |
+| A parcel whose value **disagrees with its own row for the year**, and equals an earlier year's value | **withheld**, counted as `value-matches-earlier-year` |
+| A parcel whose value disagrees with its row for the year and matches no earlier year | **withheld**, counted as `value-differs-from-year` |
 | A parcel with no history row for the year | **withheld**, counted as `no-history-for-year` |
-| A parcel whose value matches no year | **withheld**, counted as `value-differs-from-year` |
-| A parcel whose value is the year's | extracted |
+
+The order matters. A parcel is first compared with its **own record for the fiscal
+year**. Only if it disagrees is the earlier-year match used, and then only to name the
+reason. A value that the assessors simply left unchanged from one year to the next agrees
+with the current row, and is extracted.
 
 A withheld parcel is not relabelled, repaired or given another year's value. It is left
 out with its sales and details, and counted in the manifest. The command prints the
 count. On the current source, all 4,284 parcels agree and none is withheld.
+
+**What agreement does and does not establish.** The check compares **one figure**: the
+parcel's assessed total against its assessment-history entry for the year. It is a
+consistency check between two tables of the same source.
+- It does **not** establish the vintage of the parcel's other characteristics (floor
+  area, condition, remodel year, rooms), which the source holds only as of its current
+  extract (audit §4.4).
+- It does **not** establish that the dataset covers every parcel in the ZIPs, nor that
+  the source is complete.
 
 The CKAN citywide client and its fiscal-year discovery (including the timezone
 correction, #3) are not touched by A-02.
@@ -303,6 +424,13 @@ The registry itself is not part of A-02.
 - For ties the SQL does not order, row order relies on SQLite returning ties identically
   for an identical file. It does across repeated runs, but this is not a guarantee
   across SQLite versions. The `--check` command detects a difference if one appears.
+- A WAL-mode source with committed changes in its `-wal` is refused, not read. A person
+  must make a standalone copy first.
+- Publication is restorable, not atomic across the four files (see "Publication and
+  recovery").
+- Non-numeric or non-finite source values in an optional numeric column (e.g. `'N/A'`)
+  are still read as missing (`null`), as they were before A-02. Only values that survive
+  as numbers are checked for safety.
 - The reproduction tests need the source database, which is not in the repository; in
   CI they are skipped.
 - Sale screening, duplicate ordering and strict date screening are unchanged here. They

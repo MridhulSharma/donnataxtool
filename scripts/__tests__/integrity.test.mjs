@@ -91,6 +91,57 @@ describe('checkPayloads', () => {
   })
 })
 
+describe('safe integers (B3)', () => {
+  const MAX = Number.MAX_SAFE_INTEGER
+  const fields = [
+    ['parcels.assessed-value', (d, v) => { d['parcels.json'].parcels[0].tv = v; d['details.json'][pid(1)].h[0][1] = v }],
+    ['parcels.la-not-integer', (d, v) => (d['parcels.json'].parcels[0].la = v)],
+    ['parcels.gt-not-integer', (d, v) => (d['parcels.json'].parcels[0].gt = v)],
+    ['parcels.lot-not-integer', (d, v) => (d['parcels.json'].parcels[0].lot = v)],
+    ['sales.price', (d, v) => (d['sales.json'].sales[0].v = v)],
+    ['details.history-entry', (d, v) => (d['details.json'][pid(3)].h[1][1] = v)],
+    ['details.permit-number', (d, v) => (d['details.json'][pid(1)].pm[0].v = v)],
+    ['details.permit-number', (d, v) => (d['details.json'][pid(1)].pm[0].s = v)],
+  ]
+
+  it.each(fields)('%s accepts 2^53 − 1', (code, set) => {
+    const d = valid()
+    set(d, MAX)
+    expect(codes(d)).not.toContain(code)
+  })
+
+  it.each(fields.flatMap(([code, set]) => [
+    [code, set, MAX + 1],
+    [code, set, 1e20],
+    [code, set, 1.5],
+    [code, set, Number.NaN],
+  ]))('%s rejects %#', (code, set, value) => {
+    const d = valid()
+    set(d, value)
+    expect(codes(d)).toContain(code)
+  })
+
+  it('still applies each field’s own range: a zero assessment or price fails', () => {
+    const d = valid()
+    d['sales.json'].sales[0].v = 0
+    expect(codes(d)).toContain('sales.price')
+  })
+})
+
+describe('permit work types (D-04)', () => {
+  it.each(['INTREN', 'ROOF', 'CHGOCC', 'FA', 'SOL'])('accepts the code %s', (w) => {
+    const d = valid()
+    d['details.json'][pid(1)].pm[0].w = w
+    expect(codes(d)).not.toContain('details.permit-work-type')
+  })
+
+  it.each(['Kitchen remodel', 'PRIVATE-SENTINEL', 'roof', 'A', 'TOOLONGCODE1'])('rejects %s', (w) => {
+    const d = valid()
+    d['details.json'][pid(1)].pm[0].w = w
+    expect(codes(d)).toContain('details.permit-work-type')
+  })
+})
+
 describe('isCalendarDate', () => {
   it.each([
     ['2024-02-29', true],
@@ -115,7 +166,19 @@ describe('checkManifest', () => {
           name === 'parcels.json' ? 10 : name === 'sales.json' ? 2 : Object.keys(payloads[name]).length,
       })),
       coverage: { fiscalYear: 2026, valuationDate: '2025-01-01', zips: ['02134'] },
-      quality: { extraction: { parcels: { written: 10 }, sales: { written: 2 } } },
+      quality: {
+        extraction: {
+          parcels: { written: 10 },
+          sales: { written: 2 },
+          history: {
+            parcels: Object.keys(payloads['details.json']).length,
+            written: Object.values(payloads['details.json']).reduce((t, e) => t + e.h.length, 0),
+          },
+          permits: {
+            written: Object.values(payloads['details.json']).reduce((t, e) => t + e.pm.length, 0),
+          },
+        },
+      },
     }
     return { payloads, files, manifest }
   }
@@ -131,6 +194,16 @@ describe('checkManifest', () => {
     expect(checkManifest(manifest, files, payloads).map((f) => f.code)).toContain(
       'manifest.artifact-digest',
     )
+  })
+
+  it.each([
+    ['manifest.history-count', (m) => (m.quality.extraction.history.written += 1)],
+    ['manifest.permit-count', (m) => (m.quality.extraction.permits.written += 1)],
+    ['manifest.detail-parcel-count', (m) => (m.quality.extraction.history.parcels -= 1)],
+  ])('fails with %s when a total disagrees with the payload', (code, breakIt) => {
+    const { payloads, files, manifest } = build()
+    breakIt(manifest)
+    expect(checkManifest(manifest, files, payloads).map((f) => f.code)).toEqual([code])
   })
 
   it('fails on a wrong record count, coverage year or missing artifact', () => {

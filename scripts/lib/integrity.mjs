@@ -30,6 +30,8 @@ export const SHAPES = Object.freeze({
 })
 
 const PARCEL_ID = /^[0-9]{10}$/
+/** The city's permit work-type codes are short uppercase codes (INTREN, ROOF, CHGOCC). */
+export const WORK_TYPE_CODE = /^[A-Z0-9]{2,10}$/
 const ZIP = /^[0-9]{5}$/
 const CONDITIONS = new Set(['P', 'F', 'A', 'G', 'VG', 'E'])
 const MAX_EXAMPLES = 5
@@ -42,7 +44,13 @@ export function isCalendarDate(s) {
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d
 }
 
-const isInt = (v) => Number.isInteger(v)
+/**
+ * Every integer-valued field must be a SAFE integer (|n| <= 2^53 - 1). A larger
+ * value cannot be represented exactly, so its digits may already have been lost
+ * when SQLite's REAL was converted; Number.isInteger(1e20) is true, which is
+ * why it is not used. Contract 0.2's z.int() has the same bound.
+ */
+const isInt = (v) => Number.isSafeInteger(v)
 const isFiniteNum = (v) => typeof v === 'number' && Number.isFinite(v)
 const nullOr = (test) => (v) => v === null || test(v)
 const sameKeys = (obj, keys) => {
@@ -212,7 +220,10 @@ export function checkPayloads(payloads) {
       if (!isCalendarDate(p.d)) fail('details.permit-date', `${pid} ${p.d}`)
       if (p.d > previousDate) fail('details.permit-order', pid)
       previousDate = p.d
-      if (p.w !== null && typeof p.w !== 'string') fail('details.permit-work-type', pid)
+      // A work type is a code, never prose: free text must not ship (D-04).
+      if (p.w !== null && (typeof p.w !== 'string' || !WORK_TYPE_CODE.test(p.w))) {
+        fail('details.permit-work-type', pid)
+      }
       if (!optInt(p.v) || !optInt(p.s)) fail('details.permit-number', pid)
       if (p.w === null) permitsWithoutWorkType++
       else workTypes.add(p.w)
@@ -287,6 +298,13 @@ export function checkManifest(manifest, files, payloads) {
     if (manifest?.quality?.extraction?.sales?.written !== s?.sales?.length) {
       fail('manifest.sale-count')
     }
+    const entries = d && typeof d === 'object' ? Object.values(d) : []
+    const total = (key) =>
+      entries.reduce((n, e) => n + (Array.isArray(e?.[key]) ? e[key].length : 0), 0)
+    const extraction = manifest?.quality?.extraction
+    if (extraction?.history?.parcels !== entries.length) fail('manifest.detail-parcel-count')
+    if (extraction?.history?.written !== total('h')) fail('manifest.history-count')
+    if (extraction?.permits?.written !== total('pm')) fail('manifest.permit-count')
   }
   return list()
 }

@@ -2,14 +2,14 @@
  * Build step: read the local assessment database and write the payloads the
  * app loads at runtime, with a manifest that identifies them.
  *
- *   npm run data                         extract from ./02134.db and write
+ *   npm run data                         extract from ./02134.db and publish
  *   npm run data -- --check              re-extract, compare with what is
  *                                        committed, write nothing
  *   npm run data -- --db <file>          read a database somewhere else
  *   npm run data -- --accept-new-source  allow a source whose digest differs
  *                                        from the committed manifest's
  *
- * Four files are written into src/data/:
+ * Four files make up one dataset generation in src/data/:
  *
  *   parcels.json   core record per parcel, used for search and comparison
  *   sales.json     arm's-length-screened transfers, used for valuation
@@ -17,20 +17,23 @@
  *   manifest.json  what the three were built from, by which rules, their
  *                  digests and the dataset version (docs/DATA_PROVENANCE.md)
  *
- * Nothing is written unless the payloads pass every integrity check. What is
- * extracted is decided in scripts/lib/extract-core.mjs.
+ * The source is read as one standalone snapshot (scripts/lib/source.mjs);
+ * what is extracted is decided in scripts/lib/extract-core.mjs; nothing is
+ * published unless every integrity check passes, and publication is staged
+ * and restorable (scripts/lib/publish.mjs).
  *
  * Uses node:sqlite, built into Node 22.5+, so there is no native module to
  * compile and no extra dependency to install.
  */
-import { DatabaseSync } from 'node:sqlite'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ExtractionError, RULES, RULES_VERSION, extractDataset, sourceQuality } from './lib/extract-core.mjs'
 import { checkManifest, checkPayloads } from './lib/integrity.mjs'
 import { ARTIFACT_NAMES, bostonDay, buildManifest, serialize, sha256, stablePart } from './lib/provenance.mjs'
+import { PublishError, WORK_DIR, publishDataset, recoverInterrupted } from './lib/publish.mjs'
+import { SourceError, takeSnapshot } from './lib/source.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT_DIR = resolve(root, 'src/data')
@@ -42,7 +45,17 @@ const IMPLEMENTATION = [
   'scripts/lib/extract-core.mjs',
   'scripts/lib/integrity.mjs',
   'scripts/lib/provenance.mjs',
+  'scripts/lib/publish.mjs',
+  'scripts/lib/source.mjs',
 ]
+
+/** A reason to stop. Thrown, so every `finally` (snapshot clean-up) still runs. */
+class Stop extends Error {
+  constructor(lines) {
+    super(lines[0])
+    this.lines = lines
+  }
+}
 
 function parseArgs(argv) {
   const args = { db: resolve(root, '02134.db'), check: false, acceptNewSource: false }
@@ -51,24 +64,15 @@ function parseArgs(argv) {
     if (a === '--check') args.check = true
     else if (a === '--accept-new-source') args.acceptNewSource = true
     else if (a === '--db' && argv[i + 1]) args.db = resolve(argv[++i])
-    else {
-      console.error(`\n  Unknown argument: ${a}\n`)
-      process.exit(2)
-    }
+    else throw new Stop([`Unknown argument: ${a}`])
   }
   return args
 }
 
-const stop = (lines) => {
-  console.error('')
-  for (const line of lines) console.error(`  ${line}`)
-  console.error('')
-  process.exit(1)
-}
-
 /** The commit the scripts were run from, and whether they had uncommitted edits. */
 function gitState() {
-  const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim()
+  const git = (...a) =>
+    execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
   try {
     return {
       gitRevision: git('rev-parse', 'HEAD'),
@@ -79,29 +83,77 @@ function gitState() {
   }
 }
 
+/** Read the committed manifest, or null when there is none yet. */
+function readPrevious() {
+  if (!existsSync(MANIFEST)) return null
+  try {
+    return JSON.parse(readFileSync(MANIFEST, 'utf8'))
+  } catch {
+    throw new Stop(['src/data/manifest.json exists but cannot be read as JSON.'])
+  }
+}
+
+/** Extract from a snapshot of the source; the snapshot is always removed. */
+function extractFromSnapshot(path) {
+  const snapshot = takeSnapshot(path)
+  try {
+    const db = snapshot.open()
+    const extraction = extractDataset(db)
+    const quality = sourceQuality(db)
+    db.close()
+    snapshot.verifyUnchanged()
+    return { source: { sha256: snapshot.sha256, bytes: snapshot.bytes }, extraction, quality }
+  } finally {
+    snapshot.dispose()
+  }
+}
+
+/** Validate a staged or live set of four files, as bytes. */
+function validateGeneration(files) {
+  try {
+    const manifest = JSON.parse(files['manifest.json'].toString('utf8'))
+    const artifacts = Object.fromEntries(ARTIFACT_NAMES.map((n) => [n, files[n]]))
+    const payloads = Object.fromEntries(
+      ARTIFACT_NAMES.map((n) => [n, JSON.parse(files[n].toString('utf8'))]),
+    )
+    return [
+      ...checkPayloads(payloads).failures.map((f) => f.code),
+      ...checkManifest(manifest, artifacts, payloads).map((f) => f.code),
+    ]
+  } catch (err) {
+    return [`unreadable (${err.message})`]
+  }
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2))
 
-  /* Source ------------------------------------------------------------ */
+  /* An interrupted publication ----------------------------------------- */
 
-  let sourceBytes
-  try {
-    sourceBytes = readFileSync(args.db)
-  } catch (err) {
-    stop([
-      `Could not read the source database (${err.code ?? err.message}).`,
-      'Place 02134.db at the project root, or pass --db <file>, and re-run `npm run data`.',
-    ])
+  if (existsSync(resolve(OUT_DIR, WORK_DIR))) {
+    if (args.check) {
+      throw new Stop([
+        `An interrupted publication was found (src/data/${WORK_DIR}/).`,
+        'Run `npm run data` to recover the previous dataset first. --check writes nothing.',
+      ])
+    }
+    const { action } = recoverInterrupted(OUT_DIR)
+    console.log(
+      action === 'restored-previous'
+        ? '\n  Recovered an interrupted publication: the previous dataset was restored.'
+        : '\n  Removed an interrupted publication that had not replaced any file.',
+    )
   }
-  const source = { sha256: sha256(sourceBytes), bytes: sourceBytes.length }
-  sourceBytes = null
 
-  const previous = existsSync(MANIFEST) ? JSON.parse(readFileSync(MANIFEST, 'utf8')) : null
+  /* Source and extraction ---------------------------------------------- */
+
+  const previous = readPrevious()
+  const { source, extraction, quality } = extractFromSnapshot(args.db)
 
   // A different source is a new dataset. It is never written over the old
   // one without a person saying so (docs/DATA_PROVENANCE.md, "Updating the source").
   if (previous && previous.source?.sha256 !== source.sha256 && !args.acceptNewSource) {
-    stop([
+    throw new Stop([
       'The source database is not the one the committed dataset was built from.',
       `  committed source  ${previous.source?.sha256}`,
       `  this source       ${source.sha256}`,
@@ -110,28 +162,13 @@ function main() {
     ])
   }
 
-  /* Extract and check -------------------------------------------------- */
-
-  const db = new DatabaseSync(args.db, { readOnly: true })
-  let extraction
-  let quality
-  try {
-    extraction = extractDataset(db)
-    quality = sourceQuality(db)
-  } catch (err) {
-    if (err instanceof ExtractionError) stop([err.message, 'Nothing was written.'])
-    throw err
-  } finally {
-    db.close()
-  }
-
   extraction.bytes = Object.fromEntries(
     ARTIFACT_NAMES.map((name) => [name, serialize(extraction.payloads[name])]),
   )
 
   const integrity = checkPayloads(extraction.payloads)
   if (integrity.failures.length) {
-    stop([
+    throw new Stop([
       'The extracted payloads fail integrity checks. Nothing was written.',
       ...integrity.failures.map(
         (f) => `  ${f.code}: ${f.count}${f.examples.length ? `  (e.g. ${f.examples.join(', ')})` : ''}`,
@@ -162,13 +199,16 @@ function main() {
 
   const manifestFailures = checkManifest(manifest, extraction.bytes, extraction.payloads)
   if (manifestFailures.length) {
-    stop(['The manifest does not describe the payloads:', ...manifestFailures.map((f) => `  ${f.code}`)])
+    throw new Stop([
+      'The manifest does not describe the payloads. Nothing was written.',
+      ...manifestFailures.map((f) => `  ${f.code}`),
+    ])
   }
 
   /* Check mode: compare with what is committed, write nothing ---------- */
 
   if (args.check) {
-    if (!previous) stop(['No committed manifest to check against. Run `npm run data` first.'])
+    if (!previous) throw new Stop(['No committed manifest to check against. Run `npm run data` first.'])
     const problems = []
     for (const a of manifest.artifacts) {
       const committed = previous.artifacts?.find((x) => x.name === a.name)
@@ -183,7 +223,7 @@ function main() {
     }
     console.log(`\n  Reproducibility check against ${manifest.datasetVersion}`)
     for (const a of manifest.artifacts) console.log(`  ${a.name.padEnd(14)} ${a.sha256}`)
-    if (problems.length) stop(['NOT reproduced:', ...problems.map((p) => `  ${p}`)])
+    if (problems.length) throw new Stop(['NOT reproduced:', ...problems.map((p) => `  ${p}`)])
     console.log('  Reproduced: every artifact and the stable manifest fields match.\n')
     return
   }
@@ -196,7 +236,7 @@ function main() {
     previous.extraction?.rulesVersion === RULES_VERSION &&
     previous.identity?.datasetSha256 !== manifest.identity.datasetSha256
   ) {
-    stop([
+    throw new Stop([
       'The output changed for the same source and the same RULES_VERSION.',
       `  committed ${previous.datasetVersion}`,
       `  new       ${manifest.datasetVersion}`,
@@ -204,13 +244,16 @@ function main() {
     ])
   }
 
-  /* Write -------------------------------------------------------------- */
+  /* Publish: staged, validated, restorable ------------------------------ */
 
-  mkdirSync(OUT_DIR, { recursive: true })
-  for (const name of ARTIFACT_NAMES) {
-    writeFileSync(resolve(OUT_DIR, name), extraction.bytes[name], 'utf8')
-  }
-  writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
+  publishDataset(
+    OUT_DIR,
+    {
+      ...extraction.bytes,
+      'manifest.json': `${JSON.stringify(manifest, null, 2)}\n`,
+    },
+    { validate: validateGeneration },
+  )
 
   const c = extraction.counts
   const withheld = Object.values(c.parcels.withheldForFiscalYear).reduce((a, b) => a + b, 0)
@@ -237,4 +280,17 @@ function main() {
   console.log('')
 }
 
-main()
+try {
+  main()
+} catch (err) {
+  let lines
+  if (err instanceof Stop) lines = err.lines
+  else if (err instanceof SourceError) lines = [err.message, 'Nothing was written.']
+  else if (err instanceof ExtractionError) lines = [err.message, 'Nothing was written.']
+  else if (err instanceof PublishError) lines = [err.message]
+  else throw err
+  console.error('')
+  for (const line of lines) console.error(`  ${line}`)
+  console.error('')
+  process.exitCode = err instanceof Stop && err.message.startsWith('Unknown argument') ? 2 : 1
+}

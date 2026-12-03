@@ -32,3 +32,6 @@ dist-ssr
 # The blank State Tax Form 128 is served from public/forms/, which is committed.
 # A working copy at the project root is not needed in the repository.
 /form128.pdf
+
+# An interrupted `npm run data` publication; recovered by the next run.
+src/data/.publish/

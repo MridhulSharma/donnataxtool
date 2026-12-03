@@ -10,12 +10,12 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { DatasetRef, PermitItem } from '../../shared/contracts'
 import { RULES, RULES_VERSION, extractDataset } from '../lib/extract-core.mjs'
 import { checkManifest, checkPayloads, sha256 } from '../lib/integrity.mjs'
 import { ARTIFACT_NAMES, datasetIdentity, serialize } from '../lib/provenance.mjs'
+import { takeSnapshot } from '../lib/source.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const dataDir = resolve(root, 'src/data')
@@ -154,9 +154,11 @@ describe.skipIf(!existsSync(DB))('reproduction from the source (needs 02134.db)'
     expect(sha256(readFileSync(DB))).toBe(manifest.source.sha256)
   })
 
-  it('re-extracts to byte-identical artifacts', () => {
-    const db = new DatabaseSync(DB, { readOnly: true })
+  it('re-extracts to byte-identical artifacts, from a snapshot of the recorded content', () => {
+    const snapshot = takeSnapshot(DB)
     try {
+      expect(snapshot.sha256).toBe(manifest.source.sha256)
+      const db = snapshot.open()
       const out = extractDataset(db)
       for (const name of ARTIFACT_NAMES) {
         expect(sha256(serialize(out.payloads[name])), name).toBe(
@@ -164,8 +166,9 @@ describe.skipIf(!existsSync(DB))('reproduction from the source (needs 02134.db)'
         )
       }
       expect(out.counts).toEqual(manifest.quality.extraction)
+      snapshot.verifyUnchanged()
     } finally {
-      db.close()
+      snapshot.dispose()
     }
   }, 60_000)
 })
