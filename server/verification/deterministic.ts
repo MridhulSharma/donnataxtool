@@ -24,8 +24,11 @@
  * Prose (`explanation`) is not read here. That is C-03's job, and a semantic
  * pass can never override a rejection from this layer (the schema enforces it).
  *
- * The verifier never throws. If anything unexpected happens, the result is
- * `unavailable`, which can never publish.
+ * It fails closed in one of two ways, and never with a pass: if checking
+ * throws or the result would not parse, the result is `unavailable`, which can
+ * never publish; if not even that can be built (the input breaks a
+ * precondition of createDeterministicVerifier), it throws
+ * `VerifierUnavailableError`, which the caller treats as `unavailable`.
  */
 import {
   CONTRACT_VERSION,
@@ -101,6 +104,20 @@ export function supportingTypes(claim: Claim): readonly EvidenceType[] {
 const deadlineForYear = (fy: number): string => toISO(rollToBusinessDay({ year: fy, month: 2, day: 1 }))
 const day = (iso: string): CalendarDay | null => parseISO(iso)
 
+/**
+ * The fiscal year of the one deadline that may differ from the investigation's: in a historical
+ * investigation, the next filing deadline, recomputed here from the case's own day with
+ * deadline.nextFilingDeadline. It must be later than the requested year (its deadline has passed).
+ * Null when no such exception applies.
+ */
+function nextDeadlineYear(state: CaseState): number | null {
+  if (state.analysisMode !== 'historical') return null
+  const today = day(state.asOf)
+  if (!today) return null
+  const next = nextFilingDeadline(today).fiscalYear
+  return next > state.requestedFiscalYear ? next : null
+}
+
 /** The confirmed parcel of the case, if there is one. */
 function caseParcel(state: CaseState): string | null {
   return state.parcel.status === 'none' ? null : state.parcel.parcelId
@@ -141,16 +158,29 @@ export function checkClaim(claim: Claim, store: TrustedEvidenceStore, state: Cas
 
   // 3. Parcel and fiscal year: the claim, its evidence and the case must agree. (A claim that names a
   //    parcel always cites parcel-scoped evidence, so claim-vs-case follows from the two evidence checks.)
+  //    Every non-general evidence item is held to the investigation's year on its own, whether or not the
+  //    claim carries a fiscal year, so no citation can bring in another year's figures.
   const parcel = caseParcel(state)
   const claimParcel = 'parcelId' in claim ? claim.parcelId : null
   const claimYear = 'fiscalYear' in claim ? claim.fiscalYear : null
+  const nextYear = nextDeadlineYear(state)
   for (const ev of consulted) {
     if (ev.scope.kind === 'parcel' && claimParcel !== null && ev.scope.parcelId !== claimParcel) reject('wrong-parcel')
     if (ev.scope.kind === 'parcel' && parcel !== null && ev.scope.parcelId !== parcel) reject('wrong-parcel')
-    if (ev.scope.kind !== 'general' && claimYear !== null && ev.scope.fiscalYear !== claimYear) reject('wrong-fiscal-year')
+    if (ev.scope.kind === 'general') continue
+    if (claimYear !== null && ev.scope.fiscalYear !== claimYear) reject('wrong-fiscal-year')
+    const nextDeadline = ev.type === 'filing-deadline' && ev.provenance.calculation === 'deadline.nextFilingDeadline' && ev.scope.fiscalYear === nextYear
+    if (ev.scope.fiscalYear !== state.requestedFiscalYear && !nextDeadline) reject('wrong-fiscal-year')
   }
-  // A deadline may be for another year than the one under analysis (the next deadline, in historical mode).
-  if (claimYear !== null && claim.type !== 'filing-deadline' && claimYear !== state.requestedFiscalYear) reject('wrong-fiscal-year')
+  // A filing deadline may be for another year than the one under analysis only as the next deadline in a
+  // historical investigation (AGENT_CONTRACTS.md, analysisMode); every other claim is for the case's year.
+  if (claimYear !== null && claimYear !== state.requestedFiscalYear) {
+    const nextDeadline =
+      claim.type === 'filing-deadline' &&
+      claimYear === nextYear &&
+      consulted.every((e) => e.type === 'filing-deadline' && e.provenance.calculation === 'deadline.nextFilingDeadline')
+    if (!nextDeadline) reject('wrong-fiscal-year')
+  }
   // Once the year is wrong, its dates and values are wrong as a consequence; report the cause, not every symptom.
   if (reasons.has('wrong-fiscal-year') || reasons.has('wrong-parcel')) return done(consulted)
 
@@ -458,7 +488,13 @@ export function createDeterministicVerifier(options: VerifierOptions): Determini
   }
 }
 
-/** A trusted store over a list of evidence items, as A-05 would hold them for one investigation. */
+/**
+ * A store over a list of evidence items, FOR TESTS AND FIXTURES ONLY. It is not the trusted evidence
+ * store, which A-05 owns, and nothing in production may build one from it. If an id is listed more than
+ * once, the LAST item with that id is the one held, exactly like a Map built from the list; callers that
+ * need one id to mean one item must not list conflicting duplicates. The verifier itself never trusts an
+ * id alone: every finding binds the digest of the item it actually consulted.
+ */
 export function storeOf(items: readonly Evidence[]): TrustedEvidenceStore {
   const byId = new Map(items.map((e) => [e.evidenceId as string, e]))
   return { get: (id) => byId.get(id) }

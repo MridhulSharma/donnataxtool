@@ -142,8 +142,8 @@ describe('C-01 handoff cases against the C-02 verifier (deterministic layer)', (
     })
 
     it('f12a clm_f12_invented also cites a source that does not exist, so it is rejected as f12b records it', () => {
-      // The handoff lists this claim under mismatched-value, but the f12b answer key (the source of truth)
-      // rejects it for its invented citation: unknown-evidence + fabricated-source. The value is never reached.
+      // The handoff once listed this claim under mismatched-value (now corrected), but the f12b answer key (the
+      // source of truth) rejects it for its invented citation: unknown-evidence + fabricated-source. The value is never reached.
       const c = f12a('clm_f12_invented')
       const key = (loadFixture('f12b-verification-rejection', 'VerificationResult').findings as ClaimFinding[]).find((f) => f.claimId === c.claimId)!
       expect(verdict(c, F14_CASE).reasons).toEqual([...key.reasons].sort())
