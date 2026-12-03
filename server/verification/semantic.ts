@@ -34,6 +34,7 @@ import {
   type TrustedEvidenceStore,
   type VerificationResult,
 } from '../../shared/contracts'
+import { checkClaim } from './deterministic'
 import { reviewExplanation } from './prose-rules'
 
 export const CRITIC_VERSION = 'c03-0.2.0'
@@ -177,21 +178,39 @@ function correspondingFindings(
   }
   // One deterministic finding per claim; an unavailable deterministic layer has none, so it never corresponds.
   const det = new Map(result.findings.filter((f) => f.layer === 'deterministic').map((f) => [f.claimId as string, f]))
-  return det.size === ids.length ? { det, evidence } : null
+  if (det.size !== ids.length) return null
+
+  // Every claim C-02 passed must still pass C-02's check now: against this case (its asOf, year and parcel) and only
+  // the bound evidence. That catches a result with its citations stripped, and one reused after its context changed
+  // (a deadline that was upcoming when C-02 ran but has passed since).
+  const boundStore: TrustedEvidenceStore = { get: (id) => evidence.get(id) }
+  for (const c of claims) {
+    const f = det.get(c.claimId)!
+    if (f.verdict !== 'pass') continue
+    const now = checkClaim(c, boundStore, state)
+    const cited = [...new Set(c.evidenceIds as readonly string[])].sort()
+    if (now.verdict !== 'pass' || [...new Set(f.evidenceIds as readonly string[])].sort().join() !== cited.join()) return null
+  }
+  return { det, evidence }
 }
 
 /** Run the provider with a deadline. Resolves to its raw answer, or rejects on error or timeout. */
 async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
+  let expired = false
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      controller.abort()
+      // Settle the timeout first; only then tell the provider. An answer it gives on being aborted arrives too late.
+      expired = true
       reject(new Error('critic provider timed out'))
+      queueMicrotask(() => controller.abort())
     }, ms)
   })
   try {
-    return await Promise.race([run(controller.signal), timeout])
+    const answer = await Promise.race([run(controller.signal), timeout])
+    if (expired) throw new Error('critic provider answered after its deadline')
+    return answer
   } finally {
     clearTimeout(timer)
   }

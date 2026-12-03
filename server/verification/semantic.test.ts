@@ -21,7 +21,7 @@ import {
 import { loadFixture, loadFixtureMany } from '../../shared/fixtures'
 import { createDeterministicVerifier, storeOf } from './deterministic'
 import { createSemanticCritic, renderRequest, type CriticProvider, type CriticRequest, type ProviderVerdict, type SemanticCriticResult } from './semantic'
-import { ALL_EVIDENCE, clone, evidence, F14, F14_CASE, f14, said, STORE, type Json } from './testkit'
+import { ALL_EVIDENCE, caseFor, claim, clone, evidence, F14, F14_CASE, f14, said, STORE, type Json } from './testkit'
 
 let n = 0
 const deterministic = createDeterministicVerifier({ newVerificationId: () => `ver_c03${String(++n).padStart(6, '0')}`, now: () => '2026-12-02T15:00:00-05:00' })
@@ -157,6 +157,25 @@ describe('C-03 refuses a C-02 result that is not for these claims, this investig
     expect(await critic({ claims, deterministicResult: other, store: STORE, caseState: F14_CASE })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
   })
 
+  it('a result with a passing finding stripped of its citations and binding → unavailable (Codex audit of C-03 v2)', async () => {
+    const stripped = clone(det()) as unknown as Json
+    for (const f of stripped.findings as Json[]) f.evidenceIds = []
+    ;(stripped.binding as Json).evidence = []
+    expect(safeParseContract('VerificationResult', stripped).ok).toBe(true)
+    const empty: TrustedEvidenceStore = { get: () => undefined }
+    expect(await critic({ claims, deterministicResult: stripped as unknown as VerificationResult, store: empty, caseState: F14_CASE })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+  })
+
+  it('a result reused after its context changed (an upcoming deadline that has since passed) → unavailable (Codex audit of C-03 v2)', async () => {
+    const deadline = claim({ claimId: 'clm_c03_next', evidenceIds: ['ev_f11_deadline'], type: 'filing-deadline', fiscalYear: 2027, date: '2027-02-01', dateType: 'abatement-filing-deadline', basis: 'due-date-of-first-actual-bill', timeZone: 'America/New_York', timing: 'upcoming', confirmOnBill: true, explanation: { untrusted: true, text: 'The deadline is upcoming.' } })
+    const before = caseFor('2209990000', 2027, '2026-12-02')
+    const det27 = deterministic({ claims: [deadline], store: STORE, caseState: before })
+    expect(det27.deterministic.status).toBe('pass')
+    expect((await critic({ claims: [deadline], deterministicResult: det27, store: STORE, caseState: before })).status).toBe('pass')
+    const after = { ...before, asOf: '2027-02-02' } as CaseState
+    expect(await critic({ claims: [deadline], deterministicResult: det27, store: STORE, caseState: after })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+  })
+
   it('the matching result, for comparison, is reviewed', async () => {
     expect((await critic({ claims, deterministicResult: det(), store: STORE, caseState: F14_CASE })).status).toBe('pass')
   })
@@ -186,6 +205,16 @@ describe('C-03 fails closed on any provider problem', () => {
       expect(assemble(det, sem).status).toBe('unavailable')
     })
   }
+
+  it('a provider that answers pass when aborted still times out (Codex audit of C-03 v2)', async () => {
+    const sly: CriticProvider = {
+      version: 'mock',
+      review: (rs, o) =>
+        new Promise((resolve) => o.signal.addEventListener('abort', () => resolve({ verdicts: rs.map((r) => ({ claimId: r.claimId, verdict: 'pass', reasons: [] })) }))),
+    }
+    const { sem } = await review(claims, F14_CASE, sly)
+    expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+  })
 
   it('a timeout aborts the provider’s signal', async () => {
     let signal: AbortSignal | undefined
