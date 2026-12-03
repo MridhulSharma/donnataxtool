@@ -222,6 +222,49 @@ describe('C-03 refuses a C-02 result that is not for these claims, this investig
     })
   }
 
+  const pass = (rs: readonly CriticRequest[]) => rs.map((r) => ({ claimId: r.claimId, verdict: 'pass', reasons: [] }))
+  const MALFORMED_CLAIMS: [string, () => Claim][] = [
+    ['an explanation in a hidden (non-enumerable) field', () => {
+      const { explanation, ...rest } = clone(claims[0]) as unknown as Json
+      return Object.defineProperty(rest, 'explanation', { value: explanation, enumerable: false }) as unknown as Claim
+    }],
+    ['an unexpected field holding undefined', () => ({ ...clone(claims[0]), surprise: undefined }) as unknown as Claim],
+  ]
+  for (const [what, make] of MALFORMED_CLAIMS) {
+    it(`a claim with ${what} fails the Claim schema, and the critic does not tidy it into a valid one (Codex review of C-03 v2)`, async () => {
+      const c = make()
+      expect(safeParseContract('Claim', c).ok).toBe(false)
+      expect(await critic({ claims: [c], deterministicResult: det(), store: STORE, caseState: F14_CASE })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+    })
+  }
+
+  it('proxied wrappers (options, provider, critic input, store) are refused before any trap runs (Codex review of C-03 v2)', async () => {
+    let traps = 0
+    const spy = <T extends object>(o: T): T => new Proxy(o, { get: (t, k, r) => (traps++, Reflect.get(t, k, r)), getOwnPropertyDescriptor: (t, k) => (traps++, Reflect.getOwnPropertyDescriptor(t, k)), getPrototypeOf: (t) => (traps++, Reflect.getPrototypeOf(t)) })
+    const input = { claims, deterministicResult: det(), store: STORE, caseState: F14_CASE }
+    const cases: [string, () => Promise<unknown>][] = [
+      ['options', () => createSemanticCritic(spy({ provider: passing() }))(input)],
+      ['provider', () => createSemanticCritic({ provider: spy(passing()) })(input)],
+      ['critic input', () => critic(spy(input))],
+      ['store', () => critic({ ...input, store: spy(STORE) })],
+    ]
+    for (const [what, run] of cases) {
+      traps = 0
+      expect(await run(), what).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+      expect(traps, what).toBe(0)
+    }
+  })
+
+  it('a provider written as a class, with its method on the prototype, still works', async () => {
+    class Provider {
+      version = 'mock-class'
+      async review(rs: readonly CriticRequest[]) {
+        return { verdicts: pass(rs) }
+      }
+    }
+    expect((await createSemanticCritic({ provider: new Provider() })({ claims, deterministicResult: det(), store: STORE, caseState: F14_CASE })).status).toBe('pass')
+  })
+
   it('a case that does not parse as a CaseState → unavailable', async () => {
     const broken = { ...F14_CASE, asOf: 'yesterday' } as unknown as CaseState
     expect(await critic({ claims, deterministicResult: det(), store: STORE, caseState: broken })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
@@ -334,6 +377,26 @@ describe('C-03 fails closed on any provider problem', () => {
       expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
     })
   }
+
+  const NORMALIZED: [string, CriticProvider][] = [
+    ['verdicts in a hidden (non-enumerable) field', answering((rs) => Object.defineProperty({}, 'verdicts', { value: pass(rs), enumerable: false }))],
+    ['an unexpected field holding undefined', answering((rs) => ({ verdicts: pass(rs), extra: undefined }))],
+  ]
+  for (const [what, provider] of NORMALIZED) {
+    it(`an answer with ${what} is refused, not tidied into a valid one (Codex review of C-03 v2)`, async () => {
+      const { sem } = await review(claims, F14_CASE, provider)
+      expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+    })
+  }
+
+  it('a proxied Promise is refused before any of its traps run (Codex review of C-03 v2)', async () => {
+    let traps = 0
+    const handler: ProxyHandler<object> = { getPrototypeOf: (t) => (traps++, Object.getPrototypeOf(t)), get: (t, k) => (traps++, Reflect.get(t, k)) }
+    const proxied: CriticProvider = { version: 'mock', review: (rs) => new Proxy(Promise.resolve({ verdicts: pass(rs) }), handler) as Promise<unknown> }
+    const { sem } = await review(claims, F14_CASE, proxied)
+    expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+    expect(traps).toBe(0)
+  })
 
   it('the deadline holds until the answer is copied: a getter that blocks past it does not pass (Codex review of C-03 v2)', async () => {
     let ran = false

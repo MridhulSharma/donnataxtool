@@ -141,6 +141,31 @@ const NOT_RUN: SemanticCriticResult = Object.freeze({ status: 'not-run', criticV
 const VERSION_TAG = /^[a-z0-9][a-z0-9.+-]{0,39}$/
 
 /**
+ * Read one field of a wrapper object (options, provider, critic input, store) without running any of its code:
+ * the object and every prototype on the way must not be a proxy, and the field must be a data property, own or
+ * inherited (so methods on a class still work). An accessor or a proxy means the wrapper cannot be read safely.
+ */
+function readField(object: unknown, key: string): unknown {
+  let o: unknown = object
+  for (let depth = 0; o !== null && o !== undefined; depth++) {
+    if (depth > 32 || (typeof o !== 'object' && typeof o !== 'function') || types.isProxy(o)) throw new Error('unreadable wrapper')
+    const d = Object.getOwnPropertyDescriptor(o, key)
+    if (d) {
+      if (!('value' in d)) throw new Error(`${key} is an accessor`)
+      return d.value
+    }
+    o = Object.getPrototypeOf(o)
+  }
+  return undefined
+}
+/** A method read with readField; it must be a plain function, not a proxy. */
+function readMethod(object: unknown, key: string): (...args: unknown[]) => unknown {
+  const f = readField(object, key)
+  if (typeof f !== 'function' || types.isProxy(f)) throw new Error(`${key} is not a method`)
+  return f as (...args: unknown[]) => unknown
+}
+
+/**
  * Snapshot an untrusted input: copy it as plain data (see plainCopy: no getters, setters, proxies or hooks are run)
  * and deep-freeze the copy, so no later code, ours or a provider's, can change it. Input that is not plain data is
  * refused here, before any contract parser sees a value an accessor made up.
@@ -180,7 +205,7 @@ function correspondingFindings(
   // snapshots, never a second read: a store that answers differently later cannot change what is reviewed.
   const evidence = new Map<string, Evidence>()
   for (const b of result.binding.evidence) {
-    const got: unknown = store.get(b.evidenceId)
+    const got: unknown = readMethod(store, 'get').call(store, b.evidenceId)
     if (got === undefined) return null
     const held = snapshot<Evidence>(got)
     // A snapshot that matches its digest must also be valid Evidence before anything is checked against it.
@@ -218,6 +243,7 @@ function correspondingFindings(
 function plainCopy(value: unknown, depth = 0): unknown {
   if (depth > 32) throw new Error('nested too deeply')
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
+  // undefined is not JSON: a field holding it is not plain data (and would hide an unexpected key from the schema).
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw new Error('not a finite number')
     return value
@@ -225,27 +251,28 @@ function plainCopy(value: unknown, depth = 0): unknown {
   if (typeof value !== 'object') throw new Error('not plain data')
   // A proxy can make up keys and descriptors in its traps; refuse it before any reflection runs them.
   if (types.isProxy(value)) throw new Error('proxy')
-  const own = (key: string): unknown => {
+  const own = (key: string, enumerable = true): unknown => {
     const d = Object.getOwnPropertyDescriptor(value, key)
     if (!d || !('value' in d)) throw new Error(`${key} is not a data property`)
+    // A hidden field is not part of the data as a parser sees it; refuse it rather than reveal it.
+    if (d.enumerable !== enumerable) throw new Error(`${key} is not an ordinary field`)
     return d.value
   }
   const keys = Reflect.ownKeys(value)
   if (keys.some((k) => typeof k !== 'string')) throw new Error('symbol key')
   if (Array.isArray(value)) {
     if (Object.getPrototypeOf(value) !== Array.prototype) throw new Error('not a plain array')
-    const length = own('length') as number
+    const length = own('length', false) as number
     if (keys.some((k) => k !== 'length' && !(/^(?:0|[1-9]\d*)$/.test(k as string) && Number(k) < length))) throw new Error('extra array key')
     return Array.from({ length }, (_, i) => plainCopy(own(String(i)), depth + 1))
   }
   const proto = Object.getPrototypeOf(value)
   if (proto !== Object.prototype && proto !== null) throw new Error('not a plain object')
   // Define each property rather than assign it, so a key such as "__proto__" stays an own data key (which the schemas
-  // then reject) instead of reaching the prototype setter. An own property holding undefined is absent, as in JSON.
+  // then reject) instead of reaching the prototype setter. Every key is kept for the schema to judge.
   const out: Record<string, unknown> = {}
   for (const key of keys as string[]) {
-    const v = own(key)
-    if (v !== undefined) Object.defineProperty(out, key, { value: plainCopy(v, depth + 1), enumerable: true, writable: true, configurable: true })
+    Object.defineProperty(out, key, { value: plainCopy(own(key), depth + 1), enumerable: true, writable: true, configurable: true })
   }
   return out
 }
@@ -292,9 +319,9 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
   let timeoutMs: unknown
   let provider: CriticProvider | null = null
   try {
-    const t: unknown = options.timeoutMs
+    const t: unknown = readField(options, 'timeoutMs')
     timeoutMs = t === undefined ? 20_000 : t
-    provider = options.provider
+    provider = readField(options, 'provider') as CriticProvider
   } catch {
     timeoutMs = undefined
   }
@@ -302,14 +329,15 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
     if (!provider || typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return UNAVAILABLE
     try {
       // Snapshots first: nothing done after this, by us or the provider, can change what was reviewed.
-      const claims = snapshot<readonly Claim[]>(input.claims)
-      const result = snapshot<VerificationResult>(input.deterministicResult)
-      const state = snapshot<CaseState>(input.caseState)
+      const claims = snapshot<readonly Claim[]>(readField(input, 'claims'))
+      const result = snapshot<VerificationResult>(readField(input, 'deterministicResult'))
+      const state = snapshot<CaseState>(readField(input, 'caseState'))
+      const store = readField(input, 'store') as TrustedEvidenceStore
 
       const explained = claims.filter((c) => c.explanation !== undefined)
       if (explained.length === 0) return NOT_RUN
 
-      const checked = correspondingFindings(result, claims, input.store, state)
+      const checked = correspondingFindings(result, claims, store, state)
       if (!checked) return UNAVAILABLE
       const { det, evidence: bound } = checked
 
@@ -317,7 +345,7 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
       const skippedAny = reviewable.length < explained.length
       if (reviewable.length === 0) return UNAVAILABLE
 
-      const providerVersion: unknown = provider.version
+      const providerVersion: unknown = readField(provider, 'version')
       if (typeof providerVersion !== 'string') return UNAVAILABLE
       const version = `c03-0.2.0+${providerVersion}`
       if (!VERSION_TAG.test(version)) return UNAVAILABLE
@@ -344,8 +372,8 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
       // blocks past the deadline, the measured time still catches it.
       const plain = await withTimeout(async (signal) => {
         // The provider must return a real, untouched Promise; anything else could run code when awaited (a "then" getter).
-        const pending: unknown = provider.review(structuredClone(requests), { signal })
-        if (!(pending instanceof Promise) || types.isProxy(pending) || Object.getPrototypeOf(pending) !== Promise.prototype || Reflect.ownKeys(pending).length > 0) {
+        const pending: unknown = readMethod(provider, 'review').call(provider, structuredClone(requests), { signal })
+        if (types.isProxy(pending) || !(pending instanceof Promise) || Object.getPrototypeOf(pending) !== Promise.prototype || Reflect.ownKeys(pending).length > 0) {
           throw new Error('provider did not return a Promise')
         }
         return plainCopy(await pending)
