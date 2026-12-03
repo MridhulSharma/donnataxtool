@@ -255,6 +255,16 @@ describe('C-03 refuses a C-02 result that is not for these claims, this investig
     }
   })
 
+  it('a method is invoked directly: an own "call" on it cannot stand in for it (Codex review of C-03 v2)', async () => {
+    const input = { claims, deterministicResult: det(), store: STORE, caseState: F14_CASE }
+    // The store's get finds nothing; its own "call" would supply the evidence.
+    const get = Object.assign(() => undefined, { call: () => evidence('ev_f02_valuation') })
+    expect(await critic({ ...input, store: { get } as unknown as TrustedEvidenceStore })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+    // The provider's review answers incompletely; its own "call" would answer pass.
+    const review = Object.assign(async () => ({ verdicts: [] }), { call: async (_t: unknown, rs: readonly CriticRequest[]) => ({ verdicts: pass(rs) }) })
+    expect(await createSemanticCritic({ provider: { version: 'mock', review } as unknown as CriticProvider })(input)).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+  })
+
   it('a provider written as a class, with its method on the prototype, still works', async () => {
     class Provider {
       version = 'mock-class'

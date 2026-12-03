@@ -158,7 +158,7 @@ function readField(object: unknown, key: string): unknown {
   }
   return undefined
 }
-/** A method read with readField; it must be a plain function, not a proxy. */
+/** A method read with readField; it must be a plain function, not a proxy. Call it with Reflect.apply, never .call. */
 function readMethod(object: unknown, key: string): (...args: unknown[]) => unknown {
   const f = readField(object, key)
   if (typeof f !== 'function' || types.isProxy(f)) throw new Error(`${key} is not a method`)
@@ -205,7 +205,7 @@ function correspondingFindings(
   // snapshots, never a second read: a store that answers differently later cannot change what is reviewed.
   const evidence = new Map<string, Evidence>()
   for (const b of result.binding.evidence) {
-    const got: unknown = readMethod(store, 'get').call(store, b.evidenceId)
+    const got: unknown = Reflect.apply(readMethod(store, 'get'), store, [b.evidenceId])
     if (got === undefined) return null
     const held = snapshot<Evidence>(got)
     // A snapshot that matches its digest must also be valid Evidence before anything is checked against it.
@@ -372,7 +372,7 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
       // blocks past the deadline, the measured time still catches it.
       const plain = await withTimeout(async (signal) => {
         // The provider must return a real, untouched Promise; anything else could run code when awaited (a "then" getter).
-        const pending: unknown = readMethod(provider, 'review').call(provider, structuredClone(requests), { signal })
+        const pending: unknown = Reflect.apply(readMethod(provider, 'review'), provider, [structuredClone(requests), { signal }])
         if (types.isProxy(pending) || !(pending instanceof Promise) || Object.getPrototypeOf(pending) !== Promise.prototype || Reflect.ownKeys(pending).length > 0) {
           throw new Error('provider did not return a Promise')
         }
