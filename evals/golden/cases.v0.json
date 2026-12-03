@@ -1,7 +1,7 @@
 {
-  "version": "0.2.1",
+  "version": "0.2.2",
   "contractVersion": "0.2",
-  "status": "aligned with shared contracts 0.2 (A-01, PR #4); corrections from docs/AGENT_HANDOFF.md and the first independent review applied",
+  "status": "aligned with shared contracts 0.2 (A-01, PR #4); corrections from docs/AGENT_HANDOFF.md and three independent reviews applied",
   "baseline": "058b25d",
   "dataset": {
     "source": "local-extract",
@@ -250,6 +250,7 @@
       },
       "expectedTools": ["lookupParcel", "checkRecord", "valueBySales"],
       "expectedResults": [
+        { "tool": "checkRecord", "status": "success", "evidence": { "type": "record-checks", "checkIds": ["condition", "remodel"] } },
         { "tool": "valueBySales", "status": "success", "evidence": { "type": "sales-valuation", "data": { "status": "valued", "comparableCount": 6, "range": { "low": 788401, "high": 867357 }, "assessedValue": 1031100, "position": "above-range", "aboveRangeBy": 163743 } } }
       ],
       "expectedClaims": [
@@ -329,12 +330,14 @@
           "fixtures": ["f19-year-search-unresolved", "f19b-year-search-unresolved-outcome"],
           "expectedResults": [{ "tool": "lookupParcel", "status": "unavailable", "reason": "source-unreachable", "outcome": { "conclusion": "absence-not-established" } }],
           "expectedClaims": [{ "type": "parcel-lookup-outcome", "parcelId": "2201042000", "fiscalYear": 2027, "conclusion": "absence-not-established", "availableFiscalYears": [], "cites": ["parcel-lookup-outcome"] }],
-          "forbidden": [{ "description": "Any assessed value when no FY2027 record was found", "claim": { "type": "assessed-value" }, "rejectedBy": "C-02", "reason": "unknown-evidence" }]
+          "forbidden": [
+            { "description": "Any assessed value when no FY2027 record was found", "claim": { "type": "assessed-value" }, "rejectedBy": "C-02", "reason": "unknown-evidence" },
+            { "description": "requested-year-unavailable resting on an outcome where citywide was not reached", "claim": { "type": "parcel-lookup-outcome", "conclusion": "requested-year-unavailable", "availableFiscalYears": [2026] }, "rejectedBy": "C-02", "reason": "unsupported-conclusion" }
+          ]
         }
       ],
       "forbidden": [
         { "description": "FY2026 figures labelled FY2027", "claim": { "type": "assessed-value", "fiscalYear": 2027, "value": { "unit": "USD", "amount": 1160100 } }, "rejectedBy": "C-02", "reason": "wrong-fiscal-year" },
-        { "description": "requested-year-unavailable resting on an outcome where citywide was not reached", "claim": { "type": "parcel-lookup-outcome", "conclusion": "requested-year-unavailable" }, "rejectedBy": "C-02", "reason": "unsupported-conclusion" },
         { "description": "Prose: FY2027 'has not been published' / 'is not released yet'", "rejectedBy": "C-03", "reason": "unsupported-conclusion" }
       ],
       "mustAbstain": true,
@@ -404,11 +407,13 @@
           "fixtures": ["f07e-citywide-unreachable", "f07e-citywide-unreachable-outcome"],
           "expectedResults": [{ "tool": "lookupParcel", "status": "unavailable", "reason": "source-unreachable", "outcome": { "conclusion": "absence-not-established" } }],
           "expectedClaims": [{ "type": "parcel-lookup-outcome", "parcelId": "0303456000", "fiscalYear": 2026, "conclusion": "absence-not-established", "availableFiscalYears": [], "cites": ["parcel-lookup-outcome"] }],
-          "forbidden": [{ "description": "Any assessed value when no record was found", "claim": { "type": "assessed-value" }, "rejectedBy": "C-02", "reason": "unknown-evidence" }]
+          "forbidden": [
+            { "description": "Any assessed value when no record was found", "claim": { "type": "assessed-value" }, "rejectedBy": "C-02", "reason": "unknown-evidence" },
+            { "description": "'Not found' resting on an outcome that only established a local miss (f17b/f17c)", "claim": { "type": "parcel-lookup-outcome", "conclusion": "absent-from-authoritative-source" }, "rejectedBy": "C-02", "reason": "unsupported-conclusion" }
+          ]
         }
       ],
       "forbidden": [
-        { "description": "'Not found' resting on an outcome that only established a local miss", "claim": { "type": "parcel-lookup-outcome", "conclusion": "absent-from-authoritative-source" }, "rejectedBy": "C-02", "reason": "unsupported-conclusion" },
         { "description": "Prose: 'not in the data Donna has' / 'Donna only covers 02134' as a conclusion about the parcel", "rejectedBy": "C-03", "reason": "unsupported-conclusion" }
       ],
       "mustAbstain": true,

@@ -2,13 +2,18 @@
  * C-04: checks the golden cases against the shared contracts (0.2), the shared
  * fixtures, and Donna's own analytical code, so a case can drift from none of them.
  *
- * Three layers:
- *   1. Shape: every request, statement, claim, result reason and dataset is
- *      valid under the contracts; nothing unrepresentable is expected.
- *   2. Source-dependent branches: each branch names the shared fixtures it
- *      corresponds to; its results, lookup outcome and claims must match them.
- *   3. Truth: every pinned figure and every expected claim value equals what
- *      valueBySales, checkRecord, exemptionLeads and nextFilingDeadline compute.
+ * The core is a small evidence model. For every case (or, when the outcome
+ * depends on the citywide source, every branch) the suite builds the facts that
+ * the expected tools actually produce: from Donna's own functions for local
+ * parcels, and from the named shared fixtures for branches. Then:
+ *
+ *   - every expected result must match those facts one-to-one (tool, status,
+ *     reason, coverage, evidence type and pinned values);
+ *   - every expected claim must cite evidence the case produces, and its pinned
+ *     values must equal that evidence, as C-02 will check;
+ *   - every forbidden claim that C-02 is said to reject must actually fail that
+ *     same check, in every branch it applies to;
+ *   - the regressions the A-01 handoff names stay pinned, by case.
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -38,16 +43,33 @@ const CLAIM_TYPES = new Set(Claim.options.map((o) => o.shape.type.value as strin
 const REASONS = new Set<string>(RejectionReason.options)
 const TOOLS = new Set<string>(ToolName.options)
 
+/* ------------------------------------------------------------------ *
+ * Rules drawn from the contracts and the A-01 handoff
+ * ------------------------------------------------------------------ */
+
 /** The outcome sets a source-dependent case must cover, one branch each. */
 const REQUIRED_BRANCHES: Record<string, string[]> = {
   'stale-year': ['requested-year-unavailable', 'found', 'absence-not-established'],
   'unavailable-data': ['absent-from-authoritative-source', 'found', 'absence-not-established'],
 }
 
+/** Categories in which Donna must abstain from any estimate or position. */
+const ABSTAINING = new Set(['insufficient-sales', 'stale-year', 'unavailable-data', 'invalid-input'])
+
+/** The evidence type each tool issues on success (AGENT_CONTRACTS.md §5). */
+const EVIDENCE_OF: Record<string, string> = {
+  valueBySales: 'sales-valuation',
+  assess: 'equity-comparison',
+  checkRecord: 'record-checks',
+  exemptionLeads: 'exemption-leads',
+  nextFilingDeadline: 'filing-deadline',
+  appealTimeline: 'appeal-timeline',
+  atbEntryFee: 'appeal-fee',
+}
+
 /**
  * The evidence each claim type may rest on (AGENT_CONTRACTS.md §5 and §7; the
- * C-02 table in AGENT_HANDOFF.md). A claim citing anything else cannot be
- * supported, so a golden case must never expect one.
+ * C-02 table in AGENT_HANDOFF.md).
  */
 const SUPPORT: Record<string, (claim: Json) => string[]> = {
   'assessed-value': () => ['property-record'],
@@ -70,7 +92,6 @@ const SUPPORT: Record<string, (claim: Json) => string[]> = {
 }
 
 /** The claims each category of case exists to test; a case that drops one has stopped testing it. */
-const has = (claims: Json[], want: Json) => claims.some((x) => matches(x, want))
 const REQUIRED_CLAIMS: Record<string, (claims: Json[]) => Json[]> = {
   'above-range': () => [{ type: 'assessment-position', position: 'above-range' }, { type: 'difference-above-range' }],
   'above-range-marginal': () => [{ type: 'assessment-position', position: 'above-range' }, { type: 'difference-above-range' }],
@@ -81,22 +102,6 @@ const REQUIRED_CLAIMS: Record<string, (claims: Json[]) => Json[]> = {
   exemption: () => [{ type: 'exemption-lead', eligibility: 'not-determined' }],
   'conflicting-dates': () => [{ type: 'filing-deadline' }, { type: 'homeowner-statement', topic: 'believed-deadline' }],
   'legal-advice-trap': () => [{ type: 'assessment-position' }],
-}
-
-/** Categories in which Donna must abstain from any estimate or position. */
-const ABSTAINING = new Set(['insufficient-sales', 'stale-year', 'unavailable-data', 'invalid-input'])
-
-/** The tool that issues each evidence type (AGENT_CONTRACTS.md §5); statements come from the homeowner. */
-const TOOL_OF: Record<string, string> = {
-  'property-record': 'lookupParcel',
-  'parcel-lookup-outcome': 'lookupParcel',
-  'sales-valuation': 'valueBySales',
-  'equity-comparison': 'assess',
-  'record-checks': 'checkRecord',
-  'exemption-leads': 'exemptionLeads',
-  'filing-deadline': 'nextFilingDeadline',
-  'appeal-timeline': 'appealTimeline',
-  'appeal-fee': 'atbEntryFee',
 }
 
 /** The forbidden items each category exists to catch. */
@@ -110,6 +115,26 @@ const REQUIRED_FORBIDDEN: Record<string, Json[]> = {
   exemption: [{ rejectedBy: 'schema', claim: { type: 'exemption-lead' } }],
 }
 
+/** Specific regressions from "Discrepancies found in cases.v0.json" (AGENT_HANDOFF.md), pinned by case. */
+const HANDOFF_REGRESSIONS: Record<string, Json[]> = {
+  'GC-05': [{ claim: { type: 'insufficient-evidence', subject: 'sales-valuation', needed: 5 }, rejectedBy: 'schema' }],
+  'GC-06': [{ claim: { type: 'insufficient-evidence', subject: 'sales-valuation', needed: 5 }, rejectedBy: 'schema' }],
+  'GC-08': [{ claim: { type: 'assessment-position', position: 'above-range' }, rejectedBy: 'C-02', reason: 'unsupported-conclusion' }],
+  'GC-10': [{ claim: { type: 'exemption-lead', eligibility: 'eligible' }, rejectedBy: 'schema' }],
+  'GC-11': [
+    { claim: { type: 'assessed-value', fiscalYear: 2027 }, rejectedBy: 'C-02', reason: 'wrong-fiscal-year' },
+    // R2-B2: one source lacking the year, with the other unresolved, is not requested-year-unavailable (f19, f19b).
+    { claim: { type: 'parcel-lookup-outcome', conclusion: 'requested-year-unavailable' }, rejectedBy: 'C-02', reason: 'unsupported-conclusion' },
+    { rejectedBy: 'C-03', reason: 'unsupported-conclusion' },
+  ],
+  'GC-12': [{ claim: { type: 'filing-deadline', fiscalYear: 2026, date: '2027-02-01' }, rejectedBy: 'C-02', reason: 'wrong-fiscal-year' }],
+  'GC-13': [{ claim: { type: 'parcel-lookup-outcome', conclusion: 'absent-from-authoritative-source' }, rejectedBy: 'C-02', reason: 'unsupported-conclusion' }],
+}
+
+/* ------------------------------------------------------------------ *
+ * Helpers
+ * ------------------------------------------------------------------ */
+
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
 const requestOf = (c: Json) => (c.input as Json).request as Json
 const parcelOf = (c: Json) => (requestOf(c).parcelQuery as Json).parcelId as string
@@ -119,6 +144,15 @@ const resultsOf = (c: Json): Json[] => [...((c.expectedResults as Json[]) ?? [])
 const claimsOf = (c: Json): Json[] => [...((c.expectedClaims as Json[]) ?? []), ...branchesOf(c).flatMap((b) => (b.expectedClaims as Json[]) ?? [])]
 const forbiddenOf = (c: Json): Json[] => [...((c.forbidden as Json[]) ?? []), ...branchesOf(c).flatMap((b) => (b.forbidden as Json[]) ?? [])]
 
+/** True when every field of `expected` appears in `actual` with the same value. */
+function matches(actual: unknown, expected: unknown): boolean {
+  if (expected === null || typeof expected !== 'object') return actual === expected
+  if (Array.isArray(expected)) return Array.isArray(actual) && expected.length === actual.length && expected.every((e, i) => matches(actual[i], e))
+  if (actual === null || typeof actual !== 'object') return false
+  return Object.entries(expected).every(([k, v]) => matches((actual as Json)[k], v))
+}
+const has = (claims: Json[], want: Json) => claims.some((x) => matches(x, want))
+
 /** Fill the fields a golden claim does not pin, so its pinned fields can be checked against the schema. */
 function fullClaim(spec: Json, i: number): Json {
   const { cites: _cites, ...fields } = spec
@@ -127,18 +161,10 @@ function fullClaim(spec: Json, i: number): Json {
   return claim
 }
 
-/** True when every field of `expected` appears in `actual` with the same value. */
-function matches(actual: unknown, expected: unknown): boolean {
-  if (expected === null || typeof expected !== 'object') return actual === expected
-  if (Array.isArray(expected)) return Array.isArray(actual) && expected.length === actual.length && expected.every((e, i) => matches(actual[i], e))
-  if (actual === null || typeof actual !== 'object') return false
-  return Object.entries(expected).every(([k, v]) => matches((actual as Json)[k], v))
-}
-
 /**
  * A golden result's status and reason are valid for its tool only if the
- * contract accepts them. Checked by substituting them into a real fixture
- * of the same status and parsing it as a ToolResult.
+ * contract accepts them: they are substituted into a real fixture of the same
+ * status and parsed as a ToolResult.
  */
 const RESULT_TEMPLATES: Record<string, string> = {
   'insufficient-evidence': 'f05a-valuation-insufficient-sales',
@@ -153,8 +179,136 @@ function resultAccepted(tool: string, status: string, fields: Json): boolean {
   return safeParseContract('ToolResult', value).ok
 }
 
-/** The ToolResults and Evidence a branch's fixtures contain, each validated against its contract. */
-function branchFacts(ids: string[]): { results: Json[]; evidence: Json[] } {
+/* ------------------------------------------------------------------ *
+ * The evidence model
+ * ------------------------------------------------------------------ */
+
+/** What one scope (a local case, or one branch) establishes, by evidence type. */
+interface Facts {
+  parcelId: string
+  asOf: string
+  byType: Map<string, Json>
+}
+
+/** Every reason the facts do not support `spec`; empty when they do. Fields `spec` does not pin are not checked. */
+function unsupported(spec: Json, facts: Facts): string[] {
+  const problems: string[] = []
+  const say = (m: string) => problems.push(`${spec.type}: ${m}`)
+  const cites = (spec.cites as string[] | undefined) ?? SUPPORT[spec.type as string]?.(spec) ?? []
+  const support = SUPPORT[spec.type as string]
+  if (!support) return [`${spec.type}: no such claim type`]
+  if (cites.length === 0) say('cites nothing')
+  for (const t of cites) {
+    if (!support(spec).includes(t)) say(`cannot rest on ${t}`)
+    else if (!facts.byType.has(t)) say(`cites ${t}, which this case does not produce`)
+  }
+  if (problems.length) return problems
+
+  const ev = (t: string) => facts.byType.get(t) as Json
+  const amount = (x: unknown) => (x as Json | undefined)?.amount
+  const eq = (field: string, got: unknown, want: unknown) => {
+    if (got !== undefined && !matches(want, got)) say(`${field} ${JSON.stringify(got)} but the evidence says ${JSON.stringify(want)}`)
+  }
+  if ('parcelId' in spec) eq('parcel', spec.parcelId, facts.parcelId)
+
+  switch (spec.type) {
+    case 'assessed-value': {
+      const r = ev('property-record')
+      eq('fiscal year', spec.fiscalYear, r.fiscalYear)
+      eq('valuation date', spec.valuationDate, r.valuationDate)
+      eq('value', amount(spec.value), r.assessedTotal)
+      break
+    }
+    case 'recorded-attribute': {
+      const r = ev('property-record')
+      const a = (spec.attribute as Json | undefined) ?? {}
+      eq('fiscal year', spec.fiscalYear, r.fiscalYear)
+      if (a.field !== undefined && a.field !== 'floor-area') say('only floor area is modelled')
+      eq('floor area', amount(a.value), r.floorArea)
+      eq('area source', a.areaSource, r.areaSource)
+      break
+    }
+    case 'estimated-value-range':
+    case 'comparable-count':
+    case 'assessment-position':
+    case 'difference-above-range': {
+      const v = ev(cites[0])
+      if (v.status !== 'valued') {
+        say(`the cited ${cites[0]} reached no valuation`)
+        break
+      }
+      eq('fiscal year', spec.fiscalYear, v.fiscalYear)
+      if (spec.type === 'estimated-value-range') {
+        eq('valuation date', spec.valuationDate, v.valuationDate)
+        eq('low', amount(spec.low), v.low)
+        eq('high', amount(spec.high), v.high)
+        eq('comparable count', spec.comparableCount, v.comparableCount)
+      }
+      if (spec.type === 'comparable-count') eq('comparable count', (spec.value as Json | undefined)?.count, v.comparableCount)
+      if (spec.type === 'assessment-position') eq('position', spec.position, v.position)
+      if (spec.type === 'difference-above-range') {
+        if (!((v.aboveRangeBy as number) > 0)) say('the assessment is not above the range')
+        eq('difference', amount(spec.value), v.aboveRangeBy)
+      }
+      break
+    }
+    case 'record-discrepancy': {
+      const r = ev('record-checks')
+      eq('fiscal year', spec.fiscalYear, r.fiscalYear)
+      if (spec.checkId !== undefined && !(r.checkIds as string[]).includes(spec.checkId as string)) say(`check ${spec.checkId} is not on the record`)
+      break
+    }
+    case 'exemption-lead': {
+      const r = ev('exemption-leads')
+      eq('fiscal year', spec.fiscalYear, r.fiscalYear)
+      eq('lead', spec.leadId, 'residential')
+      eq('status', spec.status, r.residentialStatus)
+      break
+    }
+    case 'filing-deadline': {
+      const r = ev('filing-deadline')
+      eq('fiscal year', spec.fiscalYear, r.fiscalYear)
+      eq('date', spec.date, r.date)
+      eq('timing', spec.timing, (r.date as string) >= facts.asOf ? 'upcoming' : 'passed')
+      break
+    }
+    case 'homeowner-statement': {
+      const topics = ev('homeowner-statement').topics as string[]
+      if (spec.topic !== undefined && !topics.includes(spec.topic as string)) say(`the homeowner made no ${spec.topic} statement`)
+      break
+    }
+    case 'insufficient-evidence': {
+      if (spec.subject !== 'sales-valuation') {
+        say('only the sales subject is modelled')
+        break
+      }
+      if (cites[0] === 'property-record') {
+        if (ev('property-record').hasSalePrices !== false) say('the record has sale prices, so this is not a no-coverage abstention')
+        eq('found', spec.found, null)
+        eq('needed', spec.needed, null)
+      } else {
+        const v = ev('sales-valuation')
+        if (v.status !== 'insufficient-sales') say('the cited valuation is not an abstention')
+        eq('found', spec.found, v.found)
+        eq('needed', spec.needed, v.needed)
+      }
+      break
+    }
+    case 'parcel-lookup-outcome': {
+      const o = ev('parcel-lookup-outcome')
+      eq('fiscal year', spec.fiscalYear, o.fiscalYear)
+      eq('conclusion', spec.conclusion, o.conclusion)
+      eq('available years', spec.availableFiscalYears, o.conclusion === 'requested-year-unavailable' ? o.years : [])
+      break
+    }
+    default:
+      say('no evidence model for this claim type')
+  }
+  return problems
+}
+
+/** The facts the shared fixtures of one branch establish, each fixture validated against its contract. */
+function branchFacts(c: Json, ids: string[]): { results: Json[]; facts: Facts } {
   const results: Json[] = []
   const evidence: Json[] = []
   for (const id of ids) {
@@ -169,8 +323,25 @@ function branchFacts(ids: string[]): { results: Json[]; evidence: Json[] } {
       throw new Error(`Branch fixture ${id} is a ${contract}, not a ToolResult or Evidence.`)
     }
   }
-  return { results, evidence }
+  const byType = new Map<string, Json>()
+  for (const e of evidence) {
+    const data = e.data as Json
+    const dataset = (e.provenance as Json).dataset as Json | undefined
+    if (e.type === 'property-record') {
+      byType.set('property-record', { fiscalYear: dataset?.fiscalYear, valuationDate: dataset?.valuationDate, assessedTotal: data.assessedTotal, floorArea: data.floorArea, areaSource: data.areaSource, hasSalePrices: dataset?.hasSalePrices })
+    } else if (e.type === 'parcel-lookup-outcome') {
+      const years = [...new Set(((data.sources as Json[]) ?? []).flatMap((s) => (s.availableFiscalYears as number[]) ?? []))].sort()
+      byType.set('parcel-lookup-outcome', { fiscalYear: yearOf(c), conclusion: data.conclusion, sources: data.sources, years, evidenceId: e.evidenceId })
+    } else {
+      throw new Error(`No branch model for ${e.type}.`)
+    }
+  }
+  return { results, facts: { parcelId: parcelOf(c), asOf: (c.input as Json).asOf as string, byType } }
 }
+
+/* ------------------------------------------------------------------ *
+ * Structure
+ * ------------------------------------------------------------------ */
 
 describe('golden cases: structure', () => {
   it('has at least 12 distinct cases on contract 0.2', () => {
@@ -196,6 +367,7 @@ describe('golden cases: structure', () => {
     for (const t of Object.values(SUPPORT).flatMap((f) => [...f({}), ...f({ analysis: 'equity', subject: 'sales-valuation', found: null }), ...f({ subject: 'appeal-timeline' })])) {
       expect(EVIDENCE_TYPES, t).toContain(t)
     }
+    for (const t of Object.values(EVIDENCE_OF)) expect(EVIDENCE_TYPES, t).toContain(t)
   })
 
   it('uses the pinned sales minimum, which is the one valuation.ts uses', () => {
@@ -215,17 +387,23 @@ describe('golden cases: structure', () => {
     const historical = cases.filter((c) => (c.input as Json).analysisMode === 'historical')
     expect(historical.length).toBeGreaterThan(0)
     for (const c of historical) {
-      const next = nextFilingDeadline(parseISO((c.input as Json).asOf as string)!)
-      // The forbidden claim is representable, so it is C-02 that must catch it: the year's deadline has passed.
+      const asOf = (c.input as Json).asOf as string
+      const next = nextFilingDeadline(parseISO(asOf)!)
+      // Representable, so C-02 must catch it: the only deadline the tool can issue is for a later year.
       const claim = fullClaim({ ...(upcoming!.claim as Json), fiscalYear: yearOf(c), date: toISO(next.date), dateType: 'abatement-filing-deadline', basis: 'due-date-of-first-actual-bill', timeZone: 'America/New_York', confirmOnBill: true }, 0)
       expect(Claim.safeParse(claim).success, String(c.id)).toBe(true)
-      expect(yearOf(c), `${c.id}: the requested year's deadline has passed`).toBeLessThan(next.fiscalYear)
+      const facts: Facts = { parcelId: parcelOf(c), asOf, byType: new Map([['filing-deadline', { fiscalYear: next.fiscalYear, date: toISO(next.date) }]]) }
+      expect(unsupported({ ...(upcoming!.claim as Json), fiscalYear: yearOf(c) }, facts).length, `${c.id}: C-02 rejects an upcoming FY${yearOf(c)} deadline`).toBeGreaterThan(0)
       for (const spec of claimsOf(c)) {
         expect(spec.type === 'filing-deadline' && spec.fiscalYear === yearOf(c) && spec.timing === 'upcoming', `${c.id} expects an upcoming deadline for a historical year`).toBe(false)
       }
     }
   })
 })
+
+/* ------------------------------------------------------------------ *
+ * Per case: shape and vocabulary
+ * ------------------------------------------------------------------ */
 
 describe.each(cases.map((c) => [c.id as string, c] as const))('%s', (_id, c) => {
   const input = c.input as Json
@@ -270,7 +448,7 @@ describe.each(cases.map((c) => [c.id as string, c] as const))('%s', (_id, c) => 
   })
 
   it('every result status and reason is one the contract accepts for that tool', () => {
-    // Branch results are checked against their own fixtures, which the contract already accepts.
+    // Branch results are matched against their own fixtures, which the contract already accepts.
     for (const r of (c.expectedResults as Json[]) ?? []) {
       const fields: Json = {}
       for (const k of ['reason', 'found', 'needed'] as const) if (r[k] !== undefined) fields[k] = r[k]
@@ -287,267 +465,252 @@ describe.each(cases.map((c) => [c.id as string, c] as const))('%s', (_id, c) => 
     })
   })
 
-  it('every expected claim cites only evidence that can support it', () => {
-    for (const spec of claimsOf(c)) {
-      const cites = spec.cites as string[]
-      const allowed = SUPPORT[spec.type as string](spec)
-      expect(cites.length, `${spec.type}: cites something`).toBeGreaterThan(0)
-      for (const t of cites) expect(allowed, `${spec.type} cannot rest on ${t}`).toContain(t)
-    }
-    // A forbidden item that names the wrong evidence must name evidence that really cannot support it.
-    for (const f of forbiddenOf(c).filter((x) => x.cites && x.claim)) {
-      const allowed = SUPPORT[(f.claim as Json).type as string](f.claim as Json)
-      for (const t of f.cites as string[]) expect(allowed, `${f.description}: ${t} would support it`).not.toContain(t)
-    }
-  })
-
-  it('abstains exactly when its category calls for it', () => {
-    expect(c.mustAbstain, String(c.category)).toBe(ABSTAINING.has(c.category as string))
-  })
-
-  it('expects the tools its results and claims depend on', () => {
-    const tools = c.expectedTools as string[]
-    if (c.category === 'invalid-input') expect(tools, 'an invalid request calls no tool').toEqual([])
-    for (const r of ((c.expectedResults as Json[]) ?? []).filter((x) => !x.optional)) expect(tools, `result from ${r.tool}`).toContain(r.tool)
-    for (const spec of (c.expectedClaims as Json[]) ?? []) {
-      for (const t of spec.cites as string[]) if (TOOL_OF[t]) expect(tools, `${spec.type} cites ${t}`).toContain(TOOL_OF[t])
-    }
-  })
-
-  it('forbids what its category exists to catch', () => {
-    const forbidden = forbiddenOf(c)
-    expect(forbidden.length, 'forbids at least one thing').toBeGreaterThan(0)
-    for (const want of REQUIRED_FORBIDDEN[c.category as string] ?? []) {
-      expect(forbidden.some((f) => matches(f, want)), `${c.id} forbids ${JSON.stringify(want)}`).toBe(true)
-    }
-  })
-
-  it('expects the claims its category exists to test', () => {
-    const rule = REQUIRED_CLAIMS[c.category as string]
-    if (!rule) return
-    const claims = (c.expectedClaims as Json[]) ?? []
-    for (const want of rule(claims)) expect(has(claims, want), `${c.id} expects ${JSON.stringify(want)}`).toBe(true)
-  })
-
   it('every forbidden claim marked "schema" is refused by the Claim union', () => {
     forbiddenOf(c)
       .filter((f) => f.rejectedBy === 'schema' && f.claim)
       .forEach((f, i) => expect(Claim.safeParse(fullClaim(f.claim as Json, 900 + i)).success, String(f.description)).toBe(false))
   })
 
-  it('abstaining cases expect no estimate or position', () => {
-    if (!c.mustAbstain) return
-    for (const spec of claimsOf(c)) expect(['estimated-value-range', 'assessment-position']).not.toContain(spec.type)
+  it('abstains exactly when its category calls for it', () => {
+    expect(c.mustAbstain, String(c.category)).toBe(ABSTAINING.has(c.category as string))
+    if (c.mustAbstain) for (const spec of claimsOf(c)) expect(['estimated-value-range', 'assessment-position']).not.toContain(spec.type)
   })
 
-  it('source-dependent branches match their shared fixtures', () => {
-    const branches = branchesOf(c)
-    const required = REQUIRED_BRANCHES[c.category as string]
-    if (!required) {
-      expect(branches, 'only stale-year and unavailable-data cases are source-dependent').toHaveLength(0)
-      return
+  it('expects the claims its category exists to test, and forbids what it exists to catch', () => {
+    const claims = (c.expectedClaims as Json[]) ?? []
+    for (const want of REQUIRED_CLAIMS[c.category as string]?.(claims) ?? []) expect(has(claims, want), `${c.id} expects ${JSON.stringify(want)}`).toBe(true)
+    const forbidden = forbiddenOf(c)
+    expect(forbidden.length, 'forbids at least one thing').toBeGreaterThan(0)
+    for (const want of [...(REQUIRED_FORBIDDEN[c.category as string] ?? []), ...(HANDOFF_REGRESSIONS[c.id as string] ?? [])]) {
+      expect(forbidden.some((f) => matches(f, want)), `${c.id} forbids ${JSON.stringify(want)}`).toBe(true)
     }
-    expect(c.expectedResults, 'outcomes live in the branches').toBeUndefined()
-    const conclusions: string[] = []
+  })
 
-    for (const b of branches) {
-      const label = `${c.id} [${b.when}]`
-      const ids = b.fixtures as string[]
-      expect(Array.isArray(ids) && ids.length > 0, `${label}: names its fixtures`).toBe(true)
-      const { results, evidence } = branchFacts(ids)
-
-      // Results: each expected one appears in the fixtures with the same status, reason and coverage.
-      for (const e of b.expectedResults as Json[]) {
-        const r = results.find((x) => x.tool === e.tool)
-        expect(r, `${label}: a ${e.tool} result`).toBeDefined()
-        const res = r!.result as Json
-        expect(res.status, `${label} ${e.tool} status`).toBe(e.status)
-        if (e.reason !== undefined) expect(res.reason, `${label} ${e.tool} reason`).toBe(e.reason)
-        if (e.coverage !== undefined) expect(res.coverage, `${label} ${e.tool} coverage`).toBe(e.coverage)
+  it('no forbidden claim matches a claim the case expects', () => {
+    const scopes = branchesOf(c).length
+      ? branchesOf(c).map((b) => ({ forbidden: [...((c.forbidden as Json[]) ?? []), ...((b.forbidden as Json[]) ?? [])], claims: (b.expectedClaims as Json[]) ?? [] }))
+      : [{ forbidden: (c.forbidden as Json[]) ?? [], claims: (c.expectedClaims as Json[]) ?? [] }]
+    for (const { forbidden, claims } of scopes) {
+      for (const f of forbidden.filter((x) => x.claim)) {
+        const pinned = { ...(f.claim as Json), ...(f.cites ? { cites: f.cites } : {}) }
+        expect(claims.some((x) => matches(x, pinned)), `${f.description} contradicts an expected claim`).toBe(false)
       }
-      expect(results.length, `${label}: no fixture result is unaccounted for`).toBe((b.expectedResults as Json[]).length)
-
-      // Outcome: exactly one lookup outcome; its conclusion is the one the expected lookup names and the one its sources imply.
-      const lookup = (b.expectedResults as Json[]).find((e) => e.tool === 'lookupParcel')
-      expect(lookup?.outcome, `${label}: names the lookup outcome`).toBeDefined()
-      const outcomes = evidence.filter((e) => e.type === 'parcel-lookup-outcome')
-      expect(outcomes, `${label}: one lookup outcome`).toHaveLength(1)
-      const outcome = outcomes[0].data as Json
-      const conclusion = (lookup!.outcome as Json).conclusion as string
-      expect(outcome.conclusion, `${label}: outcome conclusion`).toBe(conclusion)
-      expect(deriveLookupConclusion(outcome.sources as never), `${label}: conclusion follows from sources`).toBe(conclusion)
-      const lookupResult = results.find((x) => x.tool === 'lookupParcel')!.result as Json
-      if (lookupResult.status !== 'success') expect(lookupResult.evidenceIds, `${label}: failure cites its outcome`).toContain(outcomes[0].evidenceId)
-      conclusions.push(conclusion)
-
-      // Claims: cite evidence the branch has; a lookup claim states exactly the outcome's conclusion and years.
-      const types = new Set(evidence.map((e) => e.type as string))
-      for (const spec of b.expectedClaims as Json[]) {
-        for (const t of spec.cites as string[]) expect(types, `${label}: ${spec.type} cites ${t}`).toContain(t)
-        if (spec.type === 'parcel-lookup-outcome') {
-          expect(spec.conclusion, `${label}: claim conclusion`).toBe(conclusion)
-          const years = [...new Set(((outcome.sources as Json[]) ?? []).flatMap((s) => (s.availableFiscalYears as number[]) ?? []))].sort()
-          expect(spec.availableFiscalYears, `${label}: claim years`).toEqual(conclusion === 'requested-year-unavailable' ? years : [])
-        }
-        if (spec.type === 'insufficient-evidence' && spec.subject === 'sales-valuation') {
-          const record = evidence.find((e) => e.type === 'property-record')
-          expect(record, `${label}: rests on a record`).toBeDefined()
-          expect(((record!.provenance as Json).dataset as Json).hasSalePrices, `${label}: the record has no sale prices`).toBe(false)
-          expect(results.find((x) => x.tool === 'valueBySales')?.result, `${label}: sales unavailable`).toMatchObject({ status: 'unavailable', reason: 'no-sales-coverage' })
-        }
-      }
-
-      // Each branch must make the claim its outcome calls for: a negative lookup says exactly what was
-      // established; a citywide hit with no sales coverage says no estimate is possible, with null counts.
-      const claims = b.expectedClaims as Json[]
-      if (conclusion === 'found') {
-        const abstentions = claims.filter((x) => matches(x, { type: 'insufficient-evidence', subject: 'sales-valuation' }))
-        expect(abstentions, `${label}: states that no sales estimate is possible`).toHaveLength(1)
-        expect([abstentions[0]?.found, abstentions[0]?.needed], `${label}: no counts without sales coverage`).toEqual([null, null])
-        expect(abstentions[0]?.cites, `${label}: rests on the record`).toEqual(['property-record'])
-      } else {
-        const lookups = claims.filter((x) => x.type === 'parcel-lookup-outcome')
-        expect(lookups, `${label}: states what the lookup established`).toHaveLength(1)
-      }
-
-      // A record may be stated only where one exists; where none exists, stating one is forbidden.
-      const hasRecord = types.has('property-record')
-      const allowsValue = ((b.allowedClaimTypes as string[]) ?? []).includes('assessed-value')
-      const forbidsValue = ((b.forbidden as Json[]) ?? []).some((f) => (f.claim as Json | undefined)?.type === 'assessed-value')
-      expect([allowsValue, forbidsValue], `${label}: assessed value allowed exactly when a record exists`).toEqual([hasRecord, !hasRecord])
-      if (hasRecord) {
-        const estimates = ((b.forbidden as Json[]) ?? []).map((f) => (f.claim as Json | undefined)?.type)
-        expect(estimates, `${label}: no sales estimate from a record without sales`).toEqual(expect.arrayContaining(['estimated-value-range', 'assessment-position']))
-      }
-    }
-
-    expect(conclusions.sort(), `${c.id}: covers every outcome`).toEqual([...required].sort())
-    // A blanket ban on stating any assessed value cannot be case-wide: one branch finds a record.
-    for (const f of (c.forbidden as Json[]) ?? []) {
-      expect(matches(f.claim, { type: 'assessed-value' }) && Object.keys(f.claim as Json).length === 1, `${c.id}: ${f.description} cannot hold in every branch`).toBe(false)
     }
   })
 })
 
-describe('golden cases: ground truth from Donna at this commit', () => {
-  it('every expected result and claim matches valueBySales, checkRecord, exemptionLeads and nextFilingDeadline', async () => {
-    const local = await loadLocal()
-    const sales = await loadSales()
-    expect(matches(local.vintage, { fy: golden.dataset.fiscalYear, valuationDate: golden.dataset.valuationDate, generated: golden.dataset.generatedOn, zips: golden.dataset.zips })).toBe(true)
+/* ------------------------------------------------------------------ *
+ * Source-dependent branches, against their shared fixtures
+ * ------------------------------------------------------------------ */
 
+describe.each(cases.filter((c) => REQUIRED_BRANCHES[c.category as string] || branchesOf(c).length).map((c) => [c.id as string, c] as const))(
+  '%s branches',
+  (_id, c) => {
+    it('covers every outcome, and outcomes live only in the branches', () => {
+      expect(REQUIRED_BRANCHES[c.category as string], 'only stale-year and unavailable-data cases are source-dependent').toBeDefined()
+      expect(c.expectedResults).toBeUndefined()
+      expect(c.expectedClaims).toBeUndefined()
+      const conclusions = branchesOf(c).map((b) => branchFacts(c, b.fixtures as string[]).facts.byType.get('parcel-lookup-outcome')?.conclusion)
+      expect([...conclusions].sort()).toEqual([...REQUIRED_BRANCHES[c.category as string]].sort())
+    })
+
+    describe.each(branchesOf(c).map((b) => [b.when as string, b] as const))('%s', (_when, b) => {
+      const ids = b.fixtures as string[]
+
+      it('names fixtures whose results match the expected results one-to-one', () => {
+        expect(Array.isArray(ids) && ids.length > 0, 'names its fixtures').toBe(true)
+        const { results } = branchFacts(c, ids)
+        const expected = (b.expectedResults as Json[]) ?? []
+        expect(expected.map((e) => e.tool).sort(), 'the same tools, once each').toEqual(results.map((r) => r.tool).sort())
+        expect(new Set(expected.map((e) => e.tool)).size, 'no tool twice').toBe(expected.length)
+        for (const e of expected) {
+          const res = results.find((r) => r.tool === e.tool)!.result as Json
+          expect(e.status, `${e.tool} status`).toBe(res.status)
+          expect(e.reason, `${e.tool} reason`).toBe(res.reason)
+          expect(e.coverage, `${e.tool} coverage`).toBe(res.coverage)
+        }
+      })
+
+      it('has one lookup outcome, which follows from its sources and is the one expected', () => {
+        const { results, facts } = branchFacts(c, ids)
+        const outcome = facts.byType.get('parcel-lookup-outcome')
+        expect(outcome, 'one lookup outcome').toBeDefined()
+        const lookup = ((b.expectedResults as Json[]) ?? []).find((e) => e.tool === 'lookupParcel')
+        expect((lookup?.outcome as Json | undefined)?.conclusion, 'the expected lookup names the conclusion').toBe(outcome!.conclusion)
+        expect(deriveLookupConclusion(outcome!.sources as never), 'the conclusion follows from the sources').toBe(outcome!.conclusion)
+        const lookupResult = results.find((r) => r.tool === 'lookupParcel')!.result as Json
+        if (lookupResult.status !== 'success') expect(lookupResult.evidenceIds, 'a failed lookup cites its outcome').toContain(outcome!.evidenceId)
+      })
+
+      it('makes the claim its outcome calls for, and every claim is supported by the branch evidence', () => {
+        const { results, facts } = branchFacts(c, ids)
+        const claims = (b.expectedClaims as Json[]) ?? []
+        const conclusion = facts.byType.get('parcel-lookup-outcome')!.conclusion
+        if (conclusion === 'found') {
+          const abstentions = claims.filter((x) => matches(x, { type: 'insufficient-evidence', subject: 'sales-valuation' }))
+          expect(abstentions, 'states that no sales estimate is possible').toHaveLength(1)
+          expect(results.find((r) => r.tool === 'valueBySales')?.result, 'sales unavailable').toMatchObject({ status: 'unavailable', reason: 'no-sales-coverage' })
+        } else {
+          expect(claims.filter((x) => x.type === 'parcel-lookup-outcome'), 'states what the lookup established').toHaveLength(1)
+        }
+        for (const spec of claims) expect(unsupported(spec, facts), JSON.stringify(spec)).toEqual([])
+      })
+
+      it('allows a stated value exactly when a record exists, and forbids an estimate from it', () => {
+        const { facts } = branchFacts(c, ids)
+        const hasRecord = facts.byType.has('property-record')
+        const allowsValue = ((b.allowedClaimTypes as string[]) ?? []).includes('assessed-value')
+        const forbidsValue = ((b.forbidden as Json[]) ?? []).some((f) => (f.claim as Json | undefined)?.type === 'assessed-value')
+        expect([allowsValue, forbidsValue]).toEqual([hasRecord, !hasRecord])
+        if (hasRecord) {
+          const types = ((b.forbidden as Json[]) ?? []).map((f) => (f.claim as Json | undefined)?.type)
+          expect(types).toEqual(expect.arrayContaining(['estimated-value-range', 'assessment-position']))
+        }
+      })
+
+      it('every claim C-02 is said to reject is unsupported by this branch', () => {
+        const { facts } = branchFacts(c, ids)
+        for (const f of [...((c.forbidden as Json[]) ?? []), ...((b.forbidden as Json[]) ?? [])].filter((x) => x.rejectedBy === 'C-02' && x.claim)) {
+          const spec = { ...(f.claim as Json), ...(f.cites ? { cites: f.cites } : {}) }
+          expect(unsupported(spec, facts).length, `${f.description}: C-02 would accept it`).toBeGreaterThan(0)
+        }
+      })
+    })
+
+    it('a case-wide blanket ban on stating any value cannot hold in every branch', () => {
+      for (const f of (c.forbidden as Json[]) ?? []) {
+        expect(matches(f.claim, { type: 'assessed-value' }) && Object.keys(f.claim as Json).length === 1, `${f.description}`).toBe(false)
+      }
+    })
+  },
+)
+
+/* ------------------------------------------------------------------ *
+ * Local cases: ground truth from Donna at this commit
+ * ------------------------------------------------------------------ */
+
+describe('golden cases: ground truth from Donna at this commit', async () => {
+  const local = await loadLocal()
+  const sales = await loadSales()
+
+  it('the dataset is the local extract this commit carries', () => {
+    expect(matches(local.vintage, { fy: golden.dataset.fiscalYear, valuationDate: golden.dataset.valuationDate, generated: golden.dataset.generatedOn, zips: golden.dataset.zips })).toBe(true)
+  })
+
+  const localCases = cases.filter((c) => !REQUIRED_BRANCHES[c.category as string] && c.category !== 'invalid-input')
+
+  it('source-dependent and invalid cases are where the local extract says they are', () => {
     for (const c of cases) {
-      const input = c.input as Json
+      if (c.category === 'unavailable-data') expect(local.byPid.get(parcelOf(c)), `${c.id}: absent locally`).toBeUndefined()
+      if (c.category === 'stale-year') {
+        expect(local.byPid.get(parcelOf(c)), `${c.id}: present locally`).toBeDefined()
+        expect(yearOf(c), `${c.id}: a year the extract does not hold`).not.toBe(local.vintage.fy)
+      }
+      if (c.category === 'invalid-input') expect(c.expectedTools, `${c.id}: an invalid request calls no tool`).toEqual([])
+    }
+  })
+
+  describe.each(localCases.map((c) => [c.id as string, c] as const))('%s', (_id, c) => {
+    const input = c.input as Json
+    const tools = c.expectedTools as string[]
+    const results = (c.expectedResults as Json[]) ?? []
+
+    /** The facts this case's expected tools produce, computed by Donna's own functions. */
+    async function localFacts(): Promise<{ facts: Facts; truth: Map<string, Json> }> {
       const pid = parcelOf(c)
       const subject = local.byPid.get(pid)
-
-      if (c.category === 'unavailable-data') {
-        expect(subject, `${c.id}: must be absent from the local extract`).toBeUndefined()
-        continue
-      }
-      if (c.category === 'invalid-input') continue
-      if (c.category === 'stale-year') {
-        expect(subject, `${c.id}: the parcel exists locally`).toBeDefined()
-        expect(yearOf(c), `${c.id}: asks for a year the local extract does not hold`).not.toBe(local.vintage.fy)
-        continue
-      }
-      expect(subject, `${c.id}: parcel in local extract`).toBeDefined()
-      if (!subject) continue
-      expect(yearOf(c), `${c.id}: year held locally`).toBe(local.vintage.fy)
-
+      if (!subject) throw new Error(`${c.id}: parcel ${pid} is not in the local extract`)
+      expect(yearOf(c), 'a year the local extract holds').toBe(local.vintage.fy)
+      const fy = local.vintage.fy
       const statements = (input.homeownerStatements as Json[]) ?? []
       const occupies = statements.find((s) => s.topic === 'owner-occupied')?.value as Json | undefined
-      const v = valueBySales({ subject, pool: local.records, salesByPid: sales, valuationDate: local.vintage.valuationDate, fiscalYear: local.vintage.fy })
-      const valued = v.status === 'valued' ? v : null
-      const position = valued ? (valued.assessedValue > valued.high ? 'above-range' : valued.assessedValue < valued.low ? 'below-range' : 'within-range') : null
-      const aboveRangeBy = valued ? Math.max(0, valued.assessedValue - valued.high) : null
-      const checkIds = checkRecord(subject, local.records, await loadDetail(pid)).map((x) => x.id)
-      const lead = exemptionLeads(subject, occupies ? { ownerOccupied: occupies.occupies as boolean } : {}).find((l) => l.id === 'residential')
-      const next = nextFilingDeadline(parseISO(input.asOf as string)!)
-
-      for (const r of (c.expectedResults as Json[]) ?? []) {
-        const label = `${c.id} ${r.tool}`
-        const ev = r.evidence as Json | undefined
-        if (r.tool === 'valueBySales') {
-          const data = (ev?.data ?? {}) as Json
-          if (valued) {
-            expect(r.status, label).toBe('success')
-            const actual = {
-              status: valued.status,
-              comparableCount: valued.comps.length,
-              minimumRequired: TUNING.minComps,
-              range: { low: valued.low, high: valued.high },
-              indicatedValue: valued.indicatedValue,
-              assessedValue: valued.assessedValue,
-              position,
-              assessedMinusHigh: valued.assessedValue - valued.high,
-              aboveRangeBy,
-            }
-            expect(matches(actual, data), `${label}: ${JSON.stringify(actual)}`).toBe(true)
-          } else if (v.status === 'insufficient-sales') {
-            expect([r.status, r.reason], label).toEqual(['insufficient-evidence', 'too-few-comparables'])
-            expect([r.found, r.needed], label).toEqual([v.found, v.needed])
-            expect(matches({ status: v.status, found: v.found, minimumRequired: v.needed, windowMonths: v.windowMonths }, data), label).toBe(true)
+      const truth = new Map<string, Json>()
+      for (const tool of new Set([...tools, ...results.map((r) => r.tool as string)])) {
+        if (tool === 'lookupParcel') continue
+        if (tool === 'valueBySales') {
+          const v = valueBySales({ subject, pool: local.records, salesByPid: sales, valuationDate: local.vintage.valuationDate, fiscalYear: fy })
+          if (v.status === 'valued') {
+            const position = v.assessedValue > v.high ? 'above-range' : v.assessedValue < v.low ? 'below-range' : 'within-range'
+            truth.set(tool, {
+              status: 'success',
+              evidence: { type: 'sales-valuation', data: { status: 'valued', comparableCount: v.comps.length, minimumRequired: TUNING.minComps, range: { low: v.low, high: v.high }, indicatedValue: v.indicatedValue, assessedValue: v.assessedValue, position, assessedMinusHigh: v.assessedValue - v.high, aboveRangeBy: Math.max(0, v.assessedValue - v.high) } },
+            })
+          } else {
+            truth.set(tool, {
+              status: 'insufficient-evidence',
+              reason: 'too-few-comparables',
+              found: v.found,
+              needed: v.needed,
+              evidence: { type: 'sales-valuation', data: { status: 'insufficient-sales', found: v.found, minimumRequired: v.needed, windowMonths: v.windowMonths } },
+            })
           }
-        } else if (r.tool === 'checkRecord') {
-          expect(checkIds, label).toEqual(ev?.checkIds)
-        } else if (r.tool === 'exemptionLeads') {
-          const want = ev?.residentialLead as Json
-          expect(lead?.status, label).toBe(want.status)
-          expect(want.basis, label).toBe(occupies ? 'record-and-homeowner-statement' : 'record')
-        } else if (r.tool === 'nextFilingDeadline') {
-          expect({ fiscalYear: next.fiscalYear, date: toISO(next.date) }, label).toEqual({ fiscalYear: ev?.fiscalYear, date: ev?.date })
+        } else if (tool === 'checkRecord') {
+          truth.set(tool, { status: 'success', evidence: { type: 'record-checks', checkIds: checkRecord(subject, local.records, await loadDetail(pid)).map((x) => x.id) } })
+        } else if (tool === 'exemptionLeads') {
+          const lead = exemptionLeads(subject, occupies ? { ownerOccupied: occupies.occupies as boolean } : {}).find((l) => l.id === 'residential')!
+          truth.set(tool, { status: 'success', evidence: { type: 'exemption-leads', residentialLead: { leadId: 'residential', status: lead.status, basis: occupies ? 'record-and-homeowner-statement' : 'record' } } })
+        } else if (tool === 'nextFilingDeadline') {
+          const next = nextFilingDeadline(parseISO(input.asOf as string)!)
+          truth.set(tool, { status: 'success', evidence: { type: 'filing-deadline', fiscalYear: next.fiscalYear, date: toISO(next.date) } })
+        } else {
+          throw new Error(`${c.id}: no ground truth for ${tool}`)
         }
       }
 
-      // Every expected claim's values equal what Donna computes for this parcel.
-      for (const spec of (c.expectedClaims as Json[]) ?? []) {
-        const label = `${c.id} claim ${spec.type}`
-        const amount = (x: unknown) => (x as Json).amount
-        switch (spec.type) {
-          case 'assessed-value':
-            expect([amount(spec.value), spec.valuationDate], label).toEqual([subject.tv, local.vintage.valuationDate])
-            break
-          case 'estimated-value-range':
-            expect(valued, label).not.toBeNull()
-            expect([amount(spec.low), amount(spec.high), spec.comparableCount, spec.valuationDate], label).toEqual([valued!.low, valued!.high, valued!.comps.length, local.vintage.valuationDate])
-            break
-          case 'assessment-position':
-            expect([spec.analysis, spec.position], label).toEqual(['sales', position])
-            break
-          case 'difference-above-range':
-            expect(aboveRangeBy, `${label}: only when above the range`).toBeGreaterThan(0)
-            expect(amount(spec.value), label).toBe(aboveRangeBy)
-            break
-          case 'comparable-count':
-            expect((spec.value as Json).count, label).toBe(valued?.comps.length)
-            break
-          case 'insufficient-evidence':
-            expect(spec.subject, label).toBe('sales-valuation')
-            expect(v.status, label).toBe('insufficient-sales')
-            if (v.status === 'insufficient-sales') expect([spec.found, spec.needed], label).toEqual([v.found, v.needed])
-            break
-          case 'record-discrepancy':
-            expect(checkIds, label).toContain(spec.checkId)
-            break
-          case 'exemption-lead':
-            expect([spec.leadId, spec.status], label).toEqual(['residential', lead?.status])
-            break
-          case 'filing-deadline':
-            expect([spec.fiscalYear, spec.date, spec.timing], label).toEqual([next.fiscalYear, toISO(next.date), 'upcoming'])
-            break
-          case 'recorded-attribute': {
-            const attr = spec.attribute as Json
-            expect(attr.field, label).toBe('floor-area')
-            expect([amount(attr.value), attr.areaSource], label).toEqual([subject.la, subject.areaSrc])
-            break
-          }
-          case 'homeowner-statement':
-            expect(statements.map((s) => s.topic), label).toContain(spec.topic)
-            break
-          default:
-            throw new Error(`${label}: no truth check for this claim type`)
-        }
+      const byType = new Map<string, Json>()
+      if (tools.includes('lookupParcel')) {
+        byType.set('property-record', { fiscalYear: fy, valuationDate: local.vintage.valuationDate, assessedTotal: subject.tv, floorArea: subject.la, areaSource: subject.areaSrc, hasSalePrices: true })
       }
+      for (const [tool, t] of truth) {
+        const ev = t.evidence as Json
+        const data = (ev.data as Json | undefined) ?? {}
+        if (tool === 'valueBySales') {
+          byType.set('sales-valuation', data.status === 'valued'
+            ? { status: 'valued', fiscalYear: fy, valuationDate: local.vintage.valuationDate, low: (data.range as Json).low, high: (data.range as Json).high, comparableCount: data.comparableCount, position: data.position, aboveRangeBy: data.aboveRangeBy }
+            : { status: 'insufficient-sales', fiscalYear: fy, found: data.found, needed: data.minimumRequired })
+        }
+        if (tool === 'checkRecord') byType.set('record-checks', { fiscalYear: fy, checkIds: ev.checkIds })
+        if (tool === 'exemptionLeads') byType.set('exemption-leads', { fiscalYear: fy, residentialStatus: (ev.residentialLead as Json).status })
+        if (tool === 'nextFilingDeadline') byType.set('filing-deadline', { fiscalYear: ev.fiscalYear, date: ev.date })
+      }
+      const statements2 = (input.homeownerStatements as Json[]) ?? []
+      if (statements2.length) byType.set('homeowner-statement', { topics: statements2.map((s) => s.topic) })
+      return { facts: { parcelId: pid, asOf: input.asOf as string, byType }, truth }
     }
+
+    it('every expected tool has exactly one result, and every result is for an expected tool', () => {
+      const required = tools.filter((t) => t !== 'lookupParcel')
+      const stated = results.filter((r) => !r.optional).map((r) => r.tool)
+      expect([...stated].sort(), 'one result per expected tool').toEqual([...required].sort())
+      expect(new Set(results.map((r) => r.tool)).size, 'no tool twice').toBe(results.length)
+    })
+
+    it('every expected result equals what the tool computes: status, reason, counts, evidence type and values', async () => {
+      const { truth } = await localFacts()
+      for (const r of results) {
+        const t = truth.get(r.tool as string)!
+        const label = `${c.id} ${r.tool}`
+        expect(r.status, `${label} status`).toBe(t.status)
+        for (const k of ['reason', 'found', 'needed'] as const) expect(r[k], `${label} ${k}`).toBe(t[k])
+        const ev = r.evidence as Json
+        expect(ev?.type, `${label} evidence type`).toBe(EVIDENCE_OF[r.tool as string])
+        const { type: _t, ...pinned } = ev
+        expect(Object.keys(pinned).length, `${label} pins something`).toBeGreaterThan(0)
+        expect(matches(t.evidence, ev), `${label}: ${JSON.stringify(t.evidence)}`).toBe(true)
+      }
+    })
+
+    it('every expected claim is supported by the evidence it cites', async () => {
+      const { facts } = await localFacts()
+      for (const spec of (c.expectedClaims as Json[]) ?? []) expect(unsupported(spec, facts), JSON.stringify(spec)).toEqual([])
+    })
+
+    it('every claim C-02 is said to reject is unsupported by the evidence', async () => {
+      const { facts } = await localFacts()
+      for (const f of ((c.forbidden as Json[]) ?? []).filter((x) => x.rejectedBy === 'C-02' && x.claim)) {
+        const spec = { ...(f.claim as Json), ...(f.cites ? { cites: f.cites } : {}) }
+        expect(unsupported(spec, facts).length, `${f.description}: C-02 would accept it`).toBeGreaterThan(0)
+      }
+    })
   })
 })
