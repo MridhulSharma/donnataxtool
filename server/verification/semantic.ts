@@ -346,7 +346,8 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
       if (reviewable.length === 0) return UNAVAILABLE
 
       const providerVersion: unknown = readField(provider, 'version')
-      if (typeof providerVersion !== 'string') return UNAVAILABLE
+      // The provider's own version must name it on its own: a non-empty tag, checked before the prefix is added.
+      if (typeof providerVersion !== 'string' || !VERSION_TAG.test(providerVersion)) return UNAVAILABLE
       const version = `c03-0.2.0+${providerVersion}`
       if (!VERSION_TAG.test(version)) return UNAVAILABLE
 

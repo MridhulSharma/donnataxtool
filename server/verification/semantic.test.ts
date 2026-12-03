@@ -441,6 +441,11 @@ describe('C-03 fails closed on any provider problem', () => {
     }
   })
 
+  it('an empty provider version names no provider → unavailable (Codex review of C-03 v2)', async () => {
+    const { sem } = await review(claims, F14_CASE, { version: '', review: passing().review })
+    expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+  })
+
   it('a provider version that is not a string → unavailable', async () => {
     const odd = { version: { toString: () => 'mock' } as unknown as string, review: passing().review }
     const { sem } = await review(claims, F14_CASE, odd)
