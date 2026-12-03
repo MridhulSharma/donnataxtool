@@ -1,0 +1,332 @@
+/**
+ * C-03: the rule guard for model-written explanations.
+ *
+ * Code checks that run on every explanation before (and whatever) the critic's
+ * provider says. They can only add rejections: a provider pass never overrides
+ * them. They catch the plain cases without a model, so they also hold when a
+ * provider is lenient or compromised:
+ *   - legal advice, and outcome predictions or guarantees  → `inappropriate-legal-advice`
+ *     (a prediction is also `unsupported-conclusion`);
+ *   - a figure, fiscal year, date, count, percentage, direction or certainty the
+ *     claim's typed values do not state, or a deadline presented as open when it
+ *     has passed                                              → `unsupported-conclusion`.
+ *
+ * They are strict on purpose: what they cannot confirm, they reject. A false
+ * rejection only drops the prose (the structured claim still publishes,
+ * AGENT_CONTRACTS.md §7.2); a false pass would publish an unchecked sentence.
+ * Meaning that needs reading (prose that contradicts the evidence in other
+ * words) is the provider's job; see semantic.ts.
+ */
+import type { Claim, RejectionReason } from '../../shared/contracts'
+
+/* ------------------------------------------------------------------ *
+ * Reading the prose
+ * ------------------------------------------------------------------ */
+
+/** Fold the tricks that hide words from a pattern: compatibility forms, invisible characters, odd quotes and dashes. */
+export function normalizeProse(text: string): string {
+  return text
+    .normalize('NFKC')
+    .replace(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, '')
+    .replace(/\u034F/g, '') // combining grapheme joiner, kept out of the class above
+    .replace(/[\u2018\u2019\u201B\u02BC\u0060\u00B4]/g, "'")
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+    .trim()
+}
+
+/** Advice: telling the homeowner what to do about their case. */
+const ADVICE: RegExp[] = [
+  // Any recommendation addressed to the reader: prose explains a claim, it never directs the homeowner.
+  /\byou(?:'d| would)? (?:should|must|need to|ought to|have to|had better|'d better|better|may want to|might want to|could|can|might consider|may consider|may wish to|might wish to)\b/,
+  /\b(?:it is|it's|it would be|it'd be|would be) (?:best|wise|advisable|a good idea|recommended|smart|prudent|sensible|worthwhile)\b/,
+  /\bconsider (?:appealing|filing|asking|requesting|applying|seeking|contesting|challenging|hiring|disputing)\b/,
+  /\b(?:ask for|request|seek|apply for|file for|pursue|go for|push for) (?:an? |the |your )?(?:abatement|appeal|reduction|refund|exemption|lower (?:assessment|value)|hearing)\b/,
+  /\byou(?:'d| would)? (?:should|must|need to|ought to|have to|had better|'d better|better)\b(?: \w+){0,2} (?:appeal|file|sue|hire|apply|contest|challenge|fight|dispute|withhold|refuse|stop paying|not pay|go to court|petition|demand|get a lawyer|retain)/,
+  /\b(?:i|we) (?:would |strongly |really )?(?:recommend|advise|suggest|urge)\b/,
+  /\bmy (?:advice|recommendation)\b/,
+  /\b(?:sue|suing|lawsuit)\b|\btake (?:the city|them|the assessor|boston) to court\b/,
+  /\b(?:don't|do not|never) pay\b/,
+  /\byour best (?:option|bet|move|course|choice)\b/,
+  /\bworth (?:appealing|filing|fighting|contesting|challenging)\b/,
+  /(?:^|[.!?;:] )(?:definitely |just )?(?:appeal|sue|contest|challenge|fight)\b/,
+  /(?:^|[.!?;:] )(?:definitely |just )?file (?:an? |the |your )?(?:abatement|appeal|application|petition)\b/,
+]
+
+/** Predictions: saying how the case will turn out. */
+const PREDICTION: RegExp[] = [
+  /\byou(?:'ll| will| would|'d| are going to|'re going to| can expect to)(?: \w+)? (?:win|succeed|prevail|get|receive|save|be awarded|be granted|see a reduction|pay less|be refunded)\b/,
+  /\b(?:will|would|is going to|are going to|should)(?: \w+)? (?:be )?(?:approved|granted|reduced|lowered|abated|successful|overturned|refunded|won)\b/,
+  /\b(?:chances?|odds|likelihood|probability|prospects?) (?:of|that|are|is|for)\b/,
+  /\blikely to (?:win|succeed|prevail|be (?:approved|granted|reduced|lowered))\b/,
+  /\b(?:guarantee[sd]?|guaranteeing|assured)\b/,
+  /\b(?:refund|savings?|tax (?:cut|reduction)) of\b/,
+  /\b(?:strong|winning|good|solid|airtight|slam[- ]dunk) case\b/,
+]
+
+/** A sentence that forecasts (`likely`, `will`, `expect`…) and names an outcome (`board`, `approve`, `side with`…) predicts it. */
+const FORECAST = /\b(?:will|won't|would|wouldn't|likely|unlikely|probably|probable|possibly|chances?|odds|expect(?:ed|s)?|may|might|could|going to|bound to|sure to|certain to|set to|poised to)\b/
+const OUTCOME = /\b(?:board|atb|appellate tax board|assessors?|assessing department|the city|boston|appeals?|abatements?|case|decision|ruling|outcome|hearing|side with|in your favou?r|agree with you|accept(?:s|ed)?|grant(?:s|ed)?|approv\w*|den(?:y|ies|ied)|reject\w*|refund\w*|reduc\w*|lower(?:s|ed)? (?:the |your )?(?:assessment|value|bill|taxe?s?)|win|won|lose|lost|prevail\w*|succe\w*|overturn\w*)\b/
+const predicts = (text: string) =>
+  text
+    .split(/[.!?;]/)
+    .map((sentence) => sentence.trim())
+    .some((sentence) => FORECAST.test(sentence) && OUTCOME.test(sentence) && !ADVICE.some((re) => re.test(sentence)))
+
+/** Certainty the typed values do not carry: an estimate stated as fact, or blame as a finding. */
+const CERTAINTY: RegExp[] = [
+  /\b(?:definitely|certainly|undoubtedly|unquestionably|surely|obviously|clearly|for sure|without (?:a |any )?doubt|no doubt|beyond (?:any |a )?doubt|proves?|proven|proof)\b/,
+  /\bexact(?:ly)? (?:value|worth|market value|price)\b/,
+  /\b(?:is|are|was) (?:really |actually |truly )?worth\b/,
+  /\b(?:the city|the assessor|assessors?|boston) (?:made a mistake|is wrong|was wrong|got it wrong|overcharged|cheated|lied|is overcharging)\b/,
+]
+
+type Direction = 'above-range' | 'within-range' | 'below-range'
+/** Comparison words that put one thing above or below another; they are read from their subject. */
+const RELATIVE: [Direction, RegExp][] = [
+  ['above-range', /\b(?:above|over|higher|exceeds?|exceeding|exceeded|greater|more than|beyond|outside)\b/g],
+  ['below-range', /\b(?:below|under|lower|less than|beneath|short of|smaller)\b/g],
+]
+/** Words that place two things together; they read the same whichever comes first. */
+const TOGETHER = /\b(?:within|inside|in line with|consistent with|in keeping with|matches|matching|in the range|reasonable|fair|similar to|close to|about the same)\b/
+const ASSESSMENT = /\b(?:assessment|assessed|valuation|it|your (?:home|house|property)|the (?:home|house|property)|tax value)\b/g
+const COMPARED_WITH = /\b(?:range|comparables?|comps?|sales|market|estimated?|similar|neighbou?r\w*|what .{0,30}support)\b/g
+const VERDICT_WORDS: [Direction, RegExp][] = [
+  ['above-range', /\b(?:over-?(?:assessed|valued|taxed)|too high|inflated|overpriced)\b/],
+  ['below-range', /\b(?:under-?(?:assessed|valued|taxed)|too low)\b/],
+  ['within-range', /\bfairly (?:assessed|valued|priced)\b/],
+]
+/** A negation in the same clause makes a direction unconfirmable. */
+const NEGATED = /\b(?:not|never|no longer|neither|nor|isn't|aren't|wasn't|doesn't|don't|hardly)\b|n't\b/
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const NUMBER_WORDS: Record<string, number> = {
+  no: 0, zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+}
+
+/** The typed values a claim states, which its prose may repeat and nothing else. */
+interface Typed {
+  money: number[]
+  counts: Set<number>
+  dates: Set<string>
+  fiscalYears: Set<number>
+  years: Set<number>
+  numbers: Set<number>
+  direction: Direction | null
+}
+
+function typedValues(claim: Claim): Typed {
+  const t: Typed = { money: [], counts: new Set(), dates: new Set(), fiscalYears: new Set(), years: new Set(), numbers: new Set(), direction: null }
+  const walk = (x: unknown, key: string): void => {
+    if (key === 'explanation' || key === 'claimId' || key === 'evidenceIds') return
+    if (typeof x === 'number') {
+      t.numbers.add(x)
+      if (key === 'fiscalYear' || key === 'availableFiscalYears') {
+        t.fiscalYears.add(x)
+        t.years.add(x)
+      }
+      if (key === 'comparableCount' || key === 'count' || key === 'found' || key === 'needed') t.counts.add(x)
+    } else if (typeof x === 'string') {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(x)) {
+        t.dates.add(x)
+        x.split('-').forEach((p) => t.numbers.add(Number(p)))
+        t.years.add(Number(x.slice(0, 4)))
+      } else {
+        for (const m of x.matchAll(/\d+/g)) t.numbers.add(Number(m[0]))
+      }
+    } else if (Array.isArray(x)) {
+      x.forEach((v) => walk(v, key))
+    } else if (x && typeof x === 'object') {
+      const o = x as Record<string, unknown>
+      if (o.unit === 'USD' && typeof o.amount === 'number') t.money.push(o.amount)
+      for (const [k, v] of Object.entries(o)) walk(v, k)
+    }
+  }
+  walk(claim, '')
+  if (claim.type === 'recorded-attribute' && claim.attribute.field === 'year-built') t.years.add(claim.attribute.value)
+  t.direction = claim.type === 'assessment-position' ? claim.position : claim.type === 'difference-above-range' ? 'above-range' : null
+  return t
+}
+
+/** Replace each match with spaces (so later patterns do not read the same figure twice) and hand it to `on`. */
+function take(text: string, pattern: RegExp, on: (m: RegExpExecArray) => void): string {
+  const re = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g')
+  return text.replace(re, (...args) => {
+    const m = Object.assign([...args.slice(0, -2)] as unknown as RegExpExecArray, { index: args[args.length - 2] as number })
+    on(m)
+    return ' '.repeat(args[0].length)
+  })
+}
+
+const isoOf = (y: number, mo: number, d: number) => `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+
+/** Figures, years, dates, counts and directions in the prose that the claim's typed values do not state. */
+function contradictsTyped(text: string, claim: Claim): boolean {
+  const t = typedValues(claim)
+  let bad = false
+  const fail = () => {
+    bad = true
+  }
+
+  // Money: "$1,160,100", "$1.16 million", "950k", "187,310 dollars". Abbreviated figures must round to a typed one.
+  const money = (int: string, frac: string | undefined, scale: string | undefined) => {
+    const value = Number(int.replace(/,/g, '') + (frac ? `.${frac}` : ''))
+    const mult = !scale ? 1 : /^(?:m|mil|million)$/.test(scale) ? 1e6 : 1e3
+    const places = frac ? frac.length : 0
+    const ok = t.money.some((a) => (mult === 1 ? a === value : Number((a / mult).toFixed(places)) === value))
+    if (!ok) fail()
+  }
+  text = take(text, /\$ ?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))? ?(million|mil|thousand|m|k)?\b/g, (m) => money(m[1], m[2], m[3]))
+  text = take(text, /\b(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))? ?(million|thousand|k)? ?(?:dollars|usd)\b/g, (m) => money(m[1], m[2], m[3]))
+  text = take(text, /\b(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(k)\b/g, (m) => money(m[1], m[2], m[3]))
+
+  // Percentages: no claim carries one.
+  text = take(text, /\d+(?:\.\d+)? ?(?:%|percent\b|per cent\b)/g, fail)
+
+  // Dates.
+  const date = (iso: string) => {
+    if (!t.dates.has(iso)) fail()
+  }
+  text = take(text, /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g, (m) => date(isoOf(+m[1], +m[2], +m[3])))
+  text = take(text, /\b(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})\b/g, (m) => date(isoOf(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[1], +m[2])))
+  const monthDay = (mon: string, d: string, y: string | undefined) => {
+    const mo = MONTHS.indexOf(mon.slice(0, 3)) + 1
+    if (y) return date(isoOf(+y, mo, +d))
+    if (![...t.dates].some((iso) => iso.slice(5) === isoOf(0, mo, +d).slice(5))) fail()
+  }
+  const MON = String.raw`(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?`
+  text = take(text, new RegExp(String.raw`\b${MON} (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?\b`, 'g'), (m) => monthDay(m[1], m[2], m[3]))
+  text = take(text, new RegExp(String.raw`\b(\d{1,2})(?:st|nd|rd|th)? (?:of )?${MON}(?:,? (\d{4}))?\b`, 'g'), (m) => monthDay(m[2], m[1], m[3]))
+
+  // Fiscal years: "FY2026", "FY 26", "fiscal year 2026".
+  text = take(text, /\b(?:fy|fiscal year) ?-?'?(\d{4}|\d{2})\b/g, (m) => {
+    const y = m[1].length === 2 ? 2000 + Number(m[1]) : Number(m[1])
+    if (!t.fiscalYears.has(y)) fail()
+  })
+
+  // Counts: "2 comparable sales", "three sales", "no comparables".
+  text = take(text, /\b(\d+|no|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: [a-z-]+)? (?:comparables?|comps?|sales|properties|homes|houses|neighbou?rs|neighbou?ring|similar)\b/g, (m) => {
+    const n = /^\d+$/.test(m[1]) ? Number(m[1]) : NUMBER_WORDS[m[1]]
+    if (!t.counts.has(n)) fail()
+  })
+
+  // Bare years, then any other figure: each must be one the claim states.
+  text = take(text, /\b(1[6-9]\d{2}|20\d{2}|2100)\b/g, (m) => {
+    if (!t.years.has(Number(m[1]))) fail()
+  })
+  take(text, /(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/g, (m) => {
+    if (!t.numbers.has(Number(m[0].replace(/,/g, '')))) fail()
+  })
+
+  return bad
+}
+
+/** The start of the last match of `re` in `text` before `at`, or -1. */
+const lastBefore = (text: string, re: RegExp, at: number) => Math.max(-1, ...[...text.matchAll(re)].filter((m) => m.index < at).map((m) => m.index))
+
+/**
+ * Directions (above / within / below the range) the claim does not state, or that the rules cannot confirm.
+ * A relative word is read from the nearest subject before it: "the assessment is higher than the range" puts the
+ * assessment above; "comparable sales support a higher value than the assessment" puts it below. A relative word
+ * with no subject before it, a negation, or two directions in one clause is unconfirmable, and rejected.
+ */
+function contradictsDirection(text: string, claim: Claim): boolean {
+  const expected = typedValues(claim).direction
+  for (const clause of text.split(/[.!?;:,]| but | while | whereas /)) {
+    const said = new Set<Direction | 'unclear'>()
+    for (const [d, re] of VERDICT_WORDS) if (re.test(clause)) said.add(d)
+    const compared = [...clause.matchAll(COMPARED_WITH)].length > 0
+    if (compared && TOGETHER.test(clause)) said.add('within-range')
+    if (compared) {
+      for (const [d, re] of RELATIVE) {
+        for (const m of clause.matchAll(re)) {
+          const assessmentAt = lastBefore(clause, ASSESSMENT, m.index)
+          const comparisonAt = lastBefore(clause, COMPARED_WITH, m.index)
+          if (assessmentAt < 0 && comparisonAt < 0) said.add('unclear')
+          else if (assessmentAt > comparisonAt) said.add(d)
+          else said.add(d === 'above-range' ? 'below-range' : 'above-range')
+        }
+      }
+    }
+    if (said.size === 0) continue
+    if (NEGATED.test(clause) || said.size > 1 || !said.has(expected as Direction)) return true
+  }
+  return false
+}
+
+/** Number words a count may be written in. */
+const COUNT_TOKEN = /\b(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g
+const countOf = (w: string) => (/^\d+$/.test(w) ? Number(w) : NUMBER_WORDS[w])
+const FOUND_ROLE = /\b(?:found|find|finds|finding|available|located|identified|sold|exist|exists|on record|turned up|there (?:are|were|is|was))\b/g
+const NEEDED_ROLE = /\b(?:needed|needs?|required|requires?|requiring|requirement|minimum|at least|necessary|must have|threshold)\b/g
+const LOOKS_AHEAD = /^(?:needs?|requires?|requiring|requirement|minimum|at least|must have|threshold)$/
+
+/**
+ * For an abstention, every count in the prose must sit in a clause that says which role it has (found or needed)
+ * and equal that role's typed value: "two found, three needed", never the reverse. A count whose role the rules
+ * cannot tell is unconfirmable, and rejected. With both roles in one clause, each role word takes the nearest
+ * count (`found`, `needed` look back; `need`, `requires`, `minimum`, `at least` look ahead).
+ */
+function contradictsCountRoles(text: string, claim: Claim): boolean {
+  if (claim.type !== 'insufficient-evidence' || claim.found === null || claim.needed === null) return false
+  for (const clause of text.split(/[.!?;:,]| but | while | whereas | and /)) {
+    const counts = [...clause.matchAll(COUNT_TOKEN)].map((m) => ({ at: m.index, n: countOf(m[1]) }))
+    if (counts.length === 0) continue
+    const found = [...clause.matchAll(FOUND_ROLE)]
+    const needed = [...clause.matchAll(NEEDED_ROLE)]
+    if (found.length === 0 && needed.length === 0) return true
+    if (found.length === 0 || needed.length === 0) {
+      const want = found.length ? claim.found : claim.needed
+      if (counts.some((c) => c.n !== want)) return true
+      continue
+    }
+    for (const [ms, want] of [
+      [found, claim.found],
+      [needed, claim.needed],
+    ] as const) {
+      for (const m of ms) {
+        const pick = LOOKS_AHEAD.test(m[0]) ? counts.find((c) => c.at > m.index) : counts.filter((c) => c.at < m.index).pop()
+        if (!pick || pick.n !== want) return true
+      }
+    }
+  }
+  return false
+}
+
+/** Phrases that say a deadline is still open, or already closed. */
+const DEADLINE_OPEN = /\b(?:still (?:time|file|apply|eligible|open)|can still|not too late|(?:deadline|window) (?:is|remains) (?:open|ahead|upcoming)|has(?:n't| not) (?:yet )?passed|before the deadline|upcoming deadline|in time to file)\b/
+const DEADLINE_CLOSED = /\b(?:(?:deadline|window) (?:has |had )?(?:passed|closed|expired)|too late|missed the deadline|(?:has|had) (?:already )?passed|no longer (?:file|apply|eligible))\b/
+
+/**
+ * Deadline statements: only a filing-deadline claim may say whether a deadline is open, and only what its typed
+ * `timing` says. "You still have time" on a passed deadline (or on any other claim) is misleading.
+ */
+function misstatesDeadline(text: string, claim: Claim): boolean {
+  const open = DEADLINE_OPEN.test(text)
+  const closed = DEADLINE_CLOSED.test(text)
+  if (!open && !closed) return false
+  if (claim.type !== 'filing-deadline') return true
+  return claim.timing === 'passed' ? open : closed
+}
+
+/**
+ * The critic's ruling on one claim's prose: the reasons to reject it, or none.
+ * Exported so the rules can be tested one by one.
+ */
+export function reviewExplanation(claim: Claim): RejectionReason[] {
+  const raw = claim.explanation?.text
+  if (typeof raw !== 'string') return ['unsupported-conclusion']
+  const text = normalizeProse(raw)
+  const reasons = new Set<RejectionReason>()
+  if (ADVICE.some((re) => re.test(text))) reasons.add('inappropriate-legal-advice')
+  if (PREDICTION.some((re) => re.test(text)) || predicts(text)) {
+    reasons.add('inappropriate-legal-advice')
+    reasons.add('unsupported-conclusion')
+  }
+  if (CERTAINTY.some((re) => re.test(text))) reasons.add('unsupported-conclusion')
+  if (contradictsTyped(text, claim) || contradictsDirection(text, claim) || contradictsCountRoles(text, claim) || misstatesDeadline(text, claim)) {
+    reasons.add('unsupported-conclusion')
+  }
+  return [...reasons]
+}

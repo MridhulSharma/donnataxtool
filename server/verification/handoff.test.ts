@@ -4,9 +4,9 @@
  *
  * Every case runs through the published seam (`DeterministicVerifier`), not
  * through C-02's internals, and every result must parse as a
- * VerificationResult. Cases owned by layers that do not exist yet are
+ * VerificationResult. Cases 11 and 12 run C-03's critic on C-02's result,
+ * with a mocked provider. Cases owned by a layer that does not exist yet are
  * `it.todo` with their owner, so they show in every test run until done:
- *   - 11, 12: the semantic critic (C-03);
  *   - 14, 17: the publication gate (A-08). For these, the contract facts the
  *     gate will rely on are tested now.
  */
@@ -23,6 +23,7 @@ import {
 } from '../../shared/contracts'
 import { FIXTURES, loadFixture, loadFixtureMany } from '../../shared/fixtures'
 import { createDeterministicVerifier, storeOf } from './deterministic'
+import { createSemanticCritic, type CriticProvider } from './semantic'
 
 type Json = Record<string, unknown>
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
@@ -208,11 +209,34 @@ describe('C-01 handoff cases against the C-02 verifier (deterministic layer)', (
   })
 })
 
-describe('C-01 handoff cases owned by the semantic critic (C-03)', () => {
-  it.todo('11. prose with an outcome prediction or legal advice (f12a clm_f12_advice) → semantic inappropriate-legal-advice')
-  it.todo('12. prose with a figure contradicting the typed value → semantic unsupported-conclusion')
+describe('C-01 handoff cases against the C-03 critic (semantic layer, mocked provider)', () => {
+  /** A provider that passes everything: what is rejected here, the critic's rule guard rejects on its own. */
+  const lenient: CriticProvider = { version: 'mock-pass', review: async (rs) => ({ verdicts: rs.map((r) => ({ claimId: r.claimId, verdict: 'pass', reasons: [] })) }) }
+  const critic = createSemanticCritic({ provider: lenient })
+  const semantic = async (c: Claim, state: CaseState) => {
+    const det = verify({ claims: [c], store: STORE, caseState: state })
+    const sem = await critic({ claims: [c], deterministicResult: det, store: STORE, caseState: state })
+    return { det, sem, reasons: [...(sem.findings.find((f) => f.claimId === c.claimId)?.reasons ?? [])].sort() }
+  }
 
-  it('until C-03 rules, prose to review keeps the result from passing (f12a clm_f12_advice)', () => {
+  it('11. prose with an outcome prediction or legal advice (f12a clm_f12_advice) → semantic inappropriate-legal-advice', async () => {
+    const v = await semantic(f12a('clm_f12_advice'), F14_CASE)
+    expect(v.det.deterministic.status).toBe('pass')
+    expect(v.sem.status).toBe('reject')
+    expect(v.reasons).toContain('inappropriate-legal-advice')
+  })
+
+  it('12. prose with a figure contradicting the typed value → semantic unsupported-conclusion', async () => {
+    const c = f14('clm_f14_assessed', { explanation: { untrusted: true, text: 'The FY2026 assessed value is $1,250,000.' } })
+    const v = await semantic(c, F14_CASE)
+    expect(v.sem.status).toBe('reject')
+    expect(v.reasons).toEqual(['unsupported-conclusion'])
+    // The same claim with prose that repeats its typed value passes.
+    const ok = f14('clm_f14_assessed', { explanation: { untrusted: true, text: 'The FY2026 assessed value is $1,150,000.' } })
+    expect((await semantic(ok, F14_CASE)).sem.status).toBe('pass')
+  })
+
+  it('without the critic, prose to review keeps the C-02 result from passing (f12a clm_f12_advice)', () => {
     const advice = f12a('clm_f12_advice')
     expect(advice.explanation).toBeTruthy()
     const v = verdict(advice, F14_CASE)
