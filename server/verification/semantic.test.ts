@@ -201,6 +201,27 @@ describe('C-03 refuses a C-02 result that is not for these claims, this investig
     expect(await critic({ claims, deterministicResult: forged as unknown as VerificationResult, store: badStore, caseState: F14_CASE })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
   })
 
+  const withGetter = <T extends object>(o: T, key: string, value: unknown): T => {
+    const copy = clone(o) as Json
+    delete copy[key]
+    return Object.defineProperty(copy, key, { enumerable: true, get: () => value }) as unknown as T
+  }
+  const ACCESSOR_INPUTS: [string, () => Parameters<typeof critic>[0]][] = [
+    ['a claim with a getter', () => ({ claims: [withGetter(claims[0], 'position', claims[0].type === 'assessment-position' ? claims[0].position : 'x')], deterministicResult: det(), store: STORE, caseState: F14_CASE })],
+    ['a case state with a getter', () => ({ claims, deterministicResult: det(), store: STORE, caseState: withGetter(F14_CASE, 'asOf', F14_CASE.asOf) })],
+    ['a deterministic result with a getter', () => ({ claims, deterministicResult: withGetter(det(), 'status', 'pass'), store: STORE, caseState: F14_CASE })],
+    ['bound evidence with a getter', () => {
+      const e = evidence('ev_f02_valuation')
+      return { claims, deterministicResult: det(), store: { get: (id) => (id === e.evidenceId ? withGetter(e, 'investigationId', e.investigationId) : STORE.get(id)) } satisfies TrustedEvidenceStore, caseState: F14_CASE }
+    }],
+    ['claims behind a proxy', () => ({ claims: new Proxy([...claims], {}), deterministicResult: det(), store: STORE, caseState: F14_CASE })],
+  ]
+  for (const [what, input] of ACCESSOR_INPUTS) {
+    it(`${what} is refused before it is copied or validated (Codex review of C-03 v2)`, async () => {
+      expect(await critic(input())).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+    })
+  }
+
   it('a case that does not parse as a CaseState → unavailable', async () => {
     const broken = { ...F14_CASE, asOf: 'yesterday' } as unknown as CaseState
     expect(await critic({ claims, deterministicResult: det(), store: STORE, caseState: broken })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
@@ -294,6 +315,21 @@ describe('C-03 fails closed on any provider problem', () => {
   ]
   for (const [what, provider] of NOT_PLAIN) {
     it(`an answer that is not plain data (${what}) is refused without running its code (Codex review of C-03 v2)`, async () => {
+      const { sem } = await review(claims, F14_CASE, provider)
+      expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+    })
+  }
+
+  const DISGUISED: [string, CriticProvider][] = [
+    ['an own __proto__ key holding the verdicts', answering((rs) => JSON.parse(JSON.stringify({ x: 1 }).replace('"x":1', `"__proto__":${JSON.stringify({ verdicts: pass(rs) })}`)))],
+    ['a proxy that makes up its keys and descriptors', answering((rs) => new Proxy({}, { ownKeys: () => ['verdicts'], getOwnPropertyDescriptor: () => ({ value: pass(rs), enumerable: true, configurable: true, writable: true }) }))],
+    ['a thenable with a "then" getter instead of a Promise', { version: 'mock', review: ((rs: readonly CriticRequest[]) => Object.defineProperty({}, 'then', { get: () => (ok: (v: unknown) => void) => ok({ verdicts: pass(rs) }) })) as unknown as CriticProvider['review'] }],
+    ['a plain object instead of a Promise', { version: 'mock', review: ((rs: readonly CriticRequest[]) => ({ verdicts: pass(rs) })) as unknown as CriticProvider['review'] }],
+    ['a Promise subclass', { version: 'mock', review: (rs) => new (class P<T> extends Promise<T> {})((ok) => ok({ verdicts: pass(rs) })) }],
+    ['a Promise with an own "then"', { version: 'mock', review: (rs) => Object.assign(Promise.resolve({ verdicts: [] }), { then: (ok: (v: unknown) => void) => ok({ verdicts: pass(rs) }) }) }],
+  ]
+  for (const [what, provider] of DISGUISED) {
+    it(`an answer disguised as ${what} is refused (Codex review of C-03 v2)`, async () => {
       const { sem } = await review(claims, F14_CASE, provider)
       expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
     })

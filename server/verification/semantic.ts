@@ -21,6 +21,7 @@
  * So does a deterministic result that does not correspond to the exact claims,
  * investigation and evidence under review.
  */
+import { types } from 'node:util'
 import * as z from 'zod'
 import {
   ClaimFinding as ClaimFindingSchema,
@@ -139,9 +140,13 @@ const UNAVAILABLE: SemanticCriticResult = Object.freeze({ status: 'unavailable',
 const NOT_RUN: SemanticCriticResult = Object.freeze({ status: 'not-run', criticVersion: null, findings: Object.freeze([]) as readonly ClaimFinding[] })
 const VERSION_TAG = /^[a-z0-9][a-z0-9.+-]{0,39}$/
 
-/** Deep-freeze a snapshot so no later code, ours or a provider's, can change it. */
-function frozen<T>(value: T): T {
-  const copy = structuredClone(value)
+/**
+ * Snapshot an untrusted input: copy it as plain data (see plainCopy: no getters, setters, proxies or hooks are run)
+ * and deep-freeze the copy, so no later code, ours or a provider's, can change it. Input that is not plain data is
+ * refused here, before any contract parser sees a value an accessor made up.
+ */
+function snapshot<T>(value: unknown): T {
+  const copy = plainCopy(value)
   const freeze = (x: unknown): void => {
     if (x && typeof x === 'object' && !Object.isFrozen(x)) {
       Object.freeze(x)
@@ -149,7 +154,7 @@ function frozen<T>(value: T): T {
     }
   }
   freeze(copy)
-  return copy
+  return copy as T
 }
 
 /**
@@ -175,9 +180,11 @@ function correspondingFindings(
   // snapshots, never a second read: a store that answers differently later cannot change what is reviewed.
   const evidence = new Map<string, Evidence>()
   for (const b of result.binding.evidence) {
-    const held = frozen(store.get(b.evidenceId))
+    const got: unknown = store.get(b.evidenceId)
+    if (got === undefined) return null
+    const held = snapshot<Evidence>(got)
     // A snapshot that matches its digest must also be valid Evidence before anything is checked against it.
-    if (!held || !safeParseContract('Evidence', held).ok) return null
+    if (!safeParseContract('Evidence', held).ok) return null
     if (held.investigationId !== state.investigationId || contentDigest(held) !== b.digest) return null
     evidence.set(b.evidenceId, held)
   }
@@ -216,6 +223,8 @@ function plainCopy(value: unknown, depth = 0): unknown {
     return value
   }
   if (typeof value !== 'object') throw new Error('not plain data')
+  // A proxy can make up keys and descriptors in its traps; refuse it before any reflection runs them.
+  if (types.isProxy(value)) throw new Error('proxy')
   const own = (key: string): unknown => {
     const d = Object.getOwnPropertyDescriptor(value, key)
     if (!d || !('value' in d)) throw new Error(`${key} is not a data property`)
@@ -231,8 +240,13 @@ function plainCopy(value: unknown, depth = 0): unknown {
   }
   const proto = Object.getPrototypeOf(value)
   if (proto !== Object.prototype && proto !== null) throw new Error('not a plain object')
+  // Define each property rather than assign it, so a key such as "__proto__" stays an own data key (which the schemas
+  // then reject) instead of reaching the prototype setter. An own property holding undefined is absent, as in JSON.
   const out: Record<string, unknown> = {}
-  for (const key of keys as string[]) out[key] = plainCopy(own(key), depth + 1)
+  for (const key of keys as string[]) {
+    const v = own(key)
+    if (v !== undefined) Object.defineProperty(out, key, { value: plainCopy(v, depth + 1), enumerable: true, writable: true, configurable: true })
+  }
   return out
 }
 
@@ -288,9 +302,9 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
     if (!provider || typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return UNAVAILABLE
     try {
       // Snapshots first: nothing done after this, by us or the provider, can change what was reviewed.
-      const claims = frozen(input.claims)
-      const result = frozen(input.deterministicResult)
-      const state = frozen(input.caseState)
+      const claims = snapshot<readonly Claim[]>(input.claims)
+      const result = snapshot<VerificationResult>(input.deterministicResult)
+      const state = snapshot<CaseState>(input.caseState)
 
       const explained = claims.filter((c) => c.explanation !== undefined)
       if (explained.length === 0) return NOT_RUN
@@ -328,7 +342,14 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
 
       // The answer is copied as plain data inside the deadline: reading it runs none of its code, and if reading it
       // blocks past the deadline, the measured time still catches it.
-      const plain = await withTimeout(async (signal) => plainCopy(await provider.review(structuredClone(requests), { signal })), timeoutMs)
+      const plain = await withTimeout(async (signal) => {
+        // The provider must return a real, untouched Promise; anything else could run code when awaited (a "then" getter).
+        const pending: unknown = provider.review(structuredClone(requests), { signal })
+        if (!(pending instanceof Promise) || types.isProxy(pending) || Object.getPrototypeOf(pending) !== Promise.prototype || Reflect.ownKeys(pending).length > 0) {
+          throw new Error('provider did not return a Promise')
+        }
+        return plainCopy(await pending)
+      }, timeoutMs)
       const parsed = ProviderResponse.safeParse(plain)
       if (!parsed.success) return UNAVAILABLE
       const verdicts = new Map<string, ProviderVerdict>()
