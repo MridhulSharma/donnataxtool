@@ -298,16 +298,19 @@ export function checkClaim(claim: Claim, store: TrustedEvidenceStore, state: Cas
 
       case 'insufficient-evidence': {
         if (claim.subject === 'sales-valuation') {
+          // Every cited item must agree with the claim on its own, so mixed citations cannot hide a contradiction.
           const v = first('sales-valuation')
           const r = first('property-record')
           if (v && v.data.status === 'insufficient-sales') {
             if (claim.found !== v.data.found || claim.needed !== v.data.minimumRequired) reject('mismatched-value')
           } else if (v) {
             reject('insufficient-evidence') // cites a valuation that did value: there is no abstention to state
-          } else if (r) {
+          }
+          if (r && !r.provenance.dataset.hasSalePrices) {
             // No sales coverage: the record comes from a dataset without sale prices, and nothing is counted.
-            if (r.provenance.dataset.hasSalePrices) reject('unsupported-conclusion')
             if (claim.found !== null || claim.needed !== null) reject('mismatched-value')
+          } else if (r && !v) {
+            reject('unsupported-conclusion') // a record with sale prices, and no abstention, cannot show a lack of sales
           }
         } else if (claim.subject === 'equity-comparison') {
           const q = first('equity-comparison')!.data
@@ -363,6 +366,10 @@ export interface VerifierOptions {
  * returned. One that would not parse (for example a batch that consults more
  * evidence than one message may bind, LIMITS.evidencePerMessage) is replaced
  * by `unavailable`: the caller must split the batch, and nothing publishes.
+ *
+ * Precondition (from the seam's schema): 1 to LIMITS.claimsPerMessage claims.
+ * An empty or larger batch has no valid result at all; the caller must not
+ * submit one, and what comes back is `unavailable` and must not be published.
  */
 export function createDeterministicVerifier(options: VerifierOptions): DeterministicVerifier {
   return ({ claims, store, caseState }) => {

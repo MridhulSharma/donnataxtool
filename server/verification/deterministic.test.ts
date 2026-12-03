@@ -289,6 +289,30 @@ describe('C-02: negative outcomes cite the right evidence', () => {
     expect(reasonsFor(claim({ ...ok, found: 2, needed: 3 }), caseFor(pid, 2026))).toEqual(['mismatched-value'])
   })
 
+  it('"too few sales" citing both the abstention and a no-sales record is mismatched-value, in either order', () => {
+    const f18 = loadFixture('f18-insufficient-sales-verified-result', 'AgentEvent') as unknown as { claims: Json[] }
+    const abstain = f18.claims.find((c) => c.claimId === 'clm_f18_abstain')!
+    const v = evidence('ev_f05_abstention')
+    const record = clone(ALL_EVIDENCE.find((e) => e.type === 'property-record' && !e.provenance.dataset.hasSalePrices)!) as unknown as Json
+    const scope = v.scope as { parcelId: string; fiscalYear: number }
+    const prov = record.provenance as Json
+    const noSales = safeParseContract('Evidence', {
+      ...record,
+      evidenceId: 'ev_test_nosales',
+      investigationId: v.investigationId,
+      scope: { ...(record.scope as Json), parcelId: scope.parcelId, fiscalYear: scope.fiscalYear },
+      data: { ...(record.data as Json), valuationDate: `${scope.fiscalYear - 1}-01-01` },
+      provenance: { ...prov, dataset: { ...(prov.dataset as Json), fiscalYear: scope.fiscalYear, valuationDate: `${scope.fiscalYear - 1}-01-01` } },
+    })
+    if (!noSales.ok) throw new Error(JSON.stringify(noSales.issues))
+    const store = storeOf([...ALL_EVIDENCE, noSales.value])
+    const state = caseFor(scope.parcelId, scope.fiscalYear)
+    expect(reasonsFor(claim(abstain), state, store)).toEqual([])
+    for (const evidenceIds of [['ev_f05_abstention', 'ev_test_nosales'], ['ev_test_nosales', 'ev_f05_abstention']]) {
+      expect(reasonsFor(claim({ ...clone(abstain), evidenceIds }), state, store), evidenceIds.join()).toEqual(['mismatched-value'])
+    }
+  })
+
   it('no sales coverage cannot rest on a record that has sale prices', () => {
     const c = claim({ claimId: 'clm_test_hassales', evidenceIds: ['ev_f01_record'], type: 'insufficient-evidence', subject: 'sales-valuation', found: null, needed: null })
     expect(reasonsFor(c, F14_CASE)).toEqual(['unsupported-conclusion'])
