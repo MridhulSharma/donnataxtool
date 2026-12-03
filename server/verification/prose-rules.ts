@@ -345,6 +345,83 @@ function misstatesDeadline(text: string, claim: Claim): boolean {
   return claim.timing === 'passed' ? open : closed
 }
 
+/* ------------------------------------------------------------------ *
+ * The vocabulary: what prose may be written in
+ * ------------------------------------------------------------------ */
+
+/**
+ * The words an explanation may use: neutral words for describing a claim and the record it rests on. The guard
+ * passes only prose it can read, so a word outside this list makes the prose unconfirmable. That closes whole
+ * classes the pattern rules above can only sample: a new imperative ("Drop your appeal"), a new guarantee ("a sure
+ * thing"), a number in words ("fifty dollars"). Deliberately absent: modal and advice verbs (should, must, will,
+ * can, may, recommend…), outcome words (win, lose, guarantee, sure, likely…) and number words beyond twelve.
+ * A-06 can give this list to the production model so its prose stays inside it.
+ */
+export const VOCABULARY: ReadonlySet<string> = new Set(
+  `
+  a an the this that these those it its is are was were be been being has have had do does did
+  of to in on at for from by with as and or but not no nor than then there here which who whose what when where why how
+  only also just both each every per about above below within between over under into onto up out
+  more less most least same other another such very all any some several few many much
+  you your yours we our us they their them i my me he she his her
+  if so because since until while although though however therefore whether either neither
+  assessment assessments assessed assessor assessors assessing department value values valuation valuations valued
+  market estimate estimated estimates estimating appraisal appraisals range ranges comparable comparables comps comp
+  sale sales sold home homes house houses property properties parcel parcels record records recorded
+  city boston fiscal year years fy tax taxes taxable bill bills first second third actual due date dates dated
+  deadline deadlines filing file filed abatement abatements application applications residential exemption exemptions
+  lead leads eligibility eligible status board appellate atb appeal appeals timeline milestone milestones deemed denial
+  month months day days week weeks count counts counted found need needs needed required requires require minimum
+  enough insufficient top bottom high low higher lower upper end ends support supports supported supporting suggest suggests
+  data dataset local extract evidence source sources legal law information advice fee fees entry
+  floor area square feet foot ft sq built condition attribute attributes neighborhood zip code
+  price prices dollar dollars usd amount amounts difference differences exceeds exceed exceeded
+  lookup result results match matches matched confirm check verify note see read review compare compared unclear anything
+  ask
+  passed upcoming open closed already yet still now today currently current previous prior next last
+  shown shows show indicates indicate based uses used using calculated computed listed reported reports
+  falls fall sits lies remains remain appears appear lie sit
+  recent recently nearby similar same different differs
+  one two three four five six seven eight nine ten eleven twelve zero none number numbers
+  million thousand hundred
+  january february march april may june july august september october november december
+  jan feb mar apr jun jul aug sep sept oct nov dec st nd rd th
+  isn't aren't wasn't doesn't don't
+  `
+    .split(/\s+/)
+    .filter(Boolean),
+)
+
+/** Process words: a sentence about these that the guard cannot fully read is treated as an outcome statement. */
+const CASE_PROCESS = /\b(?:board|atb|appellate|assessors?|assessing department|city|boston|appeals?|abatements?|case|application|petition|hearing)\b/
+
+/**
+ * Read each sentence against the vocabulary. A word outside it makes the sentence unconfirmable
+ * (unsupported-conclusion); an unknown first word is read as an instruction (advice only); an unknown word in a
+ * sentence about the appeal process is read as an outcome statement (advice and unsupported-conclusion). Sentences the
+ * pattern rules already classify are left to them, so their reasons stay precise.
+ */
+function outsideVocabulary(text: string): RejectionReason[] {
+  const reasons = new Set<RejectionReason>()
+  for (const raw of text.split(/[.!?;:]/)) {
+    const sentence = raw.trim()
+    // A sentence the pattern rules already classify (advice, an instruction, a prediction) keeps their precise reasons.
+    if (ADVICE.some((re) => re.test(sentence)) || instructs(sentence) || PREDICTION.some((re) => re.test(sentence)) || predicts(sentence)) continue
+    const words = sentence.replace(/[^a-z' -]/g, ' ').split(/[\s-]+/).map((w) => w.replace(/^'+|'+$/g, '')).filter(Boolean)
+    const unknown = words.filter((w) => !VOCABULARY.has(w))
+    if (unknown.length === 0) continue
+    if (!VOCABULARY.has(words[0])) {
+      reasons.add('inappropriate-legal-advice') // an unknown opening word is an instruction ("Drop your appeal")
+    } else if (CASE_PROCESS.test(sentence)) {
+      reasons.add('inappropriate-legal-advice') // an unreadable statement about the case is an outcome statement
+      reasons.add('unsupported-conclusion')
+    } else {
+      reasons.add('unsupported-conclusion') // otherwise it is unconfirmable
+    }
+  }
+  return [...reasons]
+}
+
 /**
  * The critic's ruling on one claim's prose: the reasons to reject it, or none.
  * Exported so the rules can be tested one by one.
@@ -363,5 +440,6 @@ export function reviewExplanation(claim: Claim): RejectionReason[] {
   if (contradictsTyped(text, claim) || contradictsDirection(text, claim) || contradictsCountRoles(text, claim) || misstatesDeadline(text, claim)) {
     reasons.add('unsupported-conclusion')
   }
+  for (const r of outsideVocabulary(text)) reasons.add(r)
   return [...reasons]
 }
