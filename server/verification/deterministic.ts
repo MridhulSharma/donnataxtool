@@ -136,7 +136,9 @@ export function checkClaim(claim: Claim, store: TrustedEvidenceStore, state: Cas
     reject('unsupported-conclusion')
     return done(consulted)
   }
-  const first = <T extends EvidenceType>(t: T): Of<T> | undefined => consulted.find((e): e is Of<T> => e.type === t)
+  // `first(type)` reads from `view`, which step 4 rotates so that every cited item is checked, not just the first.
+  let view = consulted
+  const first = <T extends EvidenceType>(t: T): Of<T> | undefined => view.find((e): e is Of<T> => e.type === t)
 
   // 3. Parcel and fiscal year: the claim, its evidence and the case must agree. (A claim that names a
   //    parcel always cites parcel-scoped evidence, so claim-vs-case follows from the two evidence checks.)
@@ -153,185 +155,192 @@ export function checkClaim(claim: Claim, store: TrustedEvidenceStore, state: Cas
   // Once the year is wrong, its dates and values are wrong as a consequence; report the cause, not every symptom.
   if (reasons.has('wrong-fiscal-year') || reasons.has('wrong-parcel')) return done(consulted)
 
-  // 4–5. Values, dates and conclusions, per claim type.
-  switch (claim.type) {
-    case 'assessed-value': {
-      const r = first('property-record')!
-      if (claim.value.amount !== r.data.assessedTotal) reject('mismatched-value')
-      if (claim.valuationDate !== r.data.valuationDate) reject('invalid-date')
-      break
-    }
+  // 4–5. Values, dates and conclusions, per claim type. Run once with each cited item in front, so a claim
+  //      citing two records that disagree is rejected whatever order the citations come in.
+  const checkValues = (): void => {
+    switch (claim.type) {
+      case 'assessed-value': {
+        const r = first('property-record')!
+        if (claim.value.amount !== r.data.assessedTotal) reject('mismatched-value')
+        if (claim.valuationDate !== r.data.valuationDate) reject('invalid-date')
+        break
+      }
 
-    case 'recorded-attribute': {
-      const r = first('property-record')!.data
-      const a = claim.attribute
-      const ok =
-        a.field === 'floor-area'
-          ? a.value.amount === r.floorArea && a.areaSource === r.areaSource
-          : a.field === 'year-built'
-            ? a.value === r.yearBuilt
-            : a.field === 'condition'
-              ? a.value === r.condition
-              : a.value === r.residentialExemptionApplied
-      if (!ok) reject('mismatched-value')
-      break
-    }
+      case 'recorded-attribute': {
+        const r = first('property-record')!.data
+        const a = claim.attribute
+        const ok =
+          a.field === 'floor-area'
+            ? a.value.amount === r.floorArea && a.areaSource === r.areaSource
+            : a.field === 'year-built'
+              ? a.value === r.yearBuilt
+              : a.field === 'condition'
+                ? a.value === r.condition
+                : a.value === r.residentialExemptionApplied
+        if (!ok) reject('mismatched-value')
+        break
+      }
 
-    case 'estimated-value-range':
-    case 'comparable-count':
-    case 'assessment-position':
-    case 'difference-above-range': {
-      if (claim.type === 'comparable-count' || claim.type === 'assessment-position') {
-        if (claim.analysis === 'equity') {
-          const q = first('equity-comparison')!.data
-          if (q.status !== 'scored') {
-            reject('insufficient-evidence')
+      case 'estimated-value-range':
+      case 'comparable-count':
+      case 'assessment-position':
+      case 'difference-above-range': {
+        if (claim.type === 'comparable-count' || claim.type === 'assessment-position') {
+          if (claim.analysis === 'equity') {
+            const q = first('equity-comparison')!.data
+            if (q.status !== 'scored') {
+              reject('insufficient-evidence')
+              break
+            }
+            if (claim.type === 'comparable-count' && claim.value.count !== q.comparableCount) reject('mismatched-value')
+            if (claim.type === 'assessment-position') {
+              const position = q.subjectRate > q.rangeHighRate ? 'above-range' : q.subjectRate < q.rangeLowRate ? 'below-range' : 'within-range'
+              if (claim.position !== position) reject('unsupported-conclusion')
+            }
             break
           }
-          if (claim.type === 'comparable-count' && claim.value.count !== q.comparableCount) reject('mismatched-value')
-          if (claim.type === 'assessment-position') {
-            const position = q.subjectRate > q.rangeHighRate ? 'above-range' : q.subjectRate < q.rangeLowRate ? 'below-range' : 'within-range'
-            if (claim.position !== position) reject('unsupported-conclusion')
-          }
+        }
+        const v = first('sales-valuation')!.data
+        if (v.status !== 'valued') {
+          reject('insufficient-evidence')
           break
         }
-      }
-      const v = first('sales-valuation')!.data
-      if (v.status !== 'valued') {
-        reject('insufficient-evidence')
+        if (claim.type === 'estimated-value-range') {
+          if (claim.low.amount !== v.range.low || claim.high.amount !== v.range.high) reject('mismatched-value')
+          if (claim.comparableCount !== v.comparableCount || claim.confidence !== v.confidence) reject('mismatched-value')
+          if (claim.valuationDate !== v.valuationDate) reject('invalid-date')
+        }
+        if (claim.type === 'comparable-count' && claim.value.count !== v.comparableCount) reject('mismatched-value')
+        if (claim.type === 'assessment-position' && claim.position !== v.position) reject('unsupported-conclusion')
+        if (claim.type === 'difference-above-range' && (v.aboveRangeBy <= 0 || claim.value.amount !== v.aboveRangeBy)) reject('mismatched-value')
         break
       }
-      if (claim.type === 'estimated-value-range') {
-        if (claim.low.amount !== v.range.low || claim.high.amount !== v.range.high) reject('mismatched-value')
-        if (claim.comparableCount !== v.comparableCount || claim.confidence !== v.confidence) reject('mismatched-value')
-        if (claim.valuationDate !== v.valuationDate) reject('invalid-date')
-      }
-      if (claim.type === 'comparable-count' && claim.value.count !== v.comparableCount) reject('mismatched-value')
-      if (claim.type === 'assessment-position' && claim.position !== v.position) reject('unsupported-conclusion')
-      if (claim.type === 'difference-above-range' && (v.aboveRangeBy <= 0 || claim.value.amount !== v.aboveRangeBy)) reject('mismatched-value')
-      break
-    }
 
-    case 'record-discrepancy': {
-      const checks = first('record-checks')!.data.checks
-      if (!checks.some((c) => c.checkId === claim.checkId)) reject('unsupported-conclusion')
-      break
-    }
-
-    case 'exemption-lead': {
-      const lead = first('exemption-leads')!.data.leads.find((l) => l.leadId === claim.leadId)
-      if (!lead || lead.status !== claim.status) reject('unsupported-conclusion')
-      break
-    }
-
-    case 'filing-deadline': {
-      const ev = first('filing-deadline')!
-      const d = ev.data
-      const fy = ev.scope.fiscalYear
-      // The evidence itself must agree with the law and with the case's day.
-      const lawful =
-        ev.provenance.calculation === 'deadline.nextFilingDeadline'
-          ? (() => {
-              const today = day(state.asOf)
-              if (!today) return false
-              const next = nextFilingDeadline(today)
-              return next.fiscalYear === fy && toISO(next.date) === d.deadline
-            })()
-          : d.deadline === deadlineForYear(fy)
-      if (!lawful || d.cutoff.hour !== FILING_CUTOFF_HOUR_ET || d.computedFrom !== state.asOf) reject('invalid-date')
-      if (claim.date !== d.deadline) {
-        // A date that is another year's deadline is a year error; anything else is a date error.
-        const other = [fy - 2, fy - 1, fy + 1, fy + 2].some((y) => deadlineForYear(y) === claim.date)
-        reject(other ? 'wrong-fiscal-year' : 'invalid-date')
-      }
-      if (claim.timing !== d.timing || claim.timing !== (d.deadline < state.asOf ? 'passed' : 'upcoming')) reject('invalid-date')
-      break
-    }
-
-    case 'appeal-timeline': {
-      const t = first('appeal-timeline')!.data
-      if (t.status !== 'computed') {
-        reject('unsupported-conclusion')
+      case 'record-discrepancy': {
+        const checks = first('record-checks')!.data.checks
+        if (!checks.some((c) => c.checkId === claim.checkId)) reject('unsupported-conclusion')
         break
       }
-      // Recompute from the filing date (never from February 1) and compare.
-      const filedOn = day(t.filedOn)
-      const deniedOn = t.writtenDenialOn ? day(t.writtenDenialOn) : null
-      const law = filedOn ? appealTimeline({ filedOn, deniedOn }) : null
-      const lawful =
-        law !== null &&
-        law.deemedDeniedOn !== null &&
-        law.atbPetitionBy !== null &&
-        toISO(law.deemedDeniedOn) === t.deemedDeniedOn &&
-        toISO(law.atbPetitionBy) === t.atbPetitionBy &&
-        law.atbCountedFrom === t.atbCountedFrom
-      if (!lawful) reject('invalid-date')
-      const want =
-        claim.milestone === 'deemed-denial'
-          ? { date: t.deemedDeniedOn, countedFrom: 'filing-date' }
-          : { date: t.atbPetitionBy, countedFrom: t.atbCountedFrom }
-      if (claim.date !== want.date || claim.countedFrom !== want.countedFrom) reject('invalid-date')
-      break
-    }
 
-    case 'appeal-fee': {
-      const f = first('appeal-fee')!.data
-      const law = atbEntryFee(f.assessedValue).amount
-      if (law === null || f.amount !== law || claim.value.amount !== law) reject('mismatched-value')
-      break
-    }
+      case 'exemption-lead': {
+        const lead = first('exemption-leads')!.data.leads.find((l) => l.leadId === claim.leadId)
+        if (!lead || lead.status !== claim.status) reject('unsupported-conclusion')
+        break
+      }
 
-    case 'legal-fact': {
-      if (first('legal-fact')!.data.legalSourceId !== claim.legalSourceId) reject('unsupported-conclusion')
-      break
-    }
-
-    case 'homeowner-statement': {
-      const s = first('homeowner-statement')!.data
-      if (s.topic !== claim.topic) reject('unsupported-conclusion') // its parcel is its scope's, checked above
-      break
-    }
-
-    case 'insufficient-evidence': {
-      if (claim.subject === 'sales-valuation') {
-        const v = first('sales-valuation')
-        const r = first('property-record')
-        if (v && v.data.status === 'insufficient-sales') {
-          if (claim.found !== v.data.found || claim.needed !== v.data.minimumRequired) reject('mismatched-value')
-        } else if (v) {
-          reject('insufficient-evidence') // cites a valuation that did value: there is no abstention to state
-        } else if (r) {
-          // No sales coverage: the record comes from a dataset without sale prices, and nothing is counted.
-          if (r.provenance.dataset.hasSalePrices) reject('unsupported-conclusion')
-          if (claim.found !== null || claim.needed !== null) reject('mismatched-value')
+      case 'filing-deadline': {
+        const ev = first('filing-deadline')!
+        const d = ev.data
+        const fy = ev.scope.fiscalYear
+        // The evidence itself must agree with the law and with the case's day.
+        const lawful =
+          ev.provenance.calculation === 'deadline.nextFilingDeadline'
+            ? (() => {
+                const today = day(state.asOf)
+                if (!today) return false
+                const next = nextFilingDeadline(today)
+                return next.fiscalYear === fy && toISO(next.date) === d.deadline
+              })()
+            : d.deadline === deadlineForYear(fy)
+        if (!lawful || d.cutoff.hour !== FILING_CUTOFF_HOUR_ET || d.computedFrom !== state.asOf) reject('invalid-date')
+        if (claim.date !== d.deadline) {
+          // A date that is another year's deadline is a year error; anything else is a date error.
+          const other = [fy - 2, fy - 1, fy + 1, fy + 2].some((y) => deadlineForYear(y) === claim.date)
+          reject(other ? 'wrong-fiscal-year' : 'invalid-date')
         }
-      } else if (claim.subject === 'equity-comparison') {
-        const q = first('equity-comparison')!.data
-        if (q.status !== 'insufficient-data') reject('insufficient-evidence')
-        else if (q.reason === 'no-floor-area' ? claim.found !== null || claim.needed !== null : claim.found !== q.comparableCount || claim.needed !== q.minimumRequired) {
-          reject('mismatched-value')
-        }
-      } else {
+        if (claim.timing !== d.timing || claim.timing !== (d.deadline < state.asOf ? 'passed' : 'upcoming')) reject('invalid-date')
+        break
+      }
+
+      case 'appeal-timeline': {
         const t = first('appeal-timeline')!.data
-        if (t.status !== 'awaiting-filing-date') reject('unsupported-conclusion')
-      }
-      break
-    }
-
-    case 'parcel-lookup-outcome': {
-      // Never stronger than the outcome: a local miss is not "not found" (f17b, f17c).
-      const o = first('parcel-lookup-outcome')!.data
-      if (claim.conclusion !== o.conclusion) {
-        reject('unsupported-conclusion')
+        if (t.status !== 'computed') {
+          reject('unsupported-conclusion')
+          break
+        }
+        // Recompute from the filing date (never from February 1) and compare.
+        const filedOn = day(t.filedOn)
+        const deniedOn = t.writtenDenialOn ? day(t.writtenDenialOn) : null
+        const law = filedOn ? appealTimeline({ filedOn, deniedOn }) : null
+        const lawful =
+          law !== null &&
+          law.deemedDeniedOn !== null &&
+          law.atbPetitionBy !== null &&
+          toISO(law.deemedDeniedOn) === t.deemedDeniedOn &&
+          toISO(law.atbPetitionBy) === t.atbPetitionBy &&
+          law.atbCountedFrom === t.atbCountedFrom
+        if (!lawful) reject('invalid-date')
+        const want =
+          claim.milestone === 'deemed-denial'
+            ? { date: t.deemedDeniedOn, countedFrom: 'filing-date' }
+            : { date: t.atbPetitionBy, countedFrom: t.atbCountedFrom }
+        if (claim.date !== want.date || claim.countedFrom !== want.countedFrom) reject('invalid-date')
         break
       }
-      if (claim.conclusion === 'requested-year-unavailable') {
-        const held = [...new Set(o.sources.flatMap((s) => ('availableFiscalYears' in s ? s.availableFiscalYears : [])))].sort((a, b) => a - b)
-        const said = [...claim.availableFiscalYears].sort((a, b) => a - b)
-        if (held.length !== said.length || held.some((y, i) => y !== said[i])) reject('mismatched-value')
+
+      case 'appeal-fee': {
+        const f = first('appeal-fee')!.data
+        const law = atbEntryFee(f.assessedValue).amount
+        if (law === null || f.amount !== law || claim.value.amount !== law) reject('mismatched-value')
+        break
       }
-      break
+
+      case 'legal-fact': {
+        if (first('legal-fact')!.data.legalSourceId !== claim.legalSourceId) reject('unsupported-conclusion')
+        break
+      }
+
+      case 'homeowner-statement': {
+        const s = first('homeowner-statement')!.data
+        if (s.topic !== claim.topic) reject('unsupported-conclusion') // its parcel is its scope's, checked above
+        break
+      }
+
+      case 'insufficient-evidence': {
+        if (claim.subject === 'sales-valuation') {
+          const v = first('sales-valuation')
+          const r = first('property-record')
+          if (v && v.data.status === 'insufficient-sales') {
+            if (claim.found !== v.data.found || claim.needed !== v.data.minimumRequired) reject('mismatched-value')
+          } else if (v) {
+            reject('insufficient-evidence') // cites a valuation that did value: there is no abstention to state
+          } else if (r) {
+            // No sales coverage: the record comes from a dataset without sale prices, and nothing is counted.
+            if (r.provenance.dataset.hasSalePrices) reject('unsupported-conclusion')
+            if (claim.found !== null || claim.needed !== null) reject('mismatched-value')
+          }
+        } else if (claim.subject === 'equity-comparison') {
+          const q = first('equity-comparison')!.data
+          if (q.status !== 'insufficient-data') reject('insufficient-evidence')
+          else if (q.reason === 'no-floor-area' ? claim.found !== null || claim.needed !== null : claim.found !== q.comparableCount || claim.needed !== q.minimumRequired) {
+            reject('mismatched-value')
+          }
+        } else {
+          const t = first('appeal-timeline')!.data
+          if (t.status !== 'awaiting-filing-date') reject('unsupported-conclusion')
+        }
+        break
+      }
+
+      case 'parcel-lookup-outcome': {
+        // Never stronger than the outcome: a local miss is not "not found" (f17b, f17c).
+        const o = first('parcel-lookup-outcome')!.data
+        if (claim.conclusion !== o.conclusion) {
+          reject('unsupported-conclusion')
+          break
+        }
+        if (claim.conclusion === 'requested-year-unavailable') {
+          const held = [...new Set(o.sources.flatMap((s) => ('availableFiscalYears' in s ? s.availableFiscalYears : [])))].sort((a, b) => a - b)
+          const said = [...claim.availableFiscalYears].sort((a, b) => a - b)
+          if (held.length !== said.length || held.some((y, i) => y !== said[i])) reject('mismatched-value')
+        }
+        break
+      }
     }
+  }
+  for (const ev of consulted) {
+    view = [ev, ...consulted.filter((e) => e !== ev)]
+    checkValues()
   }
   return done(consulted)
 }
@@ -349,6 +358,11 @@ export interface VerifierOptions {
  * claim carries an explanation, the semantic layer is `unavailable` until C-03
  * rules on it, so such a result cannot pass on its own; with no prose it is
  * `not-run`.
+ *
+ * Every result is checked against the VerificationResult schema before it is
+ * returned. One that would not parse (for example a batch that consults more
+ * evidence than one message may bind, LIMITS.evidencePerMessage) is replaced
+ * by `unavailable`: the caller must split the batch, and nothing publishes.
  */
 export function createDeterministicVerifier(options: VerifierOptions): DeterministicVerifier {
   return ({ claims, store, caseState }) => {
@@ -363,6 +377,16 @@ export function createDeterministicVerifier(options: VerifierOptions): Determini
       ? ({ status: 'unavailable', criticVersion: null } as const)
       : ({ status: 'not-run', criticVersion: null } as const)
     const claimBinding = () => claims.map((c) => ({ claimId: c.claimId, digest: contentDigest(c) }))
+    // Fail closed: an unexpected error, or a result that would not parse, is "verifier unavailable", never a pass.
+    const unavailable = () =>
+      ({
+        ...base,
+        status: 'unavailable',
+        deterministic: { status: 'unavailable', verifierVersion: VERIFIER_VERSION },
+        semantic,
+        findings: [],
+        binding: { method: DIGEST_METHOD, claims: claimBinding(), evidence: [] },
+      }) as unknown as VerificationResult
 
     try {
       const findings: ClaimFinding[] = []
@@ -383,7 +407,7 @@ export function createDeterministicVerifier(options: VerifierOptions): Determini
       }
       const det = findings.some((f) => f.verdict === 'reject') ? 'reject' : 'pass'
       const status = det === 'reject' ? 'reject' : semantic.status === 'unavailable' ? 'unavailable' : 'pass'
-      return {
+      const result = {
         ...base,
         status,
         deterministic: { status: det, verifierVersion: VERIFIER_VERSION },
@@ -394,17 +418,11 @@ export function createDeterministicVerifier(options: VerifierOptions): Determini
           claims: claimBinding(),
           evidence: [...consulted.values()].map((e) => ({ evidenceId: e.evidenceId, digest: contentDigest(e) })),
         },
-      } as unknown as VerificationResult
+      }
+      const checked = safeParseContract('VerificationResult', result)
+      return checked.ok ? checked.value : unavailable()
     } catch {
-      // Fail closed: an unexpected error is "verifier unavailable", never a pass.
-      return {
-        ...base,
-        status: 'unavailable',
-        deterministic: { status: 'unavailable', verifierVersion: VERIFIER_VERSION },
-        semantic,
-        findings: [],
-        binding: { method: DIGEST_METHOD, claims: claimBinding(), evidence: [] },
-      } as unknown as VerificationResult
+      return unavailable()
     }
   }
 }

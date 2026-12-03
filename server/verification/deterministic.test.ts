@@ -418,6 +418,40 @@ describe('C-02: the result', () => {
     expect(result.status).toBe('pass')
   })
 
+  it('a claim citing two records that disagree is rejected in either citation order', () => {
+    const record = evidence('ev_f01_record') as unknown as Json
+    const other = safeParseContract('Evidence', { ...clone(record), evidenceId: 'ev_f01_record_other', data: { ...(record.data as Json), assessedTotal: 999_000 } })
+    if (!other.ok) throw new Error(JSON.stringify(other.issues))
+    const store = storeOf([...ALL_EVIDENCE, other.value])
+    for (const evidenceIds of [['ev_f01_record', 'ev_f01_record_other'], ['ev_f01_record_other', 'ev_f01_record']]) {
+      expect(reasonsFor(f14('clm_f14_assessed', { evidenceIds }), F14_CASE, store), evidenceIds.join()).toEqual(['mismatched-value'])
+    }
+    // Two citations of records that agree still pass.
+    const twin = safeParseContract('Evidence', { ...clone(record), evidenceId: 'ev_f01_record_twin' })
+    if (!twin.ok) throw new Error(JSON.stringify(twin.issues))
+    expect(reasonsFor(f14('clm_f14_assessed', { evidenceIds: ['ev_f01_record', 'ev_f01_record_twin'] }), F14_CASE, storeOf([...ALL_EVIDENCE, twin.value]))).toEqual([])
+  })
+
+  it('a batch that consults more evidence than one message may bind (50) is unavailable, and still parses', () => {
+    const record = evidence('ev_f01_record') as unknown as Json
+    const copies = Array.from({ length: 51 }, (_, i) => {
+      const parsed = safeParseContract('Evidence', { ...clone(record), evidenceId: `ev_copy_${String(i).padStart(4, '0')}` })
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues))
+      return parsed.value
+    })
+    const store = storeOf([...ALL_EVIDENCE, ...copies])
+    const claims = [0, 1, 2].map((k) =>
+      f14('clm_f14_assessed', { claimId: `clm_batch_${k}000`, evidenceIds: copies.slice(k * 17, k * 17 + 17).map((e) => e.evidenceId) }),
+    )
+    const result = run(claims, F14_CASE, store) // run() insists the result parses
+    expect(result.status).toBe('unavailable')
+    expect(result.deterministic.status).toBe('unavailable')
+    // At the limit (50 items) the same batch passes.
+    const fifty = run([...claims.slice(0, 2), f14('clm_f14_assessed', { claimId: 'clm_batch_2000', evidenceIds: copies.slice(34, 50).map((e) => e.evidenceId) })], F14_CASE, store)
+    expect(fifty.status).toBe('pass')
+    expect(fifty.binding.evidence).toHaveLength(50)
+  })
+
   it('fails closed: if the store throws, the result is unavailable, never pass', () => {
     const broken: TrustedEvidenceStore = {
       get: () => {
