@@ -284,6 +284,54 @@ describe('C-03 fails closed on any provider problem', () => {
     expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
   })
 
+  const pass = (rs: readonly CriticRequest[]) => rs.map((r) => ({ claimId: r.claimId, verdict: 'pass', reasons: [] }))
+  const NOT_PLAIN: [string, CriticProvider][] = [
+    ['verdicts supplied by an inherited toJSON hook', answering((rs) => Object.create({ toJSON: () => ({ verdicts: pass(rs) }) }))],
+    ['verdicts behind an own getter', answering((rs) => Object.defineProperty({}, 'verdicts', { enumerable: true, get: () => pass(rs) }))],
+    ['a verdict behind a getter inside the list', answering((rs) => ({ verdicts: pass(rs).map((v) => Object.defineProperty({ ...v }, 'verdict', { enumerable: true, get: () => 'pass' })) }))],
+    ['an answer that is a class instance', answering((rs) => new (class Answer { verdicts = pass(rs) })())],
+    ['an array with an extra key', answering((rs) => ({ verdicts: Object.assign(pass(rs), { note: 'x' }) }))],
+  ]
+  for (const [what, provider] of NOT_PLAIN) {
+    it(`an answer that is not plain data (${what}) is refused without running its code (Codex review of C-03 v2)`, async () => {
+      const { sem } = await review(claims, F14_CASE, provider)
+      expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+    })
+  }
+
+  it('the deadline holds until the answer is copied: a getter that blocks past it does not pass (Codex review of C-03 v2)', async () => {
+    let ran = false
+    const slowGetter: CriticProvider = {
+      version: 'mock',
+      review: async (rs) =>
+        Object.defineProperty({}, 'verdicts', {
+          enumerable: true,
+          get: () => {
+            ran = true
+            const until = performance.now() + 60
+            while (performance.now() < until) {
+              // busy
+            }
+            return pass(rs)
+          },
+        }),
+    }
+    const det = deterministic({ claims, store: STORE, caseState: F14_CASE })
+    const sem = await createSemanticCritic({ provider: slowGetter, timeoutMs: 40 })({ claims, deterministicResult: det, store: STORE, caseState: F14_CASE })
+    expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+    expect(ran).toBe(false) // the getter is never even called
+  })
+
+  it('missing or broken options give a critic that is always unavailable, not one that throws', async () => {
+    const det = deterministic({ claims, store: STORE, caseState: F14_CASE })
+    const input = { claims, deterministicResult: det, store: STORE, caseState: F14_CASE }
+    const broken = Object.defineProperty({ provider: passing() }, 'timeoutMs', { get: () => { throw new Error('boom') } })
+    for (const options of [null, undefined, broken] as unknown[]) {
+      const critic = createSemanticCritic(options as Parameters<typeof createSemanticCritic>[0])
+      expect(await critic(input)).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+    }
+  })
+
   it('a provider version that is not a string → unavailable', async () => {
     const odd = { version: { toString: () => 'mock' } as unknown as string, review: passing().review }
     const { sem } = await review(claims, F14_CASE, odd)

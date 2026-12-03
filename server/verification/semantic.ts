@@ -202,6 +202,40 @@ function correspondingFindings(
   return { det, evidence }
 }
 
+/**
+ * Copy an untrusted value as plain JSON data without running any of its code: own data properties only, read by
+ * descriptor, so no getter, toJSON hook or setter is ever invoked. Anything else (a
+ * getter, a prototype other than Object or Array, a function, a symbol key, a non-finite number, deep nesting)
+ * means the value is not plain data, and the copy throws.
+ */
+function plainCopy(value: unknown, depth = 0): unknown {
+  if (depth > 32) throw new Error('nested too deeply')
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new Error('not a finite number')
+    return value
+  }
+  if (typeof value !== 'object') throw new Error('not plain data')
+  const own = (key: string): unknown => {
+    const d = Object.getOwnPropertyDescriptor(value, key)
+    if (!d || !('value' in d)) throw new Error(`${key} is not a data property`)
+    return d.value
+  }
+  const keys = Reflect.ownKeys(value)
+  if (keys.some((k) => typeof k !== 'string')) throw new Error('symbol key')
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) throw new Error('not a plain array')
+    const length = own('length') as number
+    if (keys.some((k) => k !== 'length' && !(/^(?:0|[1-9]\d*)$/.test(k as string) && Number(k) < length))) throw new Error('extra array key')
+    return Array.from({ length }, (_, i) => plainCopy(own(String(i)), depth + 1))
+  }
+  const proto = Object.getPrototypeOf(value)
+  if (proto !== Object.prototype && proto !== null) throw new Error('not a plain object')
+  const out: Record<string, unknown> = {}
+  for (const key of keys as string[]) out[key] = plainCopy(own(key), depth + 1)
+  return out
+}
+
 /** Run the provider with a deadline. Resolves to its raw answer, or rejects on error or timeout. */
 async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
   const controller = new AbortController()
@@ -238,11 +272,20 @@ async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, ms: numb
  *     rejects (the rejection rests on the prose itself), as the f14 and f12b answer keys do.
  */
 export function createSemanticCritic(options: CriticOptions): SemanticCritic {
-  // The default applies only when the option is left out. Any other value must be a positive, finite number of
-  // milliseconds: null, a string or NaN would disable the deadline, so the critic fails closed instead.
-  const timeoutMs: unknown = options.timeoutMs === undefined ? 20_000 : options.timeoutMs
+  // Read the options once, as untrusted values. Missing or broken options give a critic that is always unavailable.
+  // The default timeout applies only when it is left out; any other value must be a positive, finite number of
+  // milliseconds (null, a string or NaN would disable the deadline).
+  let timeoutMs: unknown
+  let provider: CriticProvider | null = null
+  try {
+    const t: unknown = options.timeoutMs
+    timeoutMs = t === undefined ? 20_000 : t
+    provider = options.provider
+  } catch {
+    timeoutMs = undefined
+  }
   return async (input) => {
-    if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return UNAVAILABLE
+    if (!provider || typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return UNAVAILABLE
     try {
       // Snapshots first: nothing done after this, by us or the provider, can change what was reviewed.
       const claims = frozen(input.claims)
@@ -260,7 +303,7 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
       const skippedAny = reviewable.length < explained.length
       if (reviewable.length === 0) return UNAVAILABLE
 
-      const providerVersion: unknown = options.provider.version
+      const providerVersion: unknown = provider.version
       if (typeof providerVersion !== 'string') return UNAVAILABLE
       const version = `c03-0.2.0+${providerVersion}`
       if (!VERSION_TAG.test(version)) return UNAVAILABLE
@@ -283,10 +326,9 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
         }
       })
 
-      const raw = await withTimeout((signal) => options.provider.review(structuredClone(requests), { signal }), timeoutMs)
-      // Only plain JSON data counts: own fields, no prototypes, getters or other objects. What does not survive a JSON
-      // round trip (inherited verdicts, a cycle, undefined) was never a complete answer.
-      const plain: unknown = JSON.parse(JSON.stringify(raw))
+      // The answer is copied as plain data inside the deadline: reading it runs none of its code, and if reading it
+      // blocks past the deadline, the measured time still catches it.
+      const plain = await withTimeout(async (signal) => plainCopy(await provider.review(structuredClone(requests), { signal })), timeoutMs)
       const parsed = ProviderResponse.safeParse(plain)
       if (!parsed.success) return UNAVAILABLE
       const verdicts = new Map<string, ProviderVerdict>()
