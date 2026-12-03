@@ -1,0 +1,35 @@
+{
+  "fixture": {
+    "id": "f11d-timeline-awaiting-filing-date",
+    "contract": "Evidence",
+    "synthetic": true,
+    "description": "The abstention record f11a cites: no filing date, so no dates. An insufficient-evidence claim about the timeline cites this."
+  },
+  "data": {
+    "evidenceId": "ev_f11a_awaiting",
+    "investigationId": "inv_fixture0001",
+    "issuedOn": "2026-12-02",
+    "limitations": [
+      "synthetic-data"
+    ],
+    "type": "appeal-timeline",
+    "scope": {
+      "kind": "parcel",
+      "parcelId": "2209990000",
+      "fiscalYear": 2027
+    },
+    "provenance": {
+      "kind": "deterministic-calculation",
+      "calculation": "deadline.appealTimeline",
+      "dataset": null,
+      "legalSource": {
+        "legalSourceId": "legal.ASSESSORS_MONTHS",
+        "factsChecked": "2026-11-15"
+      },
+      "inputs": []
+    },
+    "data": {
+      "status": "awaiting-filing-date"
+    }
+  }
+}

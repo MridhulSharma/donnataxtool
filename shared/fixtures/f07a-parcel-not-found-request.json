@@ -1,0 +1,16 @@
+{
+  "fixture": {
+    "id": "f07a-parcel-not-found-request",
+    "contract": "ToolCallRequest",
+    "synthetic": true,
+    "description": "The lookupParcel call behind f07a-parcel-not-found. The ward-01 parcel id keeps its leading zero because it is a string."
+  },
+  "data": {
+    "contractVersion": "0.2",
+    "toolCallId": "call_fixture0007",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "lookupParcel",
+    "args": { "fiscalYear": 2026, "query": { "by": "parcel-id", "parcelId": "0109990000" } }
+  }
+}

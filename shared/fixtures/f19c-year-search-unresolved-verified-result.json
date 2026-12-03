@@ -1,0 +1,114 @@
+{
+  "fixture": {
+    "id": "f19c-year-search-unresolved-verified-result",
+    "contract": "AgentEvent",
+    "synthetic": true,
+    "description": "verified-result publishing the unresolved search of f19: \"Donna could not confirm records for the requested fiscal year from the sources examined.\" Not \"not found\", not \"not published\"."
+  },
+  "data": {
+    "contractVersion": "0.2",
+    "eventId": "evt_fixture0009",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "sequence": 9,
+    "emittedAt": "2026-12-02T15:10:09-05:00",
+    "type": "verified-result",
+    "claims": [
+      {
+        "claimId": "clm_f19_unresolved",
+        "evidenceIds": [
+          "ev_f19_outcome"
+        ],
+        "type": "parcel-lookup-outcome",
+        "parcelId": "2209990000",
+        "fiscalYear": 2027,
+        "conclusion": "absence-not-established",
+        "availableFiscalYears": []
+      }
+    ],
+    "evidence": [
+      {
+        "evidenceId": "ev_f19_outcome",
+        "investigationId": "inv_fixture0001",
+        "issuedOn": "2026-12-02",
+        "limitations": [
+          "synthetic-data",
+          "absence-not-established"
+        ],
+        "type": "parcel-lookup-outcome",
+        "scope": {
+          "kind": "parcel",
+          "parcelId": "2209990000",
+          "fiscalYear": 2027
+        },
+        "provenance": {
+          "kind": "tool-outcome",
+          "toolCallId": "call_fixture0020",
+          "tool": "lookupParcel"
+        },
+        "data": {
+          "sources": [
+            {
+              "source": "local-extract",
+              "status": "year-unavailable",
+              "availableFiscalYears": [
+                2026
+              ]
+            },
+            {
+              "source": "analyze-boston-ckan",
+              "status": "unavailable",
+              "reason": "source-unreachable"
+            }
+          ],
+          "conclusion": "absence-not-established"
+        }
+      }
+    ],
+    "verification": {
+      "contractVersion": "0.2",
+      "verificationId": "ver_fixture0020",
+      "investigationId": "inv_fixture0001",
+      "status": "pass",
+      "claimIds": [
+        "clm_f19_unresolved"
+      ],
+      "deterministic": {
+        "status": "pass",
+        "verifierVersion": "c02-fixture"
+      },
+      "semantic": {
+        "status": "not-run",
+        "criticVersion": null
+      },
+      "findings": [
+        {
+          "claimId": "clm_f19_unresolved",
+          "layer": "deterministic",
+          "verdict": "pass",
+          "reasons": [],
+          "evidenceIds": [
+            "ev_f19_outcome"
+          ],
+          "explanationDigest": null
+        }
+      ],
+      "binding": {
+        "method": "rfc8785-sha256",
+        "claims": [
+          {
+            "claimId": "clm_f19_unresolved",
+            "digest": "1e5bf410d45dd89b3a0ceaa26f0360754b85ae6bd49a4e4e6578e68f0e26ac22"
+          }
+        ],
+        "evidence": [
+          {
+            "evidenceId": "ev_f19_outcome",
+            "digest": "b609d2113cc89a2819b0285bc25c37c70810f12ec70deb6fedff6a236755321d"
+          }
+        ]
+      },
+      "checkedAt": "2026-12-02T15:09:30-05:00"
+    }
+  }
+}

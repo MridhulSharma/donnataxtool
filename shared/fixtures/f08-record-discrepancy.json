@@ -1,0 +1,72 @@
+{
+  "fixture": {
+    "id": "f08-record-discrepancy",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "checkRecord: an assessment jump, an outlying floor area and no residential exemption. Each is a question for the assessors, not a finding of error."
+  },
+  "data": {
+    "contractVersion": "0.2",
+    "toolCallId": "call_fixture0010",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "checkRecord",
+    "result": {
+      "status": "success",
+      "evidence": [
+        {
+          "evidenceId": "ev_f08_checks",
+          "investigationId": "inv_fixture0001",
+          "issuedOn": "2026-12-02",
+          "limitations": [
+            "synthetic-data",
+            "record-check-is-question"
+          ],
+          "type": "record-checks",
+          "scope": {
+            "kind": "parcel",
+            "parcelId": "2209990040",
+            "fiscalYear": 2026
+          },
+          "provenance": {
+            "kind": "deterministic-calculation",
+            "calculation": "recordCheck.checkRecord",
+            "dataset": {
+              "source": "synthetic-fixture",
+              "datasetVersion": "synthetic.local-02134.fy2026",
+              "fiscalYear": 2026,
+              "valuationDate": "2025-01-01",
+              "hasSalePrices": true
+            },
+            "legalSource": null,
+            "inputs": []
+          },
+          "data": {
+            "checks": [
+              {
+                "checkId": "jump",
+                "severity": "flag",
+                "fromFiscalYear": 2025,
+                "toFiscalYear": 2026,
+                "fromValue": 560000,
+                "toValue": 750000,
+                "changePercent": 34
+              },
+              {
+                "checkId": "area-outlier",
+                "severity": "ask",
+                "recordedArea": 2800,
+                "typicalArea": 1600,
+                "direction": "larger"
+              },
+              {
+                "checkId": "no-residential-exemption",
+                "severity": "flag"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

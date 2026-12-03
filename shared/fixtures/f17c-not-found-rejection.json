@@ -1,0 +1,55 @@
+{
+  "fixture": {
+    "id": "f17c-not-found-rejection",
+    "contract": "VerificationResult",
+    "synthetic": true,
+    "description": "C-02 rejects f17b: the cited outcome established only absence-not-established, not absence from the authoritative source."
+  },
+  "data": {
+    "contractVersion": "0.2",
+    "verificationId": "ver_fixture0018",
+    "investigationId": "inv_fixture0001",
+    "status": "reject",
+    "claimIds": [
+      "clm_f17_overreach"
+    ],
+    "deterministic": {
+      "status": "reject",
+      "verifierVersion": "c02-fixture"
+    },
+    "semantic": {
+      "status": "not-run",
+      "criticVersion": null
+    },
+    "findings": [
+      {
+        "claimId": "clm_f17_overreach",
+        "layer": "deterministic",
+        "verdict": "reject",
+        "reasons": [
+          "unsupported-conclusion"
+        ],
+        "evidenceIds": [
+          "ev_f07e_outcome"
+        ],
+        "explanationDigest": null
+      }
+    ],
+    "binding": {
+      "method": "rfc8785-sha256",
+      "claims": [
+        {
+          "claimId": "clm_f17_overreach",
+          "digest": "b80e7c2c42898437b623758e2f013558db3e4f265b5f0c9c41f667f21ad8cb9a"
+        }
+      ],
+      "evidence": [
+        {
+          "evidenceId": "ev_f07e_outcome",
+          "digest": "9353b8b953856ea6a6af2a81cb46f05358f8e6c1e9aee97d179d07f0de6f5e60"
+        }
+      ]
+    },
+    "checkedAt": "2026-12-02T15:07:00-05:00"
+  }
+}

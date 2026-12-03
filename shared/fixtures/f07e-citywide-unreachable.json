@@ -1,0 +1,23 @@
+{
+  "fixture": {
+    "id": "f07e-citywide-unreachable",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "Absent from the local extract, and the citywide records could not be reached. Unavailable, retryable: this is NOT a not-found."
+  },
+  "data": {
+    "contractVersion": "0.2",
+    "toolCallId": "call_fixture0017",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "lookupParcel",
+    "result": {
+      "status": "unavailable",
+      "reason": "source-unreachable",
+      "retryable": true,
+      "evidenceIds": [
+        "ev_f07e_outcome"
+      ]
+    }
+  }
+}

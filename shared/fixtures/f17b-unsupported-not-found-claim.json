@@ -1,0 +1,19 @@
+{
+  "fixture": {
+    "id": "f17b-unsupported-not-found-claim",
+    "contract": "Claim",
+    "synthetic": true,
+    "description": "A model claims the parcel does not exist, citing f07e: a local miss with the citywide source unreachable. Well-formed, but unsupported."
+  },
+  "data": {
+    "claimId": "clm_f17_overreach",
+    "evidenceIds": [
+      "ev_f07e_outcome"
+    ],
+    "type": "parcel-lookup-outcome",
+    "parcelId": "0109990020",
+    "fiscalYear": 2026,
+    "conclusion": "absent-from-authoritative-source",
+    "availableFiscalYears": []
+  }
+}

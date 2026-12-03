@@ -1,0 +1,59 @@
+{
+  "fixture": {
+    "id": "f15-tool-failure-stream",
+    "contract": "AgentEventStream",
+    "synthetic": true,
+    "description": "A backend failure: the sales tool errors and the investigation fails with a safe code. No stack trace, no provider message."
+  },
+  "data": [
+    {
+      "contractVersion": "0.2",
+      "eventId": "evt_fixture0000",
+      "sessionId": "ses_fixture0001",
+      "investigationId": "inv_fixture0001",
+      "sequence": 0,
+      "emittedAt": "2026-12-02T15:10:00-05:00",
+      "type": "investigation-started",
+      "requestedFiscalYear": 2026,
+      "analysisMode": "historical",
+      "asOf": "2026-12-02"
+    },
+    {
+      "contractVersion": "0.2",
+      "eventId": "evt_fixture0001",
+      "sessionId": "ses_fixture0001",
+      "investigationId": "inv_fixture0001",
+      "sequence": 1,
+      "emittedAt": "2026-12-02T15:10:01-05:00",
+      "type": "tool-started",
+      "toolCallId": "call_fixture0015",
+      "tool": "valueBySales"
+    },
+    {
+      "contractVersion": "0.2",
+      "eventId": "evt_fixture0002",
+      "sessionId": "ses_fixture0001",
+      "investigationId": "inv_fixture0001",
+      "sequence": 2,
+      "emittedAt": "2026-12-02T15:10:02-05:00",
+      "type": "tool-completed",
+      "toolCallId": "call_fixture0015",
+      "tool": "valueBySales",
+      "outcome": "execution-error",
+      "evidenceIds": []
+    },
+    {
+      "contractVersion": "0.2",
+      "eventId": "evt_fixture0003",
+      "sessionId": "ses_fixture0001",
+      "investigationId": "inv_fixture0001",
+      "sequence": 3,
+      "emittedAt": "2026-12-02T15:10:03-05:00",
+      "type": "investigation-failed",
+      "error": {
+        "code": "source-unavailable",
+        "retryable": true
+      }
+    }
+  ]
+}
