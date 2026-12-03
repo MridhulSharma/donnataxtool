@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { Claim } from '../../shared/contracts'
-import { normalizeProse, reviewExplanation, VOCABULARY } from './prose-rules'
+import { normalizeProse, reviewExplanation, SENTENCE_STARTERS, VOCABULARY } from './prose-rules'
 import { claim, f18Abstain, said } from './testkit'
 
 const reasons = (c: Claim) => [...reviewExplanation(c)].sort()
@@ -265,6 +265,58 @@ describe('C-03 rules: the vocabulary closes whole classes, not single phrasings 
   })
 
   it('the published f14 explanation and the f18 abstention prose are inside the vocabulary', () => {
+    expect(reasons(said('clm_f14_position', 'The FY2026 assessment is higher than the top of the range that comparable sales support. This is an estimate, not an appraisal.'))).toEqual([])
+    expect(reasons(f18Abstain('Only two comparable sales were found; three are needed for an estimate.'))).toEqual([])
+  })
+})
+
+describe('C-03 rules: words inside the vocabulary are still bound to their role (Codex review of C-03 v2, fourth round)', () => {
+  it('the three probes are rejected', () => {
+    expect(reasons(said('clm_f14_assessed', 'Your assessment is one dollar.'))).toContain('unsupported-conclusion')
+    expect(reasons(said('clm_f14_assessed', 'The assessed value in dollars is 2026.'))).toContain('unsupported-conclusion')
+    expect(reasons(said('clm_f14_disclaimer', 'You may file.'))).toContain('inappropriate-legal-advice')
+  })
+
+  const NUMBER_WORDS = ['Your assessment is one dollar.', 'The value is two hundred more.', 'The assessment differs by three.']
+  for (const text of NUMBER_WORDS) {
+    it(`a number word that is not counting sales is unconfirmable: "${text}"`, () => {
+      expect(reasons(said('clm_f14_assessed', text))).toContain('unsupported-conclusion')
+    })
+  }
+
+  const DOLLAR_ROLE = ['The assessed value in dollars is 2026.', 'In dollars the assessment is 2025.', 'The amount is 1 in usd.']
+  for (const text of DOLLAR_ROLE) {
+    it(`in a sentence about dollars, every figure must be a typed dollar amount: "${text}"`, () => {
+      expect(reasons(said('clm_f14_assessed', text))).toContain('unsupported-conclusion')
+    })
+  }
+
+  const PERMISSION_OR_INSTRUCTION = ['You may file.', 'You are allowed to file.', 'You are entitled to an abatement.', 'Show the board these sales.', 'May the board agree.']
+  for (const text of PERMISSION_OR_INSTRUCTION) {
+    it(`permission, or a sentence that does not open as a statement, is advice: "${text}"`, () => {
+      expect(reasons(said('clm_f14_disclaimer', text))).toContain('inappropriate-legal-advice')
+    })
+  }
+
+  const BARE_COMPARISONS: [string, string][] = [
+    ['clm_f14_assessed', 'The assessed value exceeds $1,150,000.'],
+    ['clm_f14_assessed', 'The assessed value is lower.'],
+    ['clm_f14_position', 'The assessment is higher.'],
+  ]
+  for (const [id, text] of BARE_COMPARISONS) {
+    it(`a comparison with nothing to compare against is unconfirmable: "${text}"`, () => {
+      expect(reasons(said(id, text))).toContain('unsupported-conclusion')
+    })
+  }
+
+  it('month names are read only inside a date, so "may" outside a date is not a known word', () => {
+    expect(VOCABULARY.has('may')).toBe(false)
+    expect(SENTENCE_STARTERS.has('show')).toBe(false)
+    expect(reasons(said('clm_f14_assessed', 'The assessed value is $1,150,000, as of January 1, 2025.'))).toEqual([])
+    expect(reasons(said('clm_f14_assessed', 'The assessed value is $1.15 million, as of 1 January 2025.'))).toEqual([])
+  })
+
+  it('the published f14 explanation and the abstention prose still pass', () => {
     expect(reasons(said('clm_f14_position', 'The FY2026 assessment is higher than the top of the range that comparable sales support. This is an estimate, not an appraisal.'))).toEqual([])
     expect(reasons(f18Abstain('Only two comparable sales were found; three are needed for an estimate.'))).toEqual([])
   })

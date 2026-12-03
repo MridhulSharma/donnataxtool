@@ -40,6 +40,7 @@ export function normalizeProse(text: string): string {
 const ADVICE: RegExp[] = [
   // Any recommendation addressed to the reader: prose explains a claim, it never directs the homeowner.
   /\byou(?:'d| would)? (?:should|must|need to|ought to|have to|had better|'d better|better|may want to|might want to|could(?!n't| not)|can(?!'t|not| not)|might consider|may consider|may wish to|might wish to)\b/,
+  /\byou(?:'re| are)? (?:may|might|are allowed to|are permitted to|are entitled to|are free to|allowed to|permitted to|entitled to|free to)\b/,
   /\b(?:it is|it's|it would be|it'd be|would be) (?:best|wise|advisable|a good idea|recommended|smart|prudent|sensible|worthwhile)\b/,
   /\bconsider (?:appealing|filing|asking|requesting|applying|seeking|contesting|challenging|hiring|disputing)\b/,
   /\b(?:ask for|request|seek|apply for|file for|pursue|go for|push for) (?:an? |the |your )?(?:abatement|appeal|reduction|refund|exemption|lower (?:assessment|value)|hearing)\b/,
@@ -64,7 +65,7 @@ const ACTION =
 /** Does any sentence instruct the reader to do something? */
 const instructs = (text: string) =>
   text
-    .split(/[.!?;:]/)
+    .split(/[.!?;:](?:\s|$)/)
     .map((sentence) => sentence.trim())
     .some((sentence) => ACTION.test(sentence))
 
@@ -92,7 +93,7 @@ const RESULT =
 const DECIDER = /\b(?:board|atb|appellate tax board|assessors?|assessing department|the city|boston|appeals?|abatements?|case|application|petition|you|your)\b/
 const predicts = (text: string) =>
   text
-    .split(/[.!?;]/)
+    .split(/[.!?;](?:\s|$)/)
     .map((sentence) => sentence.trim())
     .some(
       (sentence) =>
@@ -246,6 +247,23 @@ function contradictsTyped(text: string, claim: Claim): boolean {
     if (!t.counts.has(n)) fail()
   })
 
+  // A number word left over is not counting sales (those were read above). Only an abstention may state its counts
+  // in other words ("three are needed"), and contradictsCountRoles checks those; anywhere else it is unconfirmable.
+  if (claim.type !== 'insufficient-evidence') text = take(text, /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g, fail)
+
+  // In a sentence about dollars, every figure left is a dollar figure, so it must be one of the typed amounts:
+  // "the assessed value in dollars is 2026" does not get to pass because 2026 is also the fiscal year.
+  text = text
+    .split(/(?<=[.!?;])/)
+    .map((sentence) =>
+      /\b(?:dollars?|usd)\b/.test(sentence)
+        ? take(sentence, /(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/g, (m) => {
+            if (!t.money.includes(Number(m[0].replace(/,/g, '')))) fail()
+          })
+        : sentence,
+    )
+    .join('')
+
   // Bare years, then any other figure: each must be one the claim states.
   text = take(text, /\b(1[6-9]\d{2}|20\d{2}|2100)\b/g, (m) => {
     if (!t.years.has(Number(m[1]))) fail()
@@ -273,6 +291,8 @@ function contradictsDirection(text: string, claim: Claim): boolean {
     for (const [d, re] of VERDICT_WORDS) if (re.test(clause)) said.add(d)
     const compared = [...clause.matchAll(COMPARED_WITH)].length > 0
     if (compared && TOGETHER.test(clause)) said.add('within-range')
+    // A comparison with nothing named to compare against ("the assessed value exceeds $1,150,000") is unconfirmable.
+    if (!compared && RELATIVE.some(([, re]) => [...clause.matchAll(re)].length > 0)) said.add('unclear')
     if (compared) {
       for (const [d, re] of RELATIVE) {
         for (const m of clause.matchAll(re)) {
@@ -384,13 +404,38 @@ export const VOCABULARY: ReadonlySet<string> = new Set(
   recent recently nearby similar same different differs
   one two three four five six seven eight nine ten eleven twelve zero none number numbers
   million thousand hundred
-  january february march april may june july august september october november december
-  jan feb mar apr jun jul aug sep sept oct nov dec st nd rd th
+  st nd rd th
   isn't aren't wasn't doesn't don't
   `
     .split(/\s+/)
     .filter(Boolean),
 )
+
+/**
+ * The words a statement may open with: determiners, pronouns, prepositions, nouns of the record, and verbs that only
+ * point at information. Any other opening (a verb such as "show", "may", "drop") makes the sentence an instruction.
+ */
+export const SENTENCE_STARTERS: ReadonlySet<string> = new Set(
+  `
+  a an the this that these those it its there here which what when where why how only also both each every per
+  about above below within between over under in on at for from by with as if so because since until while although
+  though however therefore whether either neither more less most same other another such all any some several few many
+  much no not none you your yours we our us they their them i my he she his her
+  assessed assessment assessments assessor assessors value values valuation valuations market estimated estimate estimates
+  comparable comparables comps sales sale homes home houses house properties property parcel parcels records record
+  city boston fiscal fy taxes tax bill bills deadline deadlines filing abatement abatements application applications
+  residential exemption exemptions leads lead eligibility status board appellate atb appeal appeals timeline milestones
+  milestone data dataset local evidence sources source legal information advice fee fees floor area square condition
+  neighborhood zip prices price dollars amount amounts difference differences recent nearby similar
+  one two three four five six seven eight nine ten eleven twelve zero number numbers
+  confirm check verify see note read compare review first second third actual previous prior current next last today currently
+  `
+    .split(/\s+/)
+    .filter(Boolean),
+)
+
+/** Month-day dates ("January 1, 2025"); read by the date checks, removed before the vocabulary check. */
+const MONTH_DATE = /\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}(?:st|nd|rd|th)?(?:,? \d{4})?|\d{1,2}(?:st|nd|rd|th)? (?:of )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:,? \d{4})?)\b/g
 
 /** Process words: a sentence about these that the guard cannot fully read is treated as an outcome statement. */
 const CASE_PROCESS = /\b(?:board|atb|appellate|assessors?|assessing department|city|boston|appeals?|abatements?|case|application|petition|hearing)\b/
@@ -403,16 +448,24 @@ const CASE_PROCESS = /\b(?:board|atb|appellate|assessors?|assessing department|c
  */
 function outsideVocabulary(text: string): RejectionReason[] {
   const reasons = new Set<RejectionReason>()
-  for (const raw of text.split(/[.!?;:]/)) {
+  for (const raw of text.split(/[.!?;:](?:\s|$)/)) {
     const sentence = raw.trim()
     // A sentence the pattern rules already classify (advice, an instruction, a prediction) keeps their precise reasons.
-    if (ADVICE.some((re) => re.test(sentence)) || instructs(sentence) || PREDICTION.some((re) => re.test(sentence)) || predicts(sentence)) continue
-    const words = sentence.replace(/[^a-z' -]/g, ' ').split(/[\s-]+/).map((w) => w.replace(/^'+|'+$/g, '')).filter(Boolean)
+    if (classified(sentence)) continue
+    const words = sentence
+      .replace(MONTH_DATE, ' ')
+      .replace(/[^a-z' -]/g, ' ')
+      .split(/[\s-]+/)
+      .map((w) => w.replace(/^'+|'+$/g, ''))
+      .filter(Boolean)
+    if (words.length === 0) continue
+    if (!SENTENCE_STARTERS.has(words[0])) {
+      reasons.add('inappropriate-legal-advice') // a statement opens with a determiner, pronoun or noun; anything else instructs
+      continue
+    }
     const unknown = words.filter((w) => !VOCABULARY.has(w))
     if (unknown.length === 0) continue
-    if (!VOCABULARY.has(words[0])) {
-      reasons.add('inappropriate-legal-advice') // an unknown opening word is an instruction ("Drop your appeal")
-    } else if (CASE_PROCESS.test(sentence)) {
+    if (CASE_PROCESS.test(sentence)) {
       reasons.add('inappropriate-legal-advice') // an unreadable statement about the case is an outcome statement
       reasons.add('unsupported-conclusion')
     } else {
@@ -421,6 +474,15 @@ function outsideVocabulary(text: string): RejectionReason[] {
   }
   return [...reasons]
 }
+
+/** A sentence the advice and prediction patterns already classify; later checks leave it to them. */
+const classified = (sentence: string) => ADVICE.some((re) => re.test(sentence)) || instructs(sentence) || PREDICTION.some((re) => re.test(sentence)) || predicts(sentence)
+/** The text without the sentences those patterns classify. */
+const unclassified = (text: string) =>
+  text
+    .split(/(?<=[.!?;:])\s/)
+    .filter((sentence) => !classified(sentence.trim()))
+    .join(' ')
 
 /**
  * The critic's ruling on one claim's prose: the reasons to reject it, or none.
@@ -437,7 +499,7 @@ export function reviewExplanation(claim: Claim): RejectionReason[] {
     reasons.add('unsupported-conclusion')
   }
   if (CERTAINTY.some((re) => re.test(text))) reasons.add('unsupported-conclusion')
-  if (contradictsTyped(text, claim) || contradictsDirection(text, claim) || contradictsCountRoles(text, claim) || misstatesDeadline(text, claim)) {
+  if (contradictsTyped(text, claim) || contradictsDirection(unclassified(text), claim) || contradictsCountRoles(text, claim) || misstatesDeadline(text, claim)) {
     reasons.add('unsupported-conclusion')
   }
   for (const r of outsideVocabulary(text)) reasons.add(r)
