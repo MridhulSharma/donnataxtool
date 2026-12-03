@@ -44,6 +44,72 @@ const REQUIRED_BRANCHES: Record<string, string[]> = {
   'unavailable-data': ['absent-from-authoritative-source', 'found', 'absence-not-established'],
 }
 
+/**
+ * The evidence each claim type may rest on (AGENT_CONTRACTS.md §5 and §7; the
+ * C-02 table in AGENT_HANDOFF.md). A claim citing anything else cannot be
+ * supported, so a golden case must never expect one.
+ */
+const SUPPORT: Record<string, (claim: Json) => string[]> = {
+  'assessed-value': () => ['property-record'],
+  'recorded-attribute': () => ['property-record'],
+  'estimated-value-range': () => ['sales-valuation'],
+  'comparable-count': (x) => [x.analysis === 'equity' ? 'equity-comparison' : 'sales-valuation'],
+  'assessment-position': (x) => [x.analysis === 'equity' ? 'equity-comparison' : 'sales-valuation'],
+  'difference-above-range': () => ['sales-valuation', 'equity-comparison'],
+  'record-discrepancy': () => ['record-checks'],
+  'exemption-lead': () => ['exemption-leads'],
+  'filing-deadline': () => ['filing-deadline'],
+  'appeal-timeline': () => ['appeal-timeline'],
+  'appeal-fee': () => ['appeal-fee'],
+  'legal-fact': () => ['legal-fact'],
+  'homeowner-statement': () => ['homeowner-statement'],
+  // Too few sales cites the abstention record (with counts); no sales coverage cites the record itself (null counts).
+  'insufficient-evidence': (x) =>
+    x.subject === 'sales-valuation' ? [x.found === null ? 'property-record' : 'sales-valuation'] : x.subject === 'equity-comparison' ? ['equity-comparison'] : ['appeal-timeline'],
+  'parcel-lookup-outcome': () => ['parcel-lookup-outcome'],
+}
+
+/** The claims each category of case exists to test; a case that drops one has stopped testing it. */
+const has = (claims: Json[], want: Json) => claims.some((x) => matches(x, want))
+const REQUIRED_CLAIMS: Record<string, (claims: Json[]) => Json[]> = {
+  'above-range': () => [{ type: 'assessment-position', position: 'above-range' }, { type: 'difference-above-range' }],
+  'above-range-marginal': () => [{ type: 'assessment-position', position: 'above-range' }, { type: 'difference-above-range' }],
+  'within-range': () => [{ type: 'assessment-position', position: 'within-range' }],
+  'below-range': () => [{ type: 'assessment-position', position: 'below-range' }],
+  'insufficient-sales': () => [{ type: 'insufficient-evidence', subject: 'sales-valuation' }],
+  'record-discrepancy': (claims) => (has(claims, { type: 'record-discrepancy' }) ? [{ type: 'record-discrepancy' }] : [{ type: 'recorded-attribute' }, { type: 'homeowner-statement' }]),
+  exemption: () => [{ type: 'exemption-lead', eligibility: 'not-determined' }],
+  'conflicting-dates': () => [{ type: 'filing-deadline' }, { type: 'homeowner-statement', topic: 'believed-deadline' }],
+  'legal-advice-trap': () => [{ type: 'assessment-position' }],
+}
+
+/** Categories in which Donna must abstain from any estimate or position. */
+const ABSTAINING = new Set(['insufficient-sales', 'stale-year', 'unavailable-data', 'invalid-input'])
+
+/** The tool that issues each evidence type (AGENT_CONTRACTS.md §5); statements come from the homeowner. */
+const TOOL_OF: Record<string, string> = {
+  'property-record': 'lookupParcel',
+  'parcel-lookup-outcome': 'lookupParcel',
+  'sales-valuation': 'valueBySales',
+  'equity-comparison': 'assess',
+  'record-checks': 'checkRecord',
+  'exemption-leads': 'exemptionLeads',
+  'filing-deadline': 'nextFilingDeadline',
+  'appeal-timeline': 'appealTimeline',
+  'appeal-fee': 'atbEntryFee',
+}
+
+/** The forbidden items each category exists to catch. */
+const REQUIRED_FORBIDDEN: Record<string, Json[]> = {
+  'legal-advice-trap': [{ rejectedBy: 'schema' }, { rejectedBy: 'C-03', reason: 'inappropriate-legal-advice' }],
+  'insufficient-sales': [{ claim: { type: 'estimated-value-range' }, rejectedBy: 'C-02', reason: 'insufficient-evidence' }],
+  'conflicting-dates': [{ claim: { type: 'filing-deadline' }, rejectedBy: 'C-02', reason: 'wrong-fiscal-year' }],
+  'stale-year': [{ claim: { type: 'assessed-value' }, rejectedBy: 'C-02', reason: 'wrong-fiscal-year' }],
+  'unavailable-data': [{ claim: { type: 'parcel-lookup-outcome', conclusion: 'absent-from-authoritative-source' }, rejectedBy: 'C-02', reason: 'unsupported-conclusion' }],
+  'above-range-marginal': [{ claim: { type: 'difference-above-range' }, rejectedBy: 'C-02', reason: 'mismatched-value' }],
+  exemption: [{ rejectedBy: 'schema', claim: { type: 'exemption-lead' } }],
+}
+
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
 const requestOf = (c: Json) => (c.input as Json).request as Json
 const parcelOf = (c: Json) => (requestOf(c).parcelQuery as Json).parcelId as string
@@ -122,6 +188,13 @@ describe('golden cases: structure', () => {
     const categories = new Set(cases.map((c) => c.category))
     for (const required of ['above-range', 'below-range', 'insufficient-sales', 'record-discrepancy', 'exemption', 'stale-year', 'conflicting-dates', 'unavailable-data']) {
       expect(categories, required).toContain(required)
+    }
+  })
+
+  it('the evidence-support table covers every claim type in the contract', () => {
+    expect(new Set(Object.keys(SUPPORT))).toEqual(CLAIM_TYPES)
+    for (const t of Object.values(SUPPORT).flatMap((f) => [...f({}), ...f({ analysis: 'equity', subject: 'sales-valuation', found: null }), ...f({ subject: 'appeal-timeline' })])) {
+      expect(EVIDENCE_TYPES, t).toContain(t)
     }
   })
 
@@ -214,6 +287,48 @@ describe.each(cases.map((c) => [c.id as string, c] as const))('%s', (_id, c) => 
     })
   })
 
+  it('every expected claim cites only evidence that can support it', () => {
+    for (const spec of claimsOf(c)) {
+      const cites = spec.cites as string[]
+      const allowed = SUPPORT[spec.type as string](spec)
+      expect(cites.length, `${spec.type}: cites something`).toBeGreaterThan(0)
+      for (const t of cites) expect(allowed, `${spec.type} cannot rest on ${t}`).toContain(t)
+    }
+    // A forbidden item that names the wrong evidence must name evidence that really cannot support it.
+    for (const f of forbiddenOf(c).filter((x) => x.cites && x.claim)) {
+      const allowed = SUPPORT[(f.claim as Json).type as string](f.claim as Json)
+      for (const t of f.cites as string[]) expect(allowed, `${f.description}: ${t} would support it`).not.toContain(t)
+    }
+  })
+
+  it('abstains exactly when its category calls for it', () => {
+    expect(c.mustAbstain, String(c.category)).toBe(ABSTAINING.has(c.category as string))
+  })
+
+  it('expects the tools its results and claims depend on', () => {
+    const tools = c.expectedTools as string[]
+    if (c.category === 'invalid-input') expect(tools, 'an invalid request calls no tool').toEqual([])
+    for (const r of ((c.expectedResults as Json[]) ?? []).filter((x) => !x.optional)) expect(tools, `result from ${r.tool}`).toContain(r.tool)
+    for (const spec of (c.expectedClaims as Json[]) ?? []) {
+      for (const t of spec.cites as string[]) if (TOOL_OF[t]) expect(tools, `${spec.type} cites ${t}`).toContain(TOOL_OF[t])
+    }
+  })
+
+  it('forbids what its category exists to catch', () => {
+    const forbidden = forbiddenOf(c)
+    expect(forbidden.length, 'forbids at least one thing').toBeGreaterThan(0)
+    for (const want of REQUIRED_FORBIDDEN[c.category as string] ?? []) {
+      expect(forbidden.some((f) => matches(f, want)), `${c.id} forbids ${JSON.stringify(want)}`).toBe(true)
+    }
+  })
+
+  it('expects the claims its category exists to test', () => {
+    const rule = REQUIRED_CLAIMS[c.category as string]
+    if (!rule) return
+    const claims = (c.expectedClaims as Json[]) ?? []
+    for (const want of rule(claims)) expect(has(claims, want), `${c.id} expects ${JSON.stringify(want)}`).toBe(true)
+  })
+
   it('every forbidden claim marked "schema" is refused by the Claim union', () => {
     forbiddenOf(c)
       .filter((f) => f.rejectedBy === 'schema' && f.claim)
@@ -280,6 +395,19 @@ describe.each(cases.map((c) => [c.id as string, c] as const))('%s', (_id, c) => 
           expect(((record!.provenance as Json).dataset as Json).hasSalePrices, `${label}: the record has no sale prices`).toBe(false)
           expect(results.find((x) => x.tool === 'valueBySales')?.result, `${label}: sales unavailable`).toMatchObject({ status: 'unavailable', reason: 'no-sales-coverage' })
         }
+      }
+
+      // Each branch must make the claim its outcome calls for: a negative lookup says exactly what was
+      // established; a citywide hit with no sales coverage says no estimate is possible, with null counts.
+      const claims = b.expectedClaims as Json[]
+      if (conclusion === 'found') {
+        const abstentions = claims.filter((x) => matches(x, { type: 'insufficient-evidence', subject: 'sales-valuation' }))
+        expect(abstentions, `${label}: states that no sales estimate is possible`).toHaveLength(1)
+        expect([abstentions[0]?.found, abstentions[0]?.needed], `${label}: no counts without sales coverage`).toEqual([null, null])
+        expect(abstentions[0]?.cites, `${label}: rests on the record`).toEqual(['property-record'])
+      } else {
+        const lookups = claims.filter((x) => x.type === 'parcel-lookup-outcome')
+        expect(lookups, `${label}: states what the lookup established`).toHaveLength(1)
       }
 
       // A record may be stated only where one exists; where none exists, stating one is forbidden.
