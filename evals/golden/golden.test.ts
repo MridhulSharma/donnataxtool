@@ -34,6 +34,7 @@ import { nextFilingDeadline, parseISO, rollToBusinessDay, toISO } from '../../sr
 import { exemptionLeads } from '../../src/lib/exemptions'
 import { checkRecord } from '../../src/lib/recordCheck'
 import { TUNING, valueBySales } from '../../src/lib/valuation'
+import manifest from '../../src/data/manifest.json'
 import golden from './cases.v0.json'
 
 type Json = Record<string, unknown>
@@ -655,8 +656,37 @@ describe('golden cases: ground truth from Donna at this commit', async () => {
   const local = await loadLocal()
   const sales = await loadSales()
 
-  it('the dataset is the local extract this commit carries', () => {
-    expect(matches(local.vintage, { fy: golden.dataset.fiscalYear, valuationDate: golden.dataset.valuationDate, generated: golden.dataset.generatedOn, zips: golden.dataset.zips })).toBe(true)
+  it('the dataset is the local extract this commit carries, identified by the A-02 manifest', () => {
+    // The mapping is docs/DATA_PROVENANCE.md's (DatasetRef for local evidence, built by A-05).
+    expect(golden.dataset).toEqual({
+      source: 'local-extract',
+      datasetVersion: manifest.datasetVersion,
+      fiscalYear: manifest.coverage.fiscalYear,
+      valuationDate: manifest.coverage.valuationDate,
+      generatedOn: manifest.run.extractedOn,
+      zips: manifest.coverage.zips,
+      hasSalePrices: true,
+    })
+    expect(golden.dataset.datasetVersion).toBe('local-extract.fy2026.r1.4645d8d14a68')
+    expect(matches(local.vintage, { fy: golden.dataset.fiscalYear, valuationDate: golden.dataset.valuationDate, zips: golden.dataset.zips })).toBe(true)
+  })
+
+  it('branch fixtures keep their own synthetic identities, never the real extract\'s', () => {
+    const versions = new Set<string>()
+    const walk = (x: unknown): void => {
+      if (Array.isArray(x)) return x.forEach(walk)
+      if (x && typeof x === 'object') {
+        const o = x as Json
+        if (typeof o.datasetVersion === 'string') versions.add(o.datasetVersion)
+        Object.values(o).forEach(walk)
+      }
+    }
+    for (const c of cases) for (const b of (c.sourceDependent as Json[] | undefined) ?? []) for (const id of (b.fixtures as string[]) ?? []) walk(fixtureById(id)?.data)
+    expect(versions.size).toBeGreaterThan(0)
+    for (const v of versions) {
+      expect(v, v).toMatch(/^synthetic\./)
+      expect(v).not.toBe(golden.dataset.datasetVersion)
+    }
   })
 
   const localCases = cases.filter((c) => !REQUIRED_BRANCHES[c.category as string] && c.category !== 'invalid-input')

@@ -1,21 +1,21 @@
 {
-  "version": "0.2.3",
+  "version": "0.2.4",
   "contractVersion": "0.2",
-  "status": "aligned with shared contracts 0.2 (A-01, PR #4); corrections from docs/AGENT_HANDOFF.md and four independent reviews applied",
+  "status": "aligned with shared contracts 0.2 (A-01, PR #4); corrections from docs/AGENT_HANDOFF.md and four independent reviews applied; dataset identity from the A-02 manifest",
   "baseline": "058b25d",
   "dataset": {
     "source": "local-extract",
-    "datasetVersion": "local-02134.fy2026",
+    "datasetVersion": "local-extract.fy2026.r1.4645d8d14a68",
     "fiscalYear": 2026,
     "valuationDate": "2025-01-01",
-    "generatedOn": "2026-11-15",
+    "generatedOn": "2026-12-03",
     "zips": ["02134"],
     "hasSalePrices": true
   },
   "coverage": "The local extract holds sales for ZIP 02134 only. Donna also reads citywide assessments (analyze-boston-ckan), which carry no sale prices.",
   "privacy": "Parcel IDs only (public assessor records). No names or addresses. Every homeowner message and statement is invented.",
   "conventions": {
-    "dataset": "A DatasetRef for the local extract. datasetVersion is illustrative; A-05 issues the real one.",
+    "dataset": "The DatasetRef for the committed FY2026 local extract, built from src/data/manifest.json as docs/DATA_PROVENANCE.md maps it (A-02): datasetVersion, coverage, and generatedOn = run.extractedOn. Branch fixtures keep their own synthetic identities (synthetic.local-02134.*, synthetic.citywide.*).",
     "expectedResults": "ToolResult per tool: result.status, plus reason/found/needed where the contract has them, and a subset of evidence data that must match exactly.",
     "expectedClaims": "Structured Claim fields that must match, and must equal what Donna computes (or, in a source-dependent branch, what the branch's fixtures say). claimId, evidenceIds and confidence are not pinned; 'cites' names the evidence type the claim must rest on.",
     "forbidden": "Each entry is rejected by C-02 (deterministic) or C-03 (semantic) with the named RejectionReason, or is unrepresentable in the Claim union ('schema').",
