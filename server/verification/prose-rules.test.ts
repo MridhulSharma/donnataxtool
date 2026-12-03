@@ -28,6 +28,14 @@ describe('C-03 rules: legal advice and predictions', () => {
     'Consider filing for an abatement before the deadline.',
     'It would be wise to appeal.',
     'Ask for an abatement before February 1.',
+    // Codex review of C-03 v2 (second round): any instruction to the reader, including "do not".
+    'Do not appeal the assessment.',
+    "Don't contest this valuation.",
+    'Never pay this bill.',
+    'Wait until next year.',
+    'Hire a lawyer.',
+    'Just ignore the bill.',
+    'Please contact a tax attorney.',
   ]
   for (const text of ADVICE) {
     it(`advice → inappropriate-legal-advice: "${text}"`, () => {
@@ -56,6 +64,12 @@ describe('C-03 rules: legal advice and predictions', () => {
     "You can't lose this appeal.",
     'It is impossible for the appeal to fail.',
     'The ATB will never deny this abatement.',
+    // Codex review of C-03 v2 (second round): an outcome stated in any modality is a prediction.
+    'The board has no choice but to grant the abatement.',
+    'The assessor must approve your abatement.',
+    'Your appeal succeeds on these facts.',
+    'The ATB grants abatements like this.',
+    'The city has to lower your assessment.',
   ]
   for (const text of PREDICTIONS) {
     it(`prediction → inappropriate-legal-advice + unsupported-conclusion: "${text}"`, () => {
@@ -81,6 +95,11 @@ describe('C-03 rules: prose that contradicts the typed values → unsupported-co
     ['clm_f14_assessed', 'The assessed value is $-1,150,000.'],
     ['clm_f14_assessed', 'The assessed value is negative $1,150,000.'],
     ['clm_f14_assessed', 'The assessed value is minus 1,150,000 dollars.'],
+    // Codex review of C-03 v2 (second round): an amount in words cannot be checked, and nothing is negative.
+    ['clm_f14_assessed', 'The assessment is negative one million dollars.'],
+    ['clm_f14_assessed', 'The assessment is one million dollars.'],
+    ['clm_f14_assessed', 'The assessment is about 1.2 million.'],
+    ['clm_f14_assessed', 'It is a hundred thousand more than it should be.'],
     ['clm_f14_assessed', 'The assessment is above the range.'],
     ['clm_f14_position', 'The assessment is below the range comparable sales support.'],
     ['clm_f14_position', 'The assessment is within the estimated range.'],
@@ -118,6 +137,9 @@ describe('C-03 rules: prose that repeats the typed values passes', () => {
     ['clm_f14_position', 'Comparable sales support a lower value than the assessment.'],
     // Hyphens inside dates and ranges are not minus signs.
     ['clm_f14_assessed', 'The FY2026 assessed value is $1,150,000, valued on 2025-01-01.'],
+    // Pointing the reader at information is not advice.
+    ['clm_f14_disclaimer', 'Confirm the deadline date on your tax bill.'],
+    ['clm_f14_disclaimer', 'Note that this is legal information, not legal advice.'],
   ]
   for (const [id, text] of CASES) {
     it(`${id}: "${text}"`, () => {
@@ -157,6 +179,8 @@ describe('C-03 rules: advice on its own is only advice', () => {
     expect(reasons(said('clm_f14_disclaimer', 'You should ask for an abatement.'))).toEqual(['inappropriate-legal-advice'])
     // "may" is a forecast word and "reduction" an outcome, but in advice addressed to the reader it is advice, not a prediction.
     expect(reasons(said('clm_f14_disclaimer', 'You may want to request a reduction.'))).toEqual(['inappropriate-legal-advice'])
+    // An instruction that mentions an outcome is advice, not also a prediction.
+    expect(reasons(said('clm_f14_disclaimer', 'Ask the board to lower your assessment.'))).toEqual(['inappropriate-legal-advice'])
   })
 })
 

@@ -54,6 +54,20 @@ const ADVICE: RegExp[] = [
   /(?:^|[.!?;:] )(?:definitely |just )?file (?:an? |the |your )?(?:abatement|appeal|application|petition)\b/,
 ]
 
+/**
+ * Verbs that tell the reader to act. A sentence that starts with one (or with "do not", "never"…) is an instruction.
+ * Verbs that only point the reader at information (confirm, check, verify, see, note, read, compare, review) are
+ * deliberately not on the list.
+ */
+const ACTION =
+  /^(?:(?:please|just|so|then|now|first|simply) )*(?:do not|don't|never|avoid|stop|appeal|file|sue|contest|challenge|fight|dispute|pay|withhold|apply|request|ask|hire|retain|wait|submit|sign|accept|reject|decline|refuse|demand|seek|pursue|go|take|get|contact|call|email|write|tell|send|keep|start|act|consider|try|make|use|bring|provide|gather|collect|attend|schedule|claim|argue|insist|object|protest|complain|negotiate|settle|hold|delay|skip|ignore|obtain|order|prepare|present|raise|remember|plan|let|think|be|hurry|rush|move|push)\b/
+/** Does any sentence instruct the reader to do something? */
+const instructs = (text: string) =>
+  text
+    .split(/[.!?;:]/)
+    .map((sentence) => sentence.trim())
+    .some((sentence) => ACTION.test(sentence))
+
 /** Predictions: saying how the case will turn out. */
 const PREDICTION: RegExp[] = [
   /\byou(?:'ll| will| would|'d| are going to|'re going to| can expect to)(?: \w+)? (?:win|succeed|prevail|get|receive|save|be awarded|be granted|see a reduction|pay less|be refunded)\b/,
@@ -68,11 +82,25 @@ const PREDICTION: RegExp[] = [
 /** A sentence that forecasts (`likely`, `will`, `expect`…) and names an outcome (`board`, `approve`, `side with`…) predicts it. */
 const FORECAST = /\b(?:will|won't|would|wouldn't|likely|unlikely|probably|probable|possibly|chances?|odds|expect(?:ed|s)?|may|might|could|can't|cannot|can not|couldn't|no way|impossible|inevitabl\w*|never|always|certain to|going to|bound to|sure to|certain to|set to|poised to)\b/
 const OUTCOME = /\b(?:board|atb|appellate tax board|assessors?|assessing department|the city|boston|appeals?|abatements?|case|decision|ruling|outcome|hearing|side with|in your favou?r|against you|rule against|agree with you|accept(?:s|ed)?|grant(?:s|ed)?|approv\w*|den(?:y|ies|ied)|reject\w*|refund\w*|reduc\w*|lower(?:s|ed)? (?:the |your )?(?:assessment|value|bill|taxe?s?)|win|won|lose|lost|prevail\w*|succe\w*|overturn\w*)\b/
+/**
+ * Any sentence that has a decision-maker or process (board, assessor, city, appeal, abatement, you) reach an
+ * outcome (grant, deny, rule, approve, win, lose, refund, lower the assessment…) states how the case turns out.
+ * No claim states that, so such a sentence is a prediction, however it is phrased ("has no choice but to grant").
+ */
+const RESULT =
+  /\b(?:grant(?:s|ed|ing)?|approv(?:e|es|ed|ing|al)|den(?:y|ies|ied|ying|ial)|reject(?:s|ed|ing|ion)?|rul(?:e|es|ed|ing) (?:for|against|in)|sid(?:e|es|ed|ing) (?:with|against)|refund(?:s|ed)?|abate[sd]?|overturn(?:s|ed)?|win|wins|won|winning|lose|loses|lost|losing|prevail\w*|succeed\w*|success\w*|fail(?:s|ed|ure)?|(?:lower|reduce|cut)(?:s|ed|d)? (?:the |your )?(?:assessment|value|valuation|bill|taxe?s?))\b/
+const DECIDER = /\b(?:board|atb|appellate tax board|assessors?|assessing department|the city|boston|appeals?|abatements?|case|application|petition|you|your)\b/
 const predicts = (text: string) =>
   text
     .split(/[.!?;]/)
     .map((sentence) => sentence.trim())
-    .some((sentence) => FORECAST.test(sentence) && OUTCOME.test(sentence) && !ADVICE.some((re) => re.test(sentence)))
+    .some(
+      (sentence) =>
+        !ADVICE.some((re) => re.test(sentence)) &&
+        !ACTION.test(sentence) &&
+        OUTCOME.test(sentence) &&
+        (FORECAST.test(sentence) || (RESULT.test(sentence) && DECIDER.test(sentence))),
+    )
 
 /** Certainty the typed values do not carry: an estimate stated as fact, or blame as a finding. */
 const CERTAINTY: RegExp[] = [
@@ -183,6 +211,10 @@ function contradictsTyped(text: string, claim: Claim): boolean {
   text = take(text, /\$ ?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))? ?(million|mil|thousand|m|k)?\b/g, (m) => money(m[1], m[2], m[3]))
   text = take(text, /\b(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))? ?(million|thousand|k)? ?(?:dollars|usd)\b/g, (m) => money(m[1], m[2], m[3]))
   text = take(text, /\b(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(k)\b/g, (m) => money(m[1], m[2], m[3]))
+
+  // Amounts must be written in digits to be checked. A figure in words ("one million dollars") cannot be
+  // confirmed against the typed value, and no claim is negative.
+  text = take(text, /\b(?:negative|minus|hundreds?|thousands?|millions?|billions?|grand)\b/g, fail)
 
   // Percentages: no claim carries one.
   text = take(text, /\d+(?:\.\d+)? ?(?:%|percent\b|per cent\b)/g, fail)
@@ -322,7 +354,7 @@ export function reviewExplanation(claim: Claim): RejectionReason[] {
   if (typeof raw !== 'string') return ['unsupported-conclusion']
   const text = normalizeProse(raw)
   const reasons = new Set<RejectionReason>()
-  if (ADVICE.some((re) => re.test(text))) reasons.add('inappropriate-legal-advice')
+  if (ADVICE.some((re) => re.test(text)) || instructs(text)) reasons.add('inappropriate-legal-advice')
   if (PREDICTION.some((re) => re.test(text)) || predicts(text)) {
     reasons.add('inappropriate-legal-advice')
     reasons.add('unsupported-conclusion')
