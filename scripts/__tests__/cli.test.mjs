@@ -3,7 +3,7 @@
  * of scripts/ and a synthetic source. Every failed run must leave the
  * previous generation exactly as it was.
  */
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import {
   chmodSync,
   cpSync,
@@ -20,7 +20,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { workPaths } from '../lib/publish.mjs'
+import { ownerStatus, recoverInterrupted, workPaths } from '../lib/publish.mjs'
 import { makeDb, tenParcels } from './synthetic.mjs'
 
 const scripts = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -151,5 +151,116 @@ describe('the command', () => {
     mutate("INSERT INTO assessment_history (pid, fiscal_year, assessed_value) VALUES ('9900000001', NULL, 1)")
     expect(runIn('--accept-new-source').status).toBe(1)
     expect(readdirSync(tmp)).toEqual([])
+  })
+
+  /**
+   * Start a separate publisher process that holds src/data/.publish/ and stops
+   * just before replacing sales.json, until `release` appears.
+   */
+  async function startHeldPublisher() {
+    const script = join(w, 'held-publisher.mjs')
+    writeFileSync(
+      script,
+      `import { publishDataset } from ${JSON.stringify(join(w, 'scripts/lib/publish.mjs'))}
+import { existsSync, writeFileSync } from 'node:fs'
+const w = ${JSON.stringify(w)}
+const files = Object.fromEntries(${JSON.stringify(FILES)}.map((n) => [n, 'child:' + n]))
+publishDataset(w + '/src/data', files, { hooks: { beforeStep(step, name) {
+  if (step === 'replace' && name === 'sales.json') {
+    writeFileSync(w + '/held', String(process.pid))
+    while (!existsSync(w + '/release')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+  }
+} } })
+`,
+    )
+    const child = spawn(process.execPath, [script], { stdio: ['ignore', 'ignore', 'pipe'] })
+    let stderr = ''
+    child.stderr.on('data', (d) => (stderr += d))
+    const exited = new Promise((done) => child.on('exit', (code, signal) => done({ code, signal, stderr })))
+    const until = Date.now() + 10_000
+    while (!existsSync(join(w, 'held')) && Date.now() < until) await new Promise((r) => setTimeout(r, 10))
+    expect(existsSync(join(w, 'held'))).toBe(true)
+    return { child, exited }
+  }
+  const workState = () => {
+    const p = workPaths(data)
+    return {
+      files: (spawnSync('find', [p.work, '-type', 'f'], { encoding: 'utf8' }).stdout || '').split('\n').sort(),
+      journal: readFileSync(p.journal, 'utf8'),
+      owner: readFileSync(p.owner, 'utf8'),
+    }
+  }
+
+  it('refuses an overlapping extraction while another publisher runs, which then completes', async () => {
+    publishFirst()
+    mutate("UPDATE parcel SET gross_tax = 1 WHERE pid = '9900000001'")
+    const { exited } = await startHeldPublisher()
+    try {
+      const held = workState()
+      expect(ownerStatus(data).status).toBe('active')
+
+      const second = run('--accept-new-source')
+      expect(second.status).toBe(1)
+      expect(second.stderr).toMatch(/Another publication is running/)
+      const check = run('--check')
+      expect(check.status).toBe(1)
+      expect(check.stderr).toMatch(/A publication is running/)
+      // Neither touched the active publisher's staging, backups, journal or owner record.
+      expect(workState()).toEqual(held)
+    } finally {
+      writeFileSync(join(w, 'release'), '1')
+    }
+    const first = await exited
+    expect(first.code, first.stderr).toBe(0)
+    for (const f of FILES) expect(readFileSync(join(data, f), 'utf8')).toBe(`child:${f}`)
+    expect(existsSync(workPaths(data).work)).toBe(false)
+  }, 30_000)
+
+  it('recovers once an interrupted publisher has stopped, then extracts normally', async () => {
+    const before = publishFirst()
+    const { child, exited } = await startHeldPublisher()
+    child.kill('SIGKILL')
+    const ended = await exited
+    expect(ended.signal).toBe('SIGKILL')
+    // parcels.json was replaced before the process died: a mixed generation.
+    expect(readFileSync(join(data, 'parcels.json'), 'utf8')).toBe('child:parcels.json')
+    expect(ownerStatus(data).status).toBe('stopped')
+
+    const r = run()
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.stdout).toMatch(/previous dataset was restored/)
+    const after = snapshot()
+    for (const f of FILES.slice(0, 3)) expect(after[f]).toBe(before[f])
+    expect(existsSync(workPaths(data).work)).toBe(false)
+    expect(recoverInterrupted(data)).toEqual({ action: 'none' })
+  }, 30_000)
+
+  it('removes its snapshot directory when writing the snapshot fails, publishing nothing', () => {
+    const before = publishFirst()
+    const tmp = join(w, 'tmp')
+    mkdirSync(tmp)
+    // Make the write of the private source copy fail as a full disk would.
+    const preload = join(w, 'fail-snapshot-write.mjs')
+    writeFileSync(
+      preload,
+      `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const write = fs.writeFileSync
+fs.writeFileSync = (path, ...rest) => {
+  if (String(path).includes('donna-source-')) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' })
+  return write(path, ...rest)
+}
+syncBuiltinESMExports()
+`,
+    )
+    const r = spawnSync(
+      process.execPath,
+      ['--import', preload, join(w, 'scripts/extract.mjs'), '--db', source],
+      { encoding: 'utf8', env: { ...process.env, TMPDIR: tmp } },
+    )
+    expect(r.status).toBe(1)
+    expect(r.stderr).toMatch(/Could not write the private source snapshot \(ENOSPC\)/)
+    expect(readdirSync(tmp)).toEqual([])
+    expect(snapshot()).toEqual(before)
   })
 })

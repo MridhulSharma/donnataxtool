@@ -41,12 +41,12 @@
     },
     "implementation": {
       "files": {
-        "scripts/extract.mjs": "66a93123eb88a89eafec453548d29797cf4e49d5891c8977f2f4e7f28887fcb6",
+        "scripts/extract.mjs": "2cecec237b5ce3847a49c08a56635c30ed284ae84d6ec059de65264d02afcdd0",
         "scripts/lib/extract-core.mjs": "47a6ba522b95dfe6f7495d8474fc084da9d6db6a9b505a209febdbad29f783ca",
         "scripts/lib/integrity.mjs": "019b7b4ab81b31edcc91f977dd1f98822894ac08a26bda148a7a633cbac1374b",
         "scripts/lib/provenance.mjs": "523edae9a896ff4782e358bdf1a55a9b2284deb171ce4a69d5a06d51c74434c7",
-        "scripts/lib/publish.mjs": "8670947bec81a10ec0f097cc3c4685a178b046690519ff7cde2a83b8ad8fb9b2",
-        "scripts/lib/source.mjs": "cb6a3ecfb341f719be57d6d3c45c84ed8b1aaab8d65122c7196fab4697e06209"
+        "scripts/lib/publish.mjs": "22c89b489119d93d1e4f5db205e7d7d44b4c35adcf4210736c01155422fa2698",
+        "scripts/lib/source.mjs": "0b6985538dde7db7eeaa212ce7161aa8efc31734f75ef19ff357d98321b7d6ff"
       }
     }
   },
@@ -154,9 +154,9 @@
     }
   },
   "run": {
-    "extractedAt": "2026-12-03T04:27:37.684Z",
+    "extractedAt": "2026-12-03T04:39:32.374Z",
     "extractedOn": "2026-12-02",
-    "gitRevision": "29f7c98023f1074e561f3bb5c446e45edd4f3680",
-    "implementationCommitted": true
+    "gitRevision": "f99a3ab0fea0580eff1c68a2df7bf68e1ba12272",
+    "implementationCommitted": false
   }
 }

@@ -35,3 +35,4 @@ dist-ssr
 
 # An interrupted `npm run data` publication; recovered by the next run.
 src/data/.publish/
+src/data/.publish-acquire-*/

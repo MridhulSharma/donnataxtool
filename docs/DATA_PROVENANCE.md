@@ -68,7 +68,8 @@ and extract another. So the extraction (`scripts/lib/source.mjs`) works like thi
    refused rather than read.
 4. **After extraction, the original is hashed again and its sidecars re-checked.** If
    either changed, the run is refused and nothing is published.
-5. **The copy is always removed**, whether the run publishes or refuses.
+5. **The copy is always removed**, whether the run publishes or refuses, including when
+   writing the copy itself fails (e.g. a full disk).
 
 The audited `02134.db` is a rollback-journal database (header bytes 18–19 are `01 01`)
 with no sidecars, so it is standalone, and its digest is unchanged by this policy.
@@ -159,8 +160,10 @@ A dataset generation is four files: the three payloads and the manifest. They mu
 seen together. A filesystem cannot replace four files in one atomic step, and this
 procedure does **not** claim to. Here is what `scripts/lib/publish.mjs` does:
 
-1. **Lock.** Create `src/data/.publish/`. If it already exists, an earlier publication
-   was interrupted, and that is recovered first (below).
+1. **Acquire.** Write an owner record (process id, host, a random token, start time)
+   into a private directory, then rename that directory to `src/data/.publish/`. The
+   rename either succeeds whole or fails because `.publish/` is already held, so a
+   publisher's `.publish/` carries its owner record from the moment it exists.
 2. **Stage.** Write all four new files into `.publish/staged/`, each flushed to disk.
 3. **Validate.** Read the staged files back from disk, and run every integrity check and
    the manifest check on those bytes.
@@ -170,35 +173,79 @@ procedure does **not** claim to. Here is what `scripts/lib/publish.mjs` does:
    state `replacing`.
 6. **Replace.** Rename each staged file over its live file: the payloads first, the
    manifest last.
-7. **Commit.** Remove `.publish/`.
+7. **Verify.** Read the complete live generation back. It must pass every check and
+   match the staged bytes exactly; if not, the previous generation is restored (as
+   for a failure in step 6).
+8. **Commit.** Record the journal state `committed`. Only from this point may the
+   backups be deleted.
+9. **Release.** Remove `.publish/`, after confirming it still carries this run's token.
 
-**The guarantees:**
+### Journal states and recovery
+
+| State found by recovery | What it means | What recovery does |
+| --- | --- | --- |
+| no journal, or `staging` | no live file was touched | discards the staging |
+| `replacing` | live files may be a mix of generations | restores **every** file from the backup (the previous generation) |
+| `committed` | the new generation is complete and verified | **keeps the new generation** and finishes the clean-up |
+
+The backups are deleted only after `committed` is on disk. So an interruption at any
+point leaves one of two things:
+- the backups, under a journal that says to restore them;
+- a journal that says the new generation is complete.
+
+If a restore step fails (for example, a backup cannot be read yet), the journal stays
+`replacing`. Recovery can then be retried, and it continues the restore.
+
+### Ownership
+
+Recovery runs only when `.publish/`'s owner is known not to be running (`ownerStatus`):
+
+| Owner | Recovery | Why |
+| --- | --- | --- |
+| a live process on this machine | **refused**; nothing is touched | another publication is in progress |
+| an exited process on this machine | allowed | the publication was interrupted |
+| this very process | allowed | publication is synchronous, so it is not running |
+| no owner record | allowed | acquisition always writes the record first, so no running publisher of this code has a `.publish/` without one: it was left by an interrupted run or laid out by hand |
+| an unreadable or malformed record, or another host | **refused**; nothing is touched | ownership is uncertain, so a person must check that nothing is running and remove `.publish/` by hand |
+
+An overlapping `npm run data` therefore stops with "Another publication is running". It
+does not modify the active publisher's staging, backups, journal or owner record, and the
+active publisher completes normally. `--check` stops the same way while `.publish/`
+exists, and never writes. Acquisition directories (`.publish-acquire-<pid>-*`) left by a
+process that has exited are removed by the next run.
+
+### The guarantees
+
 - **A failure before step 6** (in extraction, a check, staging, validation, preflight or
   backup) leaves every live file **byte-for-byte unchanged**.
-- **A failure during step 6** restores **every** live file from its backup before the
-  error is reported. A file that did not exist before is removed. The previous generation
-  is back in place, and nothing is left in `.publish/`.
-- **A crash** (the process is killed, or the power fails) during step 6 leaves
-  `.publish/` and its journal behind. The next `npm run data` restores the previous
-  generation from the backup **before doing anything else**. A crash before step 6 leaves
-  only a staging area, which is discarded. `--check` refuses to run until recovery has
-  happened.
+- **A failure in steps 6–7** restores **every** live file from its backup before the
+  error is reported. A file that did not exist before is removed.
+- **A failure in step 9** (clean-up) leaves the **new** generation live. The command
+  reports a warning, and exits successfully because the dataset is published. The next
+  run finishes the clean-up.
+- **A crash** (the process is killed, or the power fails) leaves `.publish/` behind with
+  its journal and owner record. The next `npm run data`, once the owner is known to have
+  stopped, recovers it by the table above **before doing anything else**.
 - **Each single replacement is atomic.** `rename` within one directory replaces a file
   whole, so no file is ever seen half-written.
 
-**The limits:**
-- The four replacements are **not atomic together**. During step 6, which takes
+### The limits
+
+- **The four replacements are not atomic together.** During steps 6–7, which take
   milliseconds, a reader could see some new files and some old ones. Nothing reads
   `src/data` while the command runs: the app reads it at build time, and the tests read
   it when they run. If a mix were ever left behind, the committed-data tests and
   `--check` would detect it as a digest mismatch.
-- If the restore itself fails (for example, the disk fills during recovery),
-  `.publish/` is kept and the error says so. The next run retries the restore.
-- Durability across a power failure depends on the filesystem honouring `fsync`. Files
-  are flushed, and directories are flushed where the platform allows it.
-- Two simultaneous runs in one checkout are **not supported**. The second run would take
-  the first run's `.publish/` for an interrupted publication and recover it, interfering
-  with the first. Run one extraction at a time.
+- **Liveness is checked by process id on the same machine.**
+  - If the operating system has reused a dead publisher's id for another process, the
+    owner looks alive. Recovery is then refused, which is the safe direction, and a
+    person must remove `.publish/`.
+  - A checkout shared between machines (e.g. over a network filesystem) is not
+    supported; an owner on another host is always treated as uncertain.
+- **Durability across a power failure depends on the filesystem honouring `fsync`.**
+  Files are flushed, and directories are flushed where the platform allows it.
+- **This is a single-publisher, offline tool.** Ownership exists so that an accidental
+  overlap is refused safely, not to coordinate concurrent publishers.
 
 ## Updating the source
 
@@ -426,8 +473,8 @@ The registry itself is not part of A-02.
   across SQLite versions. The `--check` command detects a difference if one appears.
 - A WAL-mode source with committed changes in its `-wal` is refused, not read. A person
   must make a standalone copy first.
-- Publication is restorable, not atomic across the four files (see "Publication and
-  recovery").
+- Publication is restorable, not atomic across the four files. Ownership is judged by
+  process id on one machine (see "Publication and recovery").
 - Non-numeric or non-finite source values in an optional numeric column (e.g. `'N/A'`)
   are still read as missing (`null`), as they were before A-02. Only values that survive
   as numbers are checked for safety.

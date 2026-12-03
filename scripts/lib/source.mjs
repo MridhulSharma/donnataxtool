@@ -86,7 +86,13 @@ export function takeSnapshot(path) {
   const digest = sha256(content)
   const dir = mkdtempSync(join(tmpdir(), 'donna-source-'))
   const copy = join(dir, 'source.db')
-  writeFileSync(copy, content, { mode: 0o600 })
+  try {
+    writeFileSync(copy, content, { mode: 0o600 })
+  } catch (err) {
+    // A failed write (disk full, I/O error) must not leave the copy behind.
+    rmSync(dir, { recursive: true, force: true })
+    throw new SourceError(`Could not write the private source snapshot (${err.code ?? err.message}).`)
+  }
   const size = content.length
   const connections = []
 

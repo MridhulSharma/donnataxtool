@@ -32,7 +32,7 @@ import { fileURLToPath } from 'node:url'
 import { ExtractionError, RULES, RULES_VERSION, extractDataset, sourceQuality } from './lib/extract-core.mjs'
 import { checkManifest, checkPayloads } from './lib/integrity.mjs'
 import { ARTIFACT_NAMES, bostonDay, buildManifest, serialize, sha256, stablePart } from './lib/provenance.mjs'
-import { PublishError, WORK_DIR, publishDataset, recoverInterrupted } from './lib/publish.mjs'
+import { PublishError, WORK_DIR, ownerStatus, publishDataset, recoverInterrupted } from './lib/publish.mjs'
 import { SourceError, takeSnapshot } from './lib/source.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -132,17 +132,22 @@ function main() {
 
   if (existsSync(resolve(OUT_DIR, WORK_DIR))) {
     if (args.check) {
+      const { status } = ownerStatus(OUT_DIR)
       throw new Stop([
-        `An interrupted publication was found (src/data/${WORK_DIR}/).`,
-        'Run `npm run data` to recover the previous dataset first. --check writes nothing.',
+        status === 'active'
+          ? `A publication is running (src/data/${WORK_DIR}/ is held by a live process).`
+          : `An interrupted publication was found (src/data/${WORK_DIR}/).`,
+        'Wait for it, or run `npm run data` to recover it. --check writes nothing.',
       ])
     }
+    // Refuses, touching nothing, if the owner is still running or unknown.
     const { action } = recoverInterrupted(OUT_DIR)
-    console.log(
-      action === 'restored-previous'
-        ? '\n  Recovered an interrupted publication: the previous dataset was restored.'
-        : '\n  Removed an interrupted publication that had not replaced any file.',
-    )
+    const said = {
+      'restored-previous': 'Recovered an interrupted publication: the previous dataset was restored.',
+      'completed-cleanup': 'Finished the clean-up of a publication that had already committed its dataset.',
+      'discarded-staging': 'Removed an interrupted publication that had not replaced any file.',
+    }
+    if (said[action]) console.log(`\n  ${said[action]}`)
   }
 
   /* Source and extraction ---------------------------------------------- */
@@ -246,14 +251,21 @@ function main() {
 
   /* Publish: staged, validated, restorable ------------------------------ */
 
-  publishDataset(
-    OUT_DIR,
-    {
-      ...extraction.bytes,
-      'manifest.json': `${JSON.stringify(manifest, null, 2)}\n`,
-    },
-    { validate: validateGeneration },
-  )
+  let cleanupWarning = null
+  try {
+    publishDataset(
+      OUT_DIR,
+      {
+        ...extraction.bytes,
+        'manifest.json': `${JSON.stringify(manifest, null, 2)}\n`,
+      },
+      { validate: validateGeneration },
+    )
+  } catch (err) {
+    // Committed: the new generation is complete and live; only clean-up is left.
+    if (!(err instanceof PublishError && err.committed)) throw err
+    cleanupWarning = err.message
+  }
 
   const c = extraction.counts
   const withheld = Object.values(c.parcels.withheldForFiscalYear).reduce((a, b) => a + b, 0)
@@ -277,6 +289,7 @@ function main() {
     console.log(`  ${a.name.padEnd(16)} ${(a.bytes / 1024).toFixed(0)} KB  ${a.sha256.slice(0, 16)}…`)
   }
   console.log(`  manifest         ${relative(root, MANIFEST)}`)
+  if (cleanupWarning) console.log(`\n  WARNING: ${cleanupWarning}`)
   console.log('')
 }
 
