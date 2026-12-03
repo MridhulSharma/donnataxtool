@@ -176,7 +176,9 @@ function correspondingFindings(
   const evidence = new Map<string, Evidence>()
   for (const b of result.binding.evidence) {
     const held = frozen(store.get(b.evidenceId))
-    if (!held || held.investigationId !== state.investigationId || contentDigest(held) !== b.digest) return null
+    // A snapshot that matches its digest must also be valid Evidence before anything is checked against it.
+    if (!held || !safeParseContract('Evidence', held).ok) return null
+    if (held.investigationId !== state.investigationId || contentDigest(held) !== b.digest) return null
     evidence.set(b.evidenceId, held)
   }
   // One deterministic finding per claim; an unavailable deterministic layer has none, so it never corresponds.
@@ -236,10 +238,11 @@ async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, ms: numb
  *     rejects (the rejection rests on the prose itself), as the f14 and f12b answer keys do.
  */
 export function createSemanticCritic(options: CriticOptions): SemanticCritic {
-  const timeoutMs = options.timeoutMs ?? 20_000
+  // The default applies only when the option is left out. Any other value must be a positive, finite number of
+  // milliseconds: null, a string or NaN would disable the deadline, so the critic fails closed instead.
+  const timeoutMs: unknown = options.timeoutMs === undefined ? 20_000 : options.timeoutMs
   return async (input) => {
-    // A timeout that is not a positive, finite number of milliseconds would disable the deadline: fail closed.
-    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return UNAVAILABLE
+    if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return UNAVAILABLE
     try {
       // Snapshots first: nothing done after this, by us or the provider, can change what was reviewed.
       const claims = frozen(input.claims)
@@ -257,7 +260,9 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
       const skippedAny = reviewable.length < explained.length
       if (reviewable.length === 0) return UNAVAILABLE
 
-      const version = `c03-0.2.0+${options.provider.version}`
+      const providerVersion: unknown = options.provider.version
+      if (typeof providerVersion !== 'string') return UNAVAILABLE
+      const version = `c03-0.2.0+${providerVersion}`
       if (!VERSION_TAG.test(version)) return UNAVAILABLE
 
       // What the provider sees: copies, and only the evidence C-02 consulted for each claim.
@@ -279,7 +284,10 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
       })
 
       const raw = await withTimeout((signal) => options.provider.review(structuredClone(requests), { signal }), timeoutMs)
-      const parsed = ProviderResponse.safeParse(raw)
+      // Only plain JSON data counts: own fields, no prototypes, getters or other objects. What does not survive a JSON
+      // round trip (inherited verdicts, a cycle, undefined) was never a complete answer.
+      const plain: unknown = JSON.parse(JSON.stringify(raw))
+      const parsed = ProviderResponse.safeParse(plain)
       if (!parsed.success) return UNAVAILABLE
       const verdicts = new Map<string, ProviderVerdict>()
       for (const v of parsed.data.verdicts) {

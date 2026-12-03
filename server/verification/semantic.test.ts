@@ -191,6 +191,16 @@ describe('C-03 refuses a C-02 result that is not for these claims, this investig
     expect(await critic({ claims: [extra], deterministicResult: good as unknown as VerificationResult, store: STORE, caseState: F14_CASE })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
   })
 
+  it('bound evidence that matches its digest but is not valid Evidence → unavailable (Codex review of C-03 v2)', async () => {
+    const bad = clone(evidence('ev_f02_valuation')) as unknown as Json
+    ;(bad as Json).retrievedAt = 'not a time'
+    const badStore: TrustedEvidenceStore = { get: (id) => (id === 'ev_f02_valuation' ? (bad as unknown as (typeof ALL_EVIDENCE)[number]) : STORE.get(id)) }
+    const forged = clone(det()) as unknown as Json
+    for (const b of (forged.binding as Json).evidence as Json[]) if (b.evidenceId === 'ev_f02_valuation') b.digest = contentDigest(bad)
+    expect(safeParseContract('Evidence', bad).ok).toBe(false)
+    expect(await critic({ claims, deterministicResult: forged as unknown as VerificationResult, store: badStore, caseState: F14_CASE })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+  })
+
   it('a case that does not parse as a CaseState → unavailable', async () => {
     const broken = { ...F14_CASE, asOf: 'yesterday' } as unknown as CaseState
     expect(await critic({ claims, deterministicResult: det(), store: STORE, caseState: broken })).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
@@ -259,6 +269,26 @@ describe('C-03 fails closed on any provider problem', () => {
       expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
     })
   }
+
+  for (const timeoutMs of [null, '20', {}] as unknown[]) {
+    it(`a timeout of ${JSON.stringify(timeoutMs)} is not a number of milliseconds, so the critic is unavailable (Codex review of C-03 v2)`, async () => {
+      const det = deterministic({ claims, store: STORE, caseState: F14_CASE })
+      const sem = await createSemanticCritic({ provider: passing(), timeoutMs: timeoutMs as number })({ claims, deterministicResult: det, store: STORE, caseState: F14_CASE })
+      expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+    })
+  }
+
+  it('a response whose verdicts are inherited, not its own, is incomplete (Codex review of C-03 v2)', async () => {
+    const inherited = answering((rs) => Object.create({ verdicts: rs.map((r) => ({ claimId: r.claimId, verdict: 'pass', reasons: [] })) }))
+    const { sem } = await review(claims, F14_CASE, inherited)
+    expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+  })
+
+  it('a provider version that is not a string → unavailable', async () => {
+    const odd = { version: { toString: () => 'mock' } as unknown as string, review: passing().review }
+    const { sem } = await review(claims, F14_CASE, odd)
+    expect(sem).toEqual({ status: 'unavailable', criticVersion: null, findings: [] })
+  })
 
   it('a timeout aborts the provider’s signal', async () => {
     let signal: AbortSignal | undefined
