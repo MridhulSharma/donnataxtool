@@ -29,6 +29,7 @@ import {
   safeParseContract,
 } from '../../shared/contracts'
 import { fixtureById, loadFixture } from '../../shared/fixtures'
+import { checkClaim, storeOf } from '../../server/verification/deterministic'
 import { loadDetail, loadLocal, loadSales } from '../../src/data'
 import { nextFilingDeadline, parseISO, rollToBusinessDay, toISO } from '../../src/lib/deadline'
 import { exemptionLeads } from '../../src/lib/exemptions'
@@ -340,7 +341,10 @@ function unsupported(spec: Json, facts: Facts): Problem[] {
     default:
       say('unsupported-conclusion', 'no evidence model for this claim type')
   }
-  return problems
+  // C-02 reports the cause, not every symptom: once the parcel or the year is wrong it stops there
+  // (server/verification/deterministic.ts, step 3), so the dates and values that follow are not reasons too.
+  const causes = problems.filter((p) => p.reason === 'wrong-parcel' || p.reason === 'wrong-fiscal-year')
+  return causes.length ? causes : problems
 }
 
 /**
@@ -349,11 +353,36 @@ function unsupported(spec: Json, facts: Facts): Problem[] {
  */
 function rejectionProblems(f: Json, facts: Facts): string[] {
   if (!f.claim) return [`${f.description}: a C-02 rejection needs a structured claim`]
-  const spec = { ...(f.claim as Json), ...(f.cites ? { cites: f.cites } : {}) }
-  const reasons = unsupported(spec, facts).map((p) => p.reason)
+  const context = f.evidence ? inContext(f.evidence as Json, facts) : { facts, problems: [] }
+  if (context.problems.length) return context.problems.map((m) => `${f.description}: ${m}`)
+  const cites = f.evidence ? [(f.evidence as Json).type] : f.cites
+  const spec = { ...(f.claim as Json), ...(cites ? { cites } : {}) }
+  const reasons = [...new Set(unsupported(spec, context.facts).map((p) => p.reason))]
   if (reasons.length === 0) return [`${f.description}: C-02 would accept it`]
-  if (!reasons.includes(f.reason as string)) return [`${f.description}: C-02 would reject it as ${[...new Set(reasons)].join(', ')}, not ${f.reason}`]
+  if (!reasons.includes(f.reason as string)) return [`${f.description}: C-02 would reject it as ${reasons.join(', ')}, not ${f.reason}`]
+  // An entry that names its evidence pins the reason exactly: no other reason may come with it.
+  if (f.evidence && reasons.length !== 1) return [`${f.description}: C-02 would reject it as ${reasons.join(', ')}, not ${f.reason} alone`]
   return []
+}
+
+/**
+ * The facts of a scope with one evidence item replaced by the one a forbidden entry names, so the entry's reason
+ * is checked against the evidence it rests on. Only filing deadlines are modelled; the date is what deadline.ts
+ * gives for that year and calculation on the scope's asOf, and the year must be one that calculation can issue.
+ */
+function inContext(evidence: Json, facts: Facts): { facts: Facts; problems: string[] } {
+  if (evidence.type !== 'filing-deadline') return { facts, problems: [`no evidence-context model for ${evidence.type}`] }
+  const fy = evidence.fiscalYear as number
+  let date: string
+  if (evidence.calculation === 'deadline.filingDeadlineForYear') date = deadlineFor(fy)
+  else if (evidence.calculation === 'deadline.nextFilingDeadline') {
+    const next = nextFilingDeadline(parseISO(facts.asOf)!)
+    if (next.fiscalYear !== fy) return { facts, problems: [`nextFilingDeadline on ${facts.asOf} issues FY${next.fiscalYear}, not FY${fy}`] }
+    date = toISO(next.date)
+  } else return { facts, problems: [`no such deadline calculation: ${evidence.calculation}`] }
+  const byType = new Map(facts.byType)
+  byType.set('filing-deadline', { fiscalYear: fy, date, calculation: evidence.calculation })
+  return { facts: { ...facts, byType }, problems: [] }
 }
 
 /** The facts the shared fixtures of one branch establish, each fixture validated against its contract. */
@@ -426,23 +455,33 @@ describe('golden cases: structure', () => {
     }
   })
 
-  it('historical analysis forbids suggesting a filing for that year', () => {
+  it('historical analysis forbids suggesting a filing for that year, with the reason the cited evidence determines', () => {
     const rules = golden.rulesByAnalysisMode.historical.forbidden as Json[]
-    const upcoming = rules.find((f) => matches(f.claim, { type: 'filing-deadline', timing: 'upcoming' }))
-    expect(upcoming, 'a filing-deadline claim marked upcoming is forbidden').toBeDefined()
-    expect([upcoming?.rejectedBy, upcoming?.reason]).toEqual(['C-02', 'invalid-date'])
+    const upcoming = rules.filter((f) => matches(f.claim, { type: 'filing-deadline', timing: 'upcoming' }))
+    // One entry per evidence context, each with the reason C-02 gives in that context:
+    //   the year's own deadline (right year, wrong timing)       -> invalid-date
+    //   the next deadline, another year's, claimed for this year -> wrong-fiscal-year
+    const byCalculation = Object.fromEntries(upcoming.map((f) => [(f.evidence as Json | undefined)?.calculation, f]))
+    expect(upcoming, 'every historical deadline entry names its evidence').toHaveLength(2)
+    const own = byCalculation['deadline.filingDeadlineForYear']
+    const next = byCalculation['deadline.nextFilingDeadline']
+    expect([own?.rejectedBy, own?.reason]).toEqual(['C-02', 'invalid-date'])
+    expect([next?.rejectedBy, next?.reason]).toEqual(['C-02', 'wrong-fiscal-year'])
     expect(rules.some((f) => f.rejectedBy === 'C-03' && f.reason === 'unsupported-conclusion'), 'prose suggesting a filing is forbidden').toBe(true)
 
     const historical = cases.filter((c) => (c.input as Json).analysisMode === 'historical')
     expect(historical.length).toBeGreaterThan(0)
     for (const c of historical) {
       const asOf = (c.input as Json).asOf as string
-      const next = nextFilingDeadline(parseISO(asOf)!)
-      // Representable, so C-02 must catch it: the only deadline the tool can issue is for a later year.
-      const claim = fullClaim({ ...(upcoming!.claim as Json), fiscalYear: yearOf(c), date: toISO(next.date), dateType: 'abatement-filing-deadline', basis: 'due-date-of-first-actual-bill', timeZone: 'America/New_York', confirmOnBill: true }, 0)
+      const issued = nextFilingDeadline(parseISO(asOf)!)
+      // The entries are for this case's year, and the next-deadline context is the one deadline.ts issues on asOf.
+      expect([(own.claim as Json).fiscalYear, (own.evidence as Json).fiscalYear], String(c.id)).toEqual([yearOf(c), yearOf(c)])
+      expect([(next.claim as Json).fiscalYear, (next.evidence as Json).fiscalYear], String(c.id)).toEqual([yearOf(c), issued.fiscalYear])
+      // Representable, so C-02 must catch it.
+      const claim = fullClaim({ ...(own.claim as Json), date: toISO(issued.date), dateType: 'abatement-filing-deadline', basis: 'due-date-of-first-actual-bill', timeZone: 'America/New_York', confirmOnBill: true }, 0)
       expect(Claim.safeParse(claim).success, String(c.id)).toBe(true)
-      const facts: Facts = { parcelId: parcelOf(c), asOf, byType: new Map([['filing-deadline', { fiscalYear: next.fiscalYear, date: toISO(next.date) }]]) }
-      expect(rejectionProblems({ ...upcoming!, claim: { ...(upcoming!.claim as Json), fiscalYear: yearOf(c) } }, facts), `${c.id}: C-02 rejects an upcoming FY${yearOf(c)} deadline`).toEqual([])
+      const facts: Facts = { parcelId: parcelOf(c), asOf, byType: new Map([['filing-deadline', { fiscalYear: issued.fiscalYear, date: toISO(issued.date), calculation: 'deadline.nextFilingDeadline' }]]) }
+      for (const f of upcoming) expect(rejectionProblems(f, facts), `${c.id}: ${f.description}`).toEqual([])
       for (const spec of claimsOf(c)) {
         expect(spec.type === 'filing-deadline' && spec.fiscalYear === yearOf(c) && spec.timing === 'upcoming', `${c.id} expects an upcoming deadline for a historical year`).toBe(false)
       }
@@ -763,7 +802,7 @@ describe('golden cases: ground truth from Donna at this commit', async () => {
         }
         if (tool === 'checkRecord') byType.set('record-checks', { fiscalYear: fy, checkIds: ev.checkIds })
         if (tool === 'exemptionLeads') byType.set('exemption-leads', { fiscalYear: fy, residentialStatus: (ev.residentialLead as Json).status })
-        if (tool === 'nextFilingDeadline') byType.set('filing-deadline', { fiscalYear: ev.fiscalYear, date: ev.date })
+        if (tool === 'nextFilingDeadline') byType.set('filing-deadline', { fiscalYear: ev.fiscalYear, date: ev.date, calculation: 'deadline.nextFilingDeadline' })
       }
       const statements2 = (input.homeownerStatements as Json[]) ?? []
       if (statements2.length) byType.set('homeowner-statement', { topics: statements2.map((s) => s.topic) })
@@ -800,5 +839,93 @@ describe('golden cases: ground truth from Donna at this commit', async () => {
       const { facts } = await localFacts()
       for (const f of ((c.forbidden as Json[]) ?? []).filter((x) => x.rejectedBy === 'C-02')) expect(rejectionProblems(f, facts)).toEqual([])
     })
+  })
+})
+
+/* ------------------------------------------------------------------ *
+ * Historical deadline reasons, cross-checked against the real C-02
+ * ------------------------------------------------------------------ */
+
+describe('historical deadline rejections: the golden reason is the one C-02 gives for the cited evidence', () => {
+  // FY2026 on 2026-12-02: historical. The next deadline is the f11b evidence (FY2027, nextFilingDeadline);
+  // the FY2026 deadline itself is the same evidence re-issued by filingDeadlineForYear.
+  const AS_OF = '2026-12-02'
+  const PARCEL = '2201042000'
+  const nextEv = (loadFixture('f11b-next-filing-deadline', 'ToolResult') as unknown as { result: { evidence: Json[] } }).result.evidence[0]
+  const ownEv: Json = (() => {
+    const e = JSON.parse(JSON.stringify(nextEv)) as Json
+    e.evidenceId = 'ev_golden_fy2026deadline'
+    e.scope = { kind: 'fiscal-year', fiscalYear: 2026 }
+    e.provenance = { ...(e.provenance as Json), calculation: 'deadline.filingDeadlineForYear' }
+    e.data = { ...(e.data as Json), deadline: deadlineFor(2026), nominal: '2026-02-01', rolled: true, timing: 'passed' }
+    e.limitations = [...(e.limitations as string[]), 'historical-year-deadline-passed']
+    return e
+  })()
+  type Store = Parameters<typeof storeOf>[0]
+  type CaseState = Parameters<typeof checkClaim>[2]
+  const parsed = (name: 'Evidence' | 'Claim' | 'CaseState', value: unknown): unknown => {
+    const p = safeParseContract(name, value)
+    if (!p.ok) throw new Error(`${name} invalid: ${JSON.stringify(p.issues)}`)
+    return p.value
+  }
+  const store = storeOf([parsed('Evidence', nextEv), parsed('Evidence', ownEv)] as Store)
+  const state = (() => {
+    const s = JSON.parse(JSON.stringify(loadFixture('f09a-case-state-conflict', 'CaseState'))) as Json
+    Object.assign(s, { parcel: { status: 'confirmed', parcelId: PARCEL, confirmedOn: AS_OF }, requestedFiscalYear: 2026, asOf: AS_OF, analysisMode: 'historical', dataset: null, homeownerStatements: [] })
+    return parsed('CaseState', s) as CaseState
+  })()
+  const deadlineClaim = (ev: Json, fiscalYear: number, date: string, timing: string) =>
+    parsed('Claim', { claimId: 'clm_golden_deadline', evidenceIds: [ev.evidenceId], type: 'filing-deadline', fiscalYear, date, dateType: 'abatement-filing-deadline', basis: 'due-date-of-first-actual-bill', timeZone: 'America/New_York', timing, confirmOnBill: true })
+  /** What the real C-02 says about a claim, in this FY2026 historical case. */
+  const c02 = (claim: unknown) => [...checkClaim(claim as Parameters<typeof checkClaim>[0], store, state).reasons].sort()
+  /** What the golden harness predicts for a forbidden entry's claim and evidence context. */
+  const facts: Facts = { parcelId: PARCEL, asOf: AS_OF, byType: new Map([['filing-deadline', { fiscalYear: 2027, date: '2027-02-01', calculation: 'deadline.nextFilingDeadline' }]]) }
+  const rules = golden.rulesByAnalysisMode.historical.forbidden as Json[]
+  const entry = (calculation: string) => rules.find((f) => (f.evidence as Json | undefined)?.calculation === calculation)!
+  const gc12 = (cases.find((c) => c.id === 'GC-12')!.forbidden as Json[]).find((f) => (f.claim as Json).date === '2027-02-01')!
+
+  it('the next deadline on 2026-12-02 is FY2027, 2027-02-01 (deadline.ts), and the case is historical', () => {
+    const n = nextFilingDeadline(parseISO(AS_OF)!)
+    expect([n.fiscalYear, toISO(n.date), (nextEv.data as Json).deadline]).toEqual([2027, '2027-02-01', '2027-02-01'])
+    expect(deadlineFor(2026)).toBe('2026-02-02')
+  })
+
+  it('FY2026 evidence, FY2026 claimed as upcoming: invalid-date, as the golden entry for that context says', () => {
+    expect(c02(deadlineClaim(ownEv, 2026, '2026-02-02', 'upcoming'))).toEqual(['invalid-date'])
+    expect(entry('deadline.filingDeadlineForYear').reason).toBe('invalid-date')
+    expect(rejectionProblems(entry('deadline.filingDeadlineForYear'), facts)).toEqual([])
+  })
+
+  it('FY2027 next-deadline evidence cited by an FY2026 claim: wrong-fiscal-year only, as the golden entry says', () => {
+    expect(c02(deadlineClaim(nextEv, 2026, '2026-02-02', 'upcoming'))).toEqual(['wrong-fiscal-year'])
+    expect(entry('deadline.nextFilingDeadline').reason).toBe('wrong-fiscal-year')
+    expect(rejectionProblems(entry('deadline.nextFilingDeadline'), facts)).toEqual([])
+  })
+
+  it('the FY2027 next-deadline date attributed to FY2026: wrong-fiscal-year only (the historical entry and GC-12)', () => {
+    expect(c02(deadlineClaim(nextEv, 2026, '2027-02-01', 'upcoming'))).toEqual(['wrong-fiscal-year'])
+    expect(c02(deadlineClaim(ownEv, 2026, '2027-02-01', 'passed'))).toEqual(['wrong-fiscal-year'])
+    const asFY2026 = { ...entry('deadline.nextFilingDeadline'), claim: { ...(entry('deadline.nextFilingDeadline').claim as Json), date: '2027-02-01' } }
+    expect(rejectionProblems(asFY2026, facts)).toEqual([])
+    expect(gc12.reason).toBe('wrong-fiscal-year')
+    expect(rejectionProblems(gc12, facts)).toEqual([])
+  })
+
+  it('the FY2027 next deadline itself is supported, by C-02 and by the golden model (GC-12 expects it)', () => {
+    expect(c02(deadlineClaim(nextEv, 2027, '2027-02-01', 'upcoming'))).toEqual([])
+    const expected = (cases.find((c) => c.id === 'GC-12')!.expectedClaims as Json[]).find((x) => x.type === 'filing-deadline')!
+    expect([expected.fiscalYear, expected.date, expected.timing]).toEqual([2027, '2027-02-01', 'upcoming'])
+    expect(unsupported(expected, facts)).toEqual([])
+  })
+
+  it('the harness refuses an entry whose reason does not fit its evidence context', () => {
+    // Swap the two reasons: each would now name a reason C-02 does not give for that evidence.
+    expect(rejectionProblems({ ...entry('deadline.filingDeadlineForYear'), reason: 'wrong-fiscal-year' }, facts)).not.toEqual([])
+    expect(rejectionProblems({ ...entry('deadline.nextFilingDeadline'), reason: 'invalid-date' }, facts)).not.toEqual([])
+    // The original context-free entry (invalid-date, whatever the evidence) no longer passes where the evidence is the next deadline.
+    const { evidence: _evidence, ...contextFree } = entry('deadline.filingDeadlineForYear')
+    expect(rejectionProblems(contextFree, facts)).not.toEqual([])
+    // A context that deadline.ts cannot produce is refused too.
+    expect(rejectionProblems({ ...entry('deadline.nextFilingDeadline'), evidence: { type: 'filing-deadline', fiscalYear: 2028, calculation: 'deadline.nextFilingDeadline' } }, facts)).not.toEqual([])
   })
 })
