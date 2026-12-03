@@ -25,7 +25,7 @@ shared/
     verification.ts     VerificationResult, binding, rejection reasons, C-02/C-03/A-08 seams
     events.ts           AgentEvent, AgentEventStream, ClientRequest, ApiErrorResponse
     index.ts            public entry: re-exports + safeParseContract / parseContractJson
-  fixtures/             36 synthetic JSON fixtures + index.ts (loadFixture)
+  fixtures/             39 synthetic JSON fixtures + index.ts (loadFixture)
   tests/                contract, audit-regression, fixture, alignment, doc-example
                         and configuration tests
 docs/
