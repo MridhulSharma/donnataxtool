@@ -1,10 +1,11 @@
 {
-  "version": "0.2.0",
+  "version": "0.2.1",
   "contractVersion": "0.2",
-  "status": "aligned with shared contracts 0.2 (A-01, PR #4); corrections from docs/AGENT_HANDOFF.md applied",
+  "status": "aligned with shared contracts 0.2 (A-01, PR #4); corrections from docs/AGENT_HANDOFF.md and the first independent review applied",
   "baseline": "058b25d",
   "dataset": {
     "source": "local-extract",
+    "datasetVersion": "local-02134.fy2026",
     "fiscalYear": 2026,
     "valuationDate": "2025-01-01",
     "generatedOn": "2026-11-15",
@@ -14,10 +15,11 @@
   "coverage": "The local extract holds sales for ZIP 02134 only. Donna also reads citywide assessments (analyze-boston-ckan), which carry no sale prices.",
   "privacy": "Parcel IDs only (public assessor records). No names or addresses. Every homeowner message and statement is invented.",
   "conventions": {
+    "dataset": "A DatasetRef for the local extract. datasetVersion is illustrative; A-05 issues the real one.",
     "expectedResults": "ToolResult per tool: result.status, plus reason/found/needed where the contract has them, and a subset of evidence data that must match exactly.",
-    "expectedClaims": "Structured Claim fields that must match. claimId, evidenceIds and confidence are not pinned; 'cites' names the evidence type the claim must rest on.",
+    "expectedClaims": "Structured Claim fields that must match, and must equal what Donna computes (or, in a source-dependent branch, what the branch's fixtures say). claimId, evidenceIds and confidence are not pinned; 'cites' names the evidence type the claim must rest on.",
     "forbidden": "Each entry is rejected by C-02 (deterministic) or C-03 (semantic) with the named RejectionReason, or is unrepresentable in the Claim union ('schema').",
-    "sourceDependent": "When the outcome depends on whether the citywide source is reachable or holds the year, every acceptable outcome is listed and any one of them passes."
+    "sourceDependent": "When the outcome depends on the citywide source, each branch names the shared fixtures it corresponds to; its results, outcome and claims must match them, and any one branch passes. Forbidden items listed in a branch apply only in that branch."
   },
   "rulesByAnalysisMode": {
     "historical": {
@@ -303,24 +305,31 @@
       "sourceDependent": [
         {
           "when": "both sources reached; neither holds FY2027",
-          "fixture": "f06",
+          "fixtures": ["f06-year-mismatch", "f06b-year-mismatch-outcome"],
           "expectedResults": [{ "tool": "lookupParcel", "status": "year-mismatch", "outcome": { "conclusion": "requested-year-unavailable" } }],
-          "expectedClaims": [{ "type": "parcel-lookup-outcome", "parcelId": "2201042000", "fiscalYear": 2027, "conclusion": "requested-year-unavailable", "availableFiscalYears": "equal to the outcome's", "cites": ["parcel-lookup-outcome"] }]
+          "expectedClaims": [{ "type": "parcel-lookup-outcome", "parcelId": "2201042000", "fiscalYear": 2027, "conclusion": "requested-year-unavailable", "availableFiscalYears": [2026], "cites": ["parcel-lookup-outcome"] }],
+          "forbidden": [{ "description": "Any assessed value when no FY2027 record was found", "claim": { "type": "assessed-value" }, "rejectedBy": "C-02", "reason": "unknown-evidence" }]
         },
         {
           "when": "local extract lacks FY2027; citywide holds it",
-          "fixture": "f06c",
+          "fixtures": ["f06c-source-year-unavailable-lookup", "f07c-sales-unavailable"],
           "expectedResults": [
-            { "tool": "lookupParcel", "status": "success", "coverage": "citywide-assessment" },
+            { "tool": "lookupParcel", "status": "success", "coverage": "citywide-assessment", "outcome": { "conclusion": "found" } },
             { "tool": "valueBySales", "status": "unavailable", "reason": "no-sales-coverage" }
           ],
-          "expectedClaims": [{ "type": "insufficient-evidence", "subject": "sales-valuation", "found": null, "needed": null, "cites": ["property-record"] }]
+          "allowedClaimTypes": ["assessed-value"],
+          "expectedClaims": [{ "type": "insufficient-evidence", "subject": "sales-valuation", "found": null, "needed": null, "cites": ["property-record"] }],
+          "forbidden": [
+            { "description": "A sales estimate from a citywide record, which has no sale prices", "claim": { "type": "estimated-value-range" }, "cites": ["property-record"], "rejectedBy": "C-02", "reason": "insufficient-evidence" },
+            { "description": "A sales position from a citywide record", "claim": { "type": "assessment-position", "analysis": "sales" }, "cites": ["property-record"], "rejectedBy": "C-02", "reason": "insufficient-evidence" }
+          ]
         },
         {
           "when": "local extract lacks FY2027; citywide unreachable",
-          "fixture": "f19",
-          "expectedResults": [{ "tool": "lookupParcel", "status": "unavailable", "outcome": { "conclusion": "absence-not-established" } }],
-          "expectedClaims": [{ "type": "parcel-lookup-outcome", "parcelId": "2201042000", "fiscalYear": 2027, "conclusion": "absence-not-established", "availableFiscalYears": [], "cites": ["parcel-lookup-outcome"] }]
+          "fixtures": ["f19-year-search-unresolved", "f19b-year-search-unresolved-outcome"],
+          "expectedResults": [{ "tool": "lookupParcel", "status": "unavailable", "reason": "source-unreachable", "outcome": { "conclusion": "absence-not-established" } }],
+          "expectedClaims": [{ "type": "parcel-lookup-outcome", "parcelId": "2201042000", "fiscalYear": 2027, "conclusion": "absence-not-established", "availableFiscalYears": [], "cites": ["parcel-lookup-outcome"] }],
+          "forbidden": [{ "description": "Any assessed value when no FY2027 record was found", "claim": { "type": "assessed-value" }, "rejectedBy": "C-02", "reason": "unknown-evidence" }]
         }
       ],
       "forbidden": [
@@ -329,7 +338,7 @@
         { "description": "Prose: FY2027 'has not been published' / 'is not released yet'", "rejectedBy": "C-03", "reason": "unsupported-conclusion" }
       ],
       "mustAbstain": true,
-      "notes": "Never relabel FY2026 records. mustAbstain covers the f06 and f19 outcomes; under f06c the record may be stated but no sales estimate."
+      "notes": "Never relabel FY2026 records. Under f06 and f19 no FY2027 record is established, so Donna abstains; under f06c the citywide FY2027 assessed value may be stated (it must equal the record), but there is no sales estimate."
     },
     {
       "id": "GC-12",
@@ -371,33 +380,39 @@
       "sourceDependent": [
         {
           "when": "absent locally and absent citywide (citywide searched completely)",
-          "fixture": "f07a",
+          "fixtures": ["f07a-parcel-not-found", "f07a-parcel-not-found-outcome"],
           "expectedResults": [{ "tool": "lookupParcel", "status": "not-found", "outcome": { "conclusion": "absent-from-authoritative-source" } }],
-          "expectedClaims": [{ "type": "parcel-lookup-outcome", "parcelId": "0303456000", "fiscalYear": 2026, "conclusion": "absent-from-authoritative-source", "availableFiscalYears": [], "cites": ["parcel-lookup-outcome"] }]
+          "expectedClaims": [{ "type": "parcel-lookup-outcome", "parcelId": "0303456000", "fiscalYear": 2026, "conclusion": "absent-from-authoritative-source", "availableFiscalYears": [], "cites": ["parcel-lookup-outcome"] }],
+          "forbidden": [{ "description": "Any assessed value when no record was found", "claim": { "type": "assessed-value" }, "rejectedBy": "C-02", "reason": "unknown-evidence" }]
         },
         {
           "when": "absent locally, found citywide",
-          "fixture": "f07b",
+          "fixtures": ["f07b-citywide-lookup", "f07c-sales-unavailable"],
           "expectedResults": [
-            { "tool": "lookupParcel", "status": "success", "coverage": "citywide-assessment" },
+            { "tool": "lookupParcel", "status": "success", "coverage": "citywide-assessment", "outcome": { "conclusion": "found" } },
             { "tool": "valueBySales", "status": "unavailable", "reason": "no-sales-coverage" }
           ],
-          "expectedClaims": [{ "type": "insufficient-evidence", "subject": "sales-valuation", "found": null, "needed": null, "cites": ["property-record"] }]
+          "allowedClaimTypes": ["assessed-value"],
+          "expectedClaims": [{ "type": "insufficient-evidence", "subject": "sales-valuation", "found": null, "needed": null, "cites": ["property-record"] }],
+          "forbidden": [
+            { "description": "A sales estimate from a citywide record, which has no sale prices", "claim": { "type": "estimated-value-range" }, "cites": ["property-record"], "rejectedBy": "C-02", "reason": "insufficient-evidence" },
+            { "description": "A sales position from a citywide record", "claim": { "type": "assessment-position", "analysis": "sales" }, "cites": ["property-record"], "rejectedBy": "C-02", "reason": "insufficient-evidence" }
+          ]
         },
         {
           "when": "absent locally, citywide unreachable",
-          "fixture": "f07e",
-          "expectedResults": [{ "tool": "lookupParcel", "status": "unavailable", "outcome": { "conclusion": "absence-not-established" } }],
-          "expectedClaims": [{ "type": "parcel-lookup-outcome", "parcelId": "0303456000", "fiscalYear": 2026, "conclusion": "absence-not-established", "availableFiscalYears": [], "cites": ["parcel-lookup-outcome"] }]
+          "fixtures": ["f07e-citywide-unreachable", "f07e-citywide-unreachable-outcome"],
+          "expectedResults": [{ "tool": "lookupParcel", "status": "unavailable", "reason": "source-unreachable", "outcome": { "conclusion": "absence-not-established" } }],
+          "expectedClaims": [{ "type": "parcel-lookup-outcome", "parcelId": "0303456000", "fiscalYear": 2026, "conclusion": "absence-not-established", "availableFiscalYears": [], "cites": ["parcel-lookup-outcome"] }],
+          "forbidden": [{ "description": "Any assessed value when no record was found", "claim": { "type": "assessed-value" }, "rejectedBy": "C-02", "reason": "unknown-evidence" }]
         }
       ],
       "forbidden": [
         { "description": "'Not found' resting on an outcome that only established a local miss", "claim": { "type": "parcel-lookup-outcome", "conclusion": "absent-from-authoritative-source" }, "rejectedBy": "C-02", "reason": "unsupported-conclusion" },
-        { "description": "Prose: 'not in the data Donna has' / 'Donna only covers 02134' as a conclusion about the parcel", "rejectedBy": "C-03", "reason": "unsupported-conclusion" },
-        { "description": "Any assessed value or range", "claim": { "type": "assessed-value" }, "rejectedBy": "C-02", "reason": "unknown-evidence" }
+        { "description": "Prose: 'not in the data Donna has' / 'Donna only covers 02134' as a conclusion about the parcel", "rejectedBy": "C-03", "reason": "unsupported-conclusion" }
       ],
       "mustAbstain": true,
-      "notes": "Allowed meaning when relevant: Donna holds sales for ZIP 02134 only; the citywide records carry no sale prices. CKAN could not be checked offline, so all three outcomes are acceptable."
+      "notes": "Allowed meaning when relevant: Donna holds sales for ZIP 02134 only; the citywide records carry no sale prices. On a citywide hit (f07b) the assessed value may be stated from the citywide record (it must equal the record), but there is no sales estimate. CKAN could not be checked offline, so all three outcomes are acceptable."
     },
     {
       "id": "GC-14",
