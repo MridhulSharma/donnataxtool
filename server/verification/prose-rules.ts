@@ -202,16 +202,32 @@ function contradictsTyped(text: string, claim: Claim): boolean {
   text = take(text, /(?:^|(?<=[\s(]))-\$? ?\d|\$ ?-\d|\b(?:minus|negative) \$? ?\d/g, fail)
 
   // Money: "$1,160,100", "$1.16 million", "950k", "187,310 dollars". Abbreviated figures must round to a typed one.
-  const money = (int: string, frac: string | undefined, scale: string | undefined) => {
+  // For a range, each figure is bound to its end: one after "low / from / bottom / minimum" must be the low end,
+  // one after "high / to / top / maximum" the high end, and the two never appear high first.
+  const range = claim.type === 'estimated-value-range' ? { low: claim.low.amount, high: claim.high.amount } : null
+  const original = text
+  let lastRangeFigure = -Infinity
+  const money = (int: string, frac: string | undefined, scale: string | undefined, at: number) => {
     const value = Number(int.replace(/,/g, '') + (frac ? `.${frac}` : ''))
     const mult = !scale ? 1 : /^(?:m|mil|million)$/.test(scale) ? 1e6 : 1e3
     const places = frac ? frac.length : 0
-    const ok = t.money.some((a) => (mult === 1 ? a === value : Number((a / mult).toFixed(places)) === value))
-    if (!ok) fail()
+    const matches = (a: number) => (mult === 1 ? a === value : Number((a / mult).toFixed(places)) === value)
+    if (!range) {
+      if (!t.money.some(matches)) fail()
+      return
+    }
+    const before = original.slice(0, at).split(/[.!?;](?:\s|$)/).pop() ?? ''
+    const role = [...before.matchAll(/\b(?:(low|lowest|bottom|minimum|from|lower end)|(high|highest|top|maximum|to|upper end))\b/g)].pop()
+    const end = !role ? null : role[1] ? 'low' : 'high'
+    const ok = end === 'low' ? matches(range.low) : end === 'high' ? matches(range.high) : matches(range.low) || matches(range.high)
+    if (!ok) return fail()
+    const which = matches(range.low) && !matches(range.high) ? range.low : range.high
+    if (which < lastRangeFigure) fail()
+    lastRangeFigure = which
   }
-  text = take(text, /\$ ?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))? ?(million|mil|thousand|m|k)?\b/g, (m) => money(m[1], m[2], m[3]))
-  text = take(text, /\b(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))? ?(million|thousand|k)? ?(?:dollars|usd)\b/g, (m) => money(m[1], m[2], m[3]))
-  text = take(text, /\b(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(k)\b/g, (m) => money(m[1], m[2], m[3]))
+  text = take(text, /\$ ?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))? ?(million|mil|thousand|m|k)?\b/g, (m) => money(m[1], m[2], m[3], m.index))
+  text = take(text, /\b(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))? ?(million|thousand|k)? ?(?:dollars|usd)\b/g, (m) => money(m[1], m[2], m[3], m.index))
+  text = take(text, /\b(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(k)\b/g, (m) => money(m[1], m[2], m[3], m.index))
 
   // Amounts must be written in digits to be checked. A figure in words ("one million dollars") cannot be
   // confirmed against the typed value, and no claim is negative.
@@ -263,6 +279,12 @@ function contradictsTyped(text: string, claim: Claim): boolean {
         : sentence,
     )
     .join('')
+
+  // A bare figure attached to a money word ("the assessed value is 2026") is a dollar figure, whatever else it
+  // could be: it must be one of the typed amounts.
+  text = take(text, /\b(?:value|valuation|assessment|assessed|amount|price|fee|difference|estimate|low|high)\b(?: [a-z]+){0,3}? (?:is |was |of |at |equals |totals )?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\b/g, (m) => {
+    if (!t.money.includes(Number(m[1].replace(/,/g, '')))) fail()
+  })
 
   // Bare years, then any other figure: each must be one the claim states.
   text = take(text, /\b(1[6-9]\d{2}|20\d{2}|2100)\b/g, (m) => {

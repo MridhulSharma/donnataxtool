@@ -321,3 +321,40 @@ describe('C-03 rules: words inside the vocabulary are still bound to their role 
     expect(reasons(f18Abstain('Only two comparable sales were found; three are needed for an estimate.'))).toEqual([])
   })
 })
+
+describe('C-03 rules: each figure is checked against the field it is attached to (Codex review of C-03 v2, fifth round)', () => {
+  // clm_f14_range: $900,000 to $1,000,000.
+  const SWAPPED = [
+    'The estimated range is from a low of $1,000,000 to a high of $900,000.',
+    'The estimated range is $1,000,000 to $900,000.',
+    'The high end of the range is $900,000.',
+    'The low end of the range is $1,000,000.',
+    'Comparable sales support $1,000,000 and $900,000.', // no role words: the order alone shows the ends swapped
+  ]
+  for (const text of SWAPPED) {
+    it(`range ends in the wrong roles are rejected: "${text}"`, () => {
+      expect(reasons(said('clm_f14_range', text))).toContain('unsupported-conclusion')
+    })
+  }
+  const RIGHT = [
+    'The estimated range is $900,000 to $1,000,000.',
+    'The estimated range is from a low of $900,000 to a high of $1,000,000.',
+    'The low end of the range is $900,000.',
+  ]
+  for (const text of RIGHT) {
+    it(`range ends in the right roles pass: "${text}"`, () => {
+      expect(reasons(said('clm_f14_range', text))).toEqual([])
+    })
+  }
+
+  const YEAR_AS_MONEY: [string, string][] = [
+    ['clm_f14_assessed', 'The assessed value is 2026.'],
+    ['clm_f14_assessed', 'The assessment is 2025.'],
+    ['clm_f14_assessed', 'The assessed value of this property is 2026.'],
+  ]
+  for (const [id, text] of YEAR_AS_MONEY) {
+    it(`a bare figure attached to a money word must be a typed amount: "${text}"`, () => {
+      expect(reasons(said(id, text))).toContain('unsupported-conclusion')
+    })
+  }
+})
