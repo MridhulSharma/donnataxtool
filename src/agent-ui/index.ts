@@ -8,6 +8,18 @@
  */
 export { AssistPage } from './AssistPage'
 export { initialState, reduce, reduceAll } from './state'
+export { DEFAULT_INACTIVITY_MS, EventGate } from './transport'
+export type {
+  AgentTransport,
+  AnswerRequest,
+  ServerError,
+  StartRequest,
+  TransportErrorCode,
+  TransportHandlers,
+  TransportSession,
+} from './transport'
+export { defaultAgentUrl, httpTransport, type HttpTransportOptions } from './httpTransport'
+export { recordedTransport, type RecordedOptions, type ScriptItem, type Tick } from './recordedTransport'
 export type {
   Desync,
   DesyncReason,
