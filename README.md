@@ -307,6 +307,8 @@ src/
                 outreach     answers sized for a text message
                 ckan/fields  the citywide client, and the column drift it survives
                 live/local/search/format/ics/clipboard/router/theme
+public/
+  forms/        form128.pdf       the blank State Tax Form 128, filled in the browser
 scripts/        extract.mjs       02134.db -> src/data/*.json and manifest.json
                 lib/              extract-core, integrity, provenance
                 check-source.mjs  watches the city's data for drift
@@ -357,6 +359,16 @@ opens an issue when something needs a person.
 [`docs/DATA_PROVENANCE.md`](docs/DATA_PROVENANCE.md). `npm run data` refuses a new source
 until it is accepted with `--accept-new-source`. Commit the payloads and the manifest in
 `src/data/` together.
+
+### The form itself
+
+`public/forms/form128.pdf` is the official blank form, and `src/lib/packet.ts` fills it by
+field name (`Parcel ID no mapblocklot`, `Applicants opinion of Value`, and so on). If the
+Commonwealth reissues Form 128 with renamed fields, the fill degrades silently: the document
+still downloads, with boxes left empty. `src/lib/__tests__/form128.test.ts` guards against
+that by reading the filled document back and asserting the values landed, so replacing the
+blank PDF means running `npm test` and fixing any field name the suite reports. The signature
+and the opinion of value are left blank by design.
 
 ---
 
