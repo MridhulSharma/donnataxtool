@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-export type Route = 'tool' | 'about' | 'review'
+export type Route = 'tool' | 'about' | 'review' | 'assist'
 
 export interface Location {
   route: Route
@@ -13,6 +13,7 @@ function parse(hash: string): Location {
   const [first, ...rest] = raw.split('/')
   const name = first.toLowerCase()
   if (name === 'about') return { route: 'about', payload: null }
+  if (name === 'assist') return { route: 'assist', payload: null }
   if (name === 'review') return { route: 'review', payload: rest.join('/') || null }
   return { route: 'tool', payload: null }
 }
@@ -36,6 +37,7 @@ const TITLES: Record<Route, string> = {
   tool: 'Massachusetts Property Tax Tool',
   about: 'About — Massachusetts Property Tax Tool',
   review: 'Case review — Massachusetts Property Tax Tool',
+  assist: 'Assisted mode — Massachusetts Property Tax Tool',
 }
 
 let firstRenderDone = false
