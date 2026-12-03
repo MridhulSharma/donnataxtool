@@ -57,7 +57,7 @@ printed or recorded.
 | Algorithms | Sale screening (`L:src/lib/valuation/engine.ts#saleProblems`, `L:src/lib/valuation/engine.ts#validSales`), weighted similarity (`L:src/lib/valuation/engine.ts#compareProperties`), ranking with a widening rule (`L:src/lib/valuation/engine.ts#rankComparables`), median price per square foot with a ±10% minimum range (`L:src/lib/valuation/engine.ts#estimateValue`), ratio analysis (`L:src/lib/valuation/engine.ts#ratioAnalysis`), permit flags (`L:src/lib/valuation/permits.ts#comparablePermitFlags`). |
 | User flow | A four-step worksheet (`L:src/components/Worksheet.tsx`): property and evidence, deadlines, Form 128 preparation, then packet and review. The homeowner can change the selected comparables. A printable packet. Calendar export. |
 | Legal and deadlines | `L:src/lib/legal/officialResources.ts#LEGAL_RULES`, `L:src/lib/legal/officialResources.ts#OFFICIAL_LINKS`, `L:src/lib/legal/officialResources.ts#BOSTON_PUBLISHED_DEADLINES` (`LAST_REVIEWED = 2026-09-27`). Deadlines come from **dates the user enters** (`L:src/lib/deadlines/deadlines.ts#calculateDeadlines`), with Massachusetts holidays and Suffolk County observances (`L:src/lib/deadlines/dates.ts#massachusettsLegalHolidays`, `L:src/lib/deadlines/dates.ts#suffolkObservances`). |
-| Tests | Vitest: `engine.test.ts`, `deadlines.test.ts`, `data.test.ts`, `pilot.test.ts` (real-data integration). Playwright: `L:e2e/level.spec.ts` (full workflow, keyboard, axe at 375/768/1024/1440 px, print, storage, failure recovery). Statically counted: 77 test declarations across the four unit files plus 4 browser tests; `it.each` expands some. **Not run in this audit** (no `node_modules` in the Level checkout, and installing would modify it). |
+| Tests | Vitest: `engine.test.ts`, `deadlines.test.ts`, `data.test.ts`, `pilot.test.ts` (real-data integration). Playwright: `L:e2e/level.spec.ts` (full workflow, keyboard, axe at 375/768/1024/1440 px, print, storage, failure recovery). Statically counted: 77 test declarations across the four unit files plus 4 browser tests; `it.each` expands some. **Not run in this audit** (no `node_modules` in the Level checkout, and installing would modify it); the independent review ran the unit tests, 118/118, under Donna's Vitest (see *Independent review evidence*). |
 | Limitations (its own README) | Allston/02134 only; no dollar adjustments for size, age, condition or time; sale screening does not establish arm's-length status; distances from polygon centres; FY2027 records absent. |
 | Dependencies | 3 runtime (`react`, `react-dom`, `@radix-ui/react-dialog`), 17 dev. |
 
@@ -230,7 +230,11 @@ How to read this:
   arm's-length sales would be flagged.
 - **Name-token overlap is a heuristic.** Level labels it "not proof". Common surname
   tokens produce false positives, and an unrelated buyer who uses a nominee trust is
-  missed. It is still the only related-party signal either project has.
+  missed. It is a signal for review, not proof that a sale was not at arm's length.
+  It is still the only related-party signal either project has.
+- **What the counts show.** They measure how many observations each rule would touch.
+  They do **not** show that excluding those sales improves valuation accuracy. That
+  needs evaluation (reuse plan, A-04 part 2 and A-09 Track A).
 - **Duplicate order.** In this database, none of the 1,052 duplicate groups has a kept
   row that fails the screen while a duplicate passes, so Donna loses no sale today. The
   rule still depends on SQLite's row order for ties, so a rebuilt database could change
@@ -300,6 +304,10 @@ and there is no ground truth here. It does show that the range convention alone 
 decide whether a homeowner is told their assessment is high. That is the central
 question for A-09.
 
+**[Verified]** Neither range is a calibrated predictive interval. Donna's is the
+interquartile spread of adjusted comparable prices; Level's is that spread widened to at
+least ±10%. How often either contains the value is unmeasured.
+
 ### 4.3 Existing validation
 
 **[Verified]**
@@ -311,6 +319,23 @@ question for A-09.
   parcel (`D:src/lib/__tests__/valuation.test.ts`).
 - **Neither** measures predictive accuracy against held-out sales, or how often the true
   value falls inside the range.
+
+### 4.4 What the data can and cannot support for evaluation
+
+**[Verified]** `assessment_history` has four columns: `pid`, `fiscal_year`,
+`assessed_value` and `land_use`. Floor area, condition, remodel year, rooms and
+coordinates exist **only as of the current extract**. 170 parcels in the classes valued
+(CD 115, R1 16, R2 23, R3 16) record a remodel year after 2020.
+
+Holding out sales by date therefore does not reproduce what was knowable at the time:
+an older sale would be valued with characteristics recorded later. With this data:
+
+- a **retrospective sensitivity comparison** is possible, which compares how methods,
+  screens and range conventions behave under current characteristics;
+- a **historical predictive benchmark** is not, because it needs dated characteristic
+  snapshots that the source does not hold.
+
+The reuse plan's A-09 section defines both tracks and their requirements.
 
 ---
 
@@ -453,14 +478,18 @@ rule. None is changed here. Each is for the contract owner to decide.
 | C-6 | ATB date rolled by Rule 1.36 | `TimelineComputed` has `atbPetitionBy` only, with no nominal or rolled pair | A rolled date would replace the earlier one. |
 | C-7 | Manual comparable selection | `valueBySales` takes `{ parcelId, fiscalYear }` only | A homeowner's selection cannot reach the tool; the result would not be the tool's. |
 | C-8 | Screening reasons, similarity reasons, comparable permit flags, tax-bill amounts | no fields in `sales-valuation`; no tax-bill evidence type | Shown in the UI only, not as agent evidence. |
-| C-9 | A provenance hash for the source database | `DatasetRef.datasetVersion` allows `[a-z0-9._:-]{3,128}` | **Compatible**: a version such as `02134.fy2026.sha256-4ec16083…` fits, with no contract change. |
+| C-9 | A provenance record for the dataset | `DatasetRef.datasetVersion` allows `[a-z0-9._:-]{3,128}` | **Compatible**. A source digest alone does not identify the dataset, because different extraction rules give different artifacts from one source. `datasetVersion` should therefore name the **extracted artifact**, backed by a manifest recording source digest, extraction revision, rules version and output digests. A version such as `local-extract.fy2026.r1.<artifact digest prefix>` fits, with no contract change. |
 
 ---
 
 ## 9. Remaining uncertainties
 
-- Level's unit and browser tests were **not run**; the Level checkout has no
-  `node_modules`, and installing would modify it. The counts in §7 are static.
+- This audit did not run Level's tests: the Level checkout has no `node_modules`, and
+  installing would modify it. The independent review recorded below ran its unit tests
+  in a separate workspace. Level's native build and its Playwright browser tests have
+  not been run by either.
+- The A-09 historical predictive benchmark (Track B) is not feasible with the current
+  data (§4.4).
 - The `CM` meaning in §2.2 is inferred from the data pattern, not from a City data
   dictionary.
 - Donna's `02134.db` is not present in the checkout. That Donna's payload was built
@@ -471,6 +500,25 @@ rule. None is changed here. Each is for the contract owner to decide.
 - The valuation comparison in §4.2 covers two parcels. It shows disagreement, not accuracy.
 - Permit free text was scanned for email and phone patterns only; names cannot be
   excluded by pattern.
+
+## Independent review evidence
+
+An independent Codex review of commit `0aac646` reported:
+
+- It independently reproduced the key data findings: the parcel-count explanation, the
+  payload reproduction, and the screening counts.
+- It ran Level's unit tests, **118 of 118 passing**, in a temporary workspace. Those tests
+  ran under **Donna's Vitest 3.2.7**, not the Vitest 5 stack Level's `L:package.json`
+  declares, so the result shows the tests pass under that runner, not under Level's own
+  toolchain.
+- Level's native build and its browser (Playwright) tests were **not** executed.
+
+It also raised four corrections, made in this revision:
+
+1. the A-09 evaluation design (§4.4 and the reuse plan);
+2. Donna's cross-class equity fallback;
+3. consistent evaluation of screening choices;
+4. dataset identity beyond the source digest.
 
 ## Validation note
 

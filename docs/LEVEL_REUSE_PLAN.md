@@ -26,7 +26,7 @@ Everything here is a **recommendation**. Nothing has been implemented, and no co
 | REUSE | the behaviour carries over as it is, re-expressed in Donna's types |
 | ADAPT | the idea carries over, changed to fit Donna's method, data or contracts |
 | KEEP DONNA | Donna's existing behaviour is kept; Level's is not adopted |
-| DEFER | worth doing, but not before agents ship, or not without a contract decision |
+| DEFER | worth doing, but not before agents ship, not without a contract decision, or not before an evaluation shows it helps (marked *pending evaluation*) |
 | EXCLUDE | not to be adopted |
 
 Effort: **S** up to a day, **M** two to four days, **L** one to two weeks.
@@ -39,7 +39,7 @@ Effort: **S** up to a day, **M** two to four days, **L** one to two weeks.
 
 | ID | Level source | Donna equivalent | Level behaviour | Donna behaviour | Material difference | Evidence | Decision | Depends on | Effort | Task | Required validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| D-01 | `L:scripts/export-data.py#export` (`audit_queries`), `L:docs/AUDIT.md` | `D:scripts/extract.mjs#main` | records the source hash (in prose), table counts and 13 quality counts | prints counts to the console; persists nothing; no hash | Donna's payload cannot be tied to its input | audit §2.1, §2.3 | **ADAPT**: the extract writes a provenance manifest: source SHA-256, table row counts, quality counts, exclusion counts (incl. the 144 `CM` rows), filter constants, generated date | — | M | A-02 | the manifest reproduces the audit §2 figures; the extract fails when the database hash differs from the expected one unless explicitly overridden |
+| D-01 | `L:scripts/export-data.py#export` (`audit_queries`), `L:docs/AUDIT.md` | `D:scripts/extract.mjs#main` | records the source hash (in prose), table counts and 13 quality counts | prints counts to the console; persists nothing; no hash | Donna's payload cannot be tied to its input | audit §2.1, §2.3 | **ADAPT**: the extract writes a provenance manifest that identifies both the source and the **extracted artifact**: source identity and content digest, extraction implementation revision, rule/configuration version, output file digests, fiscal-year and geographic coverage, extraction timestamp, and the quality-audit results (incl. the 144 `CM` exclusions). See the A-02 plan | — | M | A-02 | the manifest reproduces the audit §2 figures; re-running the same rules on the same source gives the same artifact digests; a changed rule or source changes the dataset version |
 | D-02 | — | `D:scripts/extract.mjs#main` (`WHERE total_value > 0`) | keeps all 4,428 parcels | keeps 4,284 | 144 zero-value `CM` records | audit §2.2 | **KEEP DONNA**, and document it | D-01 | S | A-02 | the manifest states 144 excluded with the reason; a test pins the count |
 | D-03 | `L:src/lib/pilot.test.ts` | `D:shared/tests/alignment.test.ts` | asserts count, per-parcel history alignment, no PII field names, no NaN | asserts id format and valuation date only | Donna has no data-integrity suite | audit §7 | **ADAPT** into a Donna data-integrity test, using Donna's figures (4,284, not 4,428) | D-01 | S | A-02 | the test fails on a doctored payload (wrong count, NaN, a name field, a mismatched FY) |
 | D-04 | `L:CLAUDE.md` (privacy rule), `L:scripts/export-data.py#export` (permit fields) | `D:scripts/extract.mjs#main` (permit `x`) | no permit free text | 120 characters of free text on 3,963 permits | possible PII in free text | audit §2.4 | **ADAPT**: drop the free text, or replace it with a reviewed, structured description; record the decision in the manifest | D-01 | S | A-02 | a test asserts no free-text permit field ships, or a documented review if it is kept |
@@ -54,11 +54,11 @@ Effort: **S** up to a day, **M** two to four days, **L** one to two weeks.
 
 | ID | Level source | Donna equivalent | Level behaviour | Donna behaviour | Material difference | Evidence | Decision | Depends on | Effort | Task | Required validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| S-01 | `L:scripts/export-data.py#name_tokens` | `D:scripts/extract.mjs#screenSale` | flags grantor/grantee token overlap; names never shipped | no related-party signal | 125 of 2,187 arm's-length sales (10 since 2023) | audit §3.2 | **ADAPT** at extraction, as a reason; names never leave the script | D-01 | S | A-04 | no name in any payload (D-03); counts in the manifest; a false-positive sample reviewed by a person |
-| S-02 | `L:src/lib/valuation/engine.ts#saleProblems` (price per sq ft) | `D:scripts/extract.mjs#screenSale` | rejects outside $100–$2,500 per current sq ft | none | 483 all-time, 9 since 2023; biased against old sales | audit §3.2 | **ADAPT**, restricted to sales inside the training window (`TUNING.trainingYears`) and measured by A-09 before it changes any verdict | A-09 harness | S | A-04 | A-09 reports the effect on ranges |
-| S-03 | `L:src/lib/valuation/engine.ts#saleProblems` (> $20M) | `D:scripts/extract.mjs#screenSale` | rejects | none | 6 sales (2 since 2023) | audit §3.2 | **REUSE** | — | S | A-04 | a unit test at $20,000,000 and $20,000,001 |
-| S-04 | `L:src/lib/deadlines/dates.ts#isValidIsoDate` | `D:scripts/extract.mjs#main` (date regex) | strict calendar validation | prefix only | 0 invalid dates today | audit §3.1 | **ADAPT** with Donna's `D:src/lib/deadline.ts#parseISO` | — | S | A-04 | a test with `2024-02-30` |
-| S-05 | `L:src/lib/valuation/engine.ts#validSales` | `D:scripts/extract.mjs#main` (dedupe) | deterministic order | ties unordered; dedupe before screening | no loss today; order-dependent | audit §3.2 | **ADAPT**: deterministic order (e.g. `sale_id`), and prefer a passing copy | — | S | A-04 | a test where the failing copy comes first |
+| S-01 | `L:scripts/export-data.py#name_tokens` | `D:scripts/extract.mjs#screenSale` | rejects sales whose grantor and grantee share a name token; names never shipped | no related-party signal | 125 of 2,187 arm's-length sales (10 since 2023) share a token: a count of affected sales, not evidence that excluding them helps | audit §3.2 | **ADAPT as a review signal only**: compute the overlap at extraction (names never leave the script) and record it as a non-excluding flag. Name overlap is not proof that a sale is not arm's length. Using it to **exclude** sales is **DEFER, pending evaluation** (A-09 Track A) | D-01 | S | A-04 | no name in any payload (D-03); flag counts in the manifest; a person reviews a sample of flagged sales |
+| S-02 | `L:src/lib/valuation/engine.ts#saleProblems` (price per sq ft) | `D:scripts/extract.mjs#screenSale` | rejects outside $100–$2,500 per current sq ft | none | 483 all-time, 9 since 2023; biased against old sales because the area is today's | audit §3.2 | **DEFER, pending evaluation**: Level's bounds are not adopted as they stand; candidate bounds (Level's, and data-derived alternatives) are compared in A-09 Track A before any is used | A-09 Track A | S | A-04 | a Track A report of the effect on ranges, abstentions and flags |
+| S-03 | `L:src/lib/valuation/engine.ts#saleProblems` (> $20M) | `D:scripts/extract.mjs#screenSale` | rejects | none | 6 sales (2 since 2023) | audit §3.2 | **DEFER, pending evaluation**: a ceiling is a screening choice, not an integrity fix, and Level's figure is not adopted automatically | A-09 Track A | S | A-04 | a Track A report; if adopted, unit tests at the chosen boundary |
+| S-04 | `L:src/lib/deadlines/dates.ts#isValidIsoDate` | `D:scripts/extract.mjs#main` (date regex) | strict calendar validation | prefix only | 0 invalid dates today | audit §3.1 | **ADAPT** (data-integrity fix; no evaluation needed) with Donna's `D:src/lib/deadline.ts#parseISO` | — | S | A-04 | a test with `2024-02-30` |
+| S-05 | `L:src/lib/valuation/engine.ts#validSales` | `D:scripts/extract.mjs#main` (dedupe) | deterministic order | ties unordered; dedupe before screening | no loss today; order-dependent | audit §3.2 | **ADAPT** (data-integrity fix; no evaluation needed): deterministic order (e.g. `sale_id`), and prefer a passing copy | — | S | A-04 | a test where the failing copy comes first |
 | T-05 | `L:src/lib/deadlines/deadlines.ts#calculateDeadlines` (`extensionAgreed`) | — | a written extension stops inferred dates | not represented | Donna could show a deemed-denial date that an extension moved | audit §5.1 | **ADAPT**, after legal verification; **contract decision needed** (C-3) | contract decision | M | A-03 | tests: with an extension, no inferred date |
 | T-06 | `L:src/lib/deadlines/dates.ts#massachusettsLegalHolidays`, `L:src/lib/deadlines/dates.ts#suffolkObservances`, `L:src/lib/deadlines/dates.ts#applyBusinessDayRule` | `D:src/lib/deadline.ts#rollToBusinessDay` | rolls holidays; Suffolk warnings with a safer date | weekends only | rolling moves dates later | audit §5.2 | **ADAPT as information only**: keep the earlier date operative; add a holiday or observance warning; holiday list verified into `legal.ts`; **contract decision needed** (C-2) | legal verification | M | A-03 | holiday tests for each year shown; the operative date never later than today's rule |
 | T-07 | `L:src/lib/deadlines/deadlines.ts#calculateDeadlines` (warnings) | `D:src/lib/caseTrack.ts#caseStatus` | warns of a filing date after the deadline, and a bill year that differs from the FY | neither | missed warnings | audit §5.1 | **ADAPT** | T-04 | S | A-03 | tests for both warnings |
@@ -66,7 +66,7 @@ Effort: **S** up to a day, **M** two to four days, **L** one to two weeks.
 | T-09 | `L:src/lib/deadlines/deadlines.test.ts` (arithmetic) | `D:src/lib/__tests__/deadline.test.ts` | month-end clamp, leap day, invalid dates | mostly covered | a few extra cases | audit §7 | **ADAPT** the arithmetic cases only, not the legal ones | — | S | A-03 | — |
 | E-01 | `L:src/lib/data.ts#normalizeAddress`, `L:src/lib/data.ts#searchIndex` | `D:src/lib/local.ts#searchLocal` | normalised suffixes; whole-token numbers | substring | "59 Brighton Avenue" finds 0 in Donna | audit §6 | **ADAPT** inside the `lookupParcel` adapter and the search console | — | S | A-05 | the audit §6 query table as tests |
 | E-02 | `L:src/components/Worksheet.tsx` (complexity flags) | `D:src/lib/referral.ts#buildReferral` | flags multi-unit or complex types, limited evidence, recent remodel, comparable permits | referral text | Level escalates more cases to a person | audit §1.1 | **ADAPT** as referral prompts (UI and referral text only; no new claim type) | — | S | Mridhul / A-08 | copy review; the disclaimer and navigator path unchanged |
-| V-01 | `L:src/lib/valuation/engine.ts#estimateValue`, `L:src/lib/valuation/engine.ts#rankComparables` | `D:src/lib/valuation.ts#valueBySales` | unadjusted median ppsf, ±10% minimum | regression-adjusted, interquartile range | verdicts differ on `2201050000` | audit §4.2 | **DEFER** as a **challenger baseline in A-09**; do not replace | A-09 | M | A-09 | the A-09 plan below |
+| V-01 | `L:src/lib/valuation/engine.ts#estimateValue`, `L:src/lib/valuation/engine.ts#rankComparables` | `D:src/lib/valuation.ts#valueBySales` | unadjusted median ppsf, ±10% minimum | regression-adjusted, interquartile range | verdicts differ on `2201050000` | audit §4.2 | **DEFER** as a **comparison estimator in A-09 Track A**; do not replace. Disagreement is not evidence of accuracy | A-09 | M | A-09 | the A-09 plan below |
 
 ### P2: optional or deferred
 
@@ -76,7 +76,7 @@ Effort: **S** up to a day, **M** two to four days, **L** one to two weeks.
 | S-07 | `L:src/lib/valuation/engine.ts#saleProblems` (all reasons) | `D:src/lib/types.ts#Sale` (`note`) | every reason kept | one note | **DEFER** | display only; not carried in `sales-valuation` (C-8) | A-04 (later) |
 | S-08 | `L:src/lib/valuation/engine.ts#rankComparables` (`landUseDesc` gate) | `D:src/lib/valuation.ts#buildObservations` | same description required | same class only | **DEFER** to A-09 | only `R3` has two descriptions among residential classes | A-09 |
 | V-02 | `L:src/components/Worksheet.tsx` (manual selection) | — | the homeowner chooses comps | none | **DEFER** | not representable in the tool contract (C-7); risks a result that is not the tool's | later UI task |
-| V-03 | `L:src/lib/valuation/engine.ts#ratioAnalysis` | `D:src/lib/assess.ts#assess` | ratio median from ≥ 3 sales | equity comparison with stronger guards | **EXCLUDE** | supports only the high-bar ground; Donna's version is stricter | — |
+| V-03 | `L:src/lib/valuation/engine.ts#ratioAnalysis` | `D:src/lib/assess.ts#assess` | ratio median from ≥ 3 sales | equity comparison: same class first, with a disclosed cross-class fallback; same area measurement; size, age and distance bands; minimum 5; 1.1 band | **EXCLUDE** | supports only the high-bar ground; Donna's comparison already covers the supporting-material role with more guards and discloses when it widens | — |
 | V-04 | `L:src/lib/valuation/engine.ts#estimateValue` (quality label) | `D:src/lib/confidence.ts#scoreConfidence` | Limited / Moderate / Strong | four levels with factors | **KEEP DONNA**; calibrate in A-09 | the contract pins `scoreConfidence` | A-09 |
 | V-05 | `L:src/lib/valuation/permits.ts#comparablePermitFlags` | — | flags comps with recent significant permits | none | **DEFER** | no field in `sales-valuation` (C-8); useful as a UI note | later |
 | E-03 | `L:src/types/data.ts#TaxBill` | `D:src/lib/types.ts#Property` (`gt`, `ex`) | bill amounts incl. residential exemption | gross tax and exemption flag | **DEFER** | no evidence type (C-8) | later |
@@ -94,7 +94,13 @@ These must survive every downstream task unchanged in behaviour:
 
 - `D:src/lib/valuation.ts#valueBySales` and `D:src/lib/valuation.ts#fitMarketModel`: measured adjustments,
   credibility gates, the stated fallback, and "high only above the top of the range".
-- `D:src/lib/assess.ts#assess`: same class, same area measurement, minimum 5, 1.1 band.
+- `D:src/lib/assess.ts#assess`: same area measurement, ±25% area, ±15 years, 1 mile,
+  minimum 5, 1.1 noise band. It searches the subject's own land-use class first. When that
+  finds fewer than 5, `D:src/lib/assess.ts#findComps` is re-run **across classes**
+  (`widen: true`). The wider pool is used only if it is larger, and the result says so in
+  `criteria.widened`. The A-01 mapping carries that as `classWidened`, with the mandatory
+  `class-widened` limitation (`D:docs/AGENT_TOOL_MAPPING.md`). Preserve the fallback, its
+  disclosure and the mapping together.
 - `D:src/lib/legal.ts`: the single legal source, including `D:src/lib/legal.ts#atbEntryFee`.
 - `D:src/lib/deadline.ts`: Boston time, the 5:00 pm cut-off, filing-date counting, no
   projected dates in the agent path.
@@ -117,9 +123,27 @@ These must survive every downstream task unchanged in behaviour:
   the per-parcel fiscal-year check; the permit privacy rule.
 - **Donna functionality to preserve:** the fiscal-year refusal, the `total_value > 0`
   filter, `areaSrc`, the payload shape and dynamic imports, no owner names.
-- **Contract mapping:** `DatasetRef` (`local-extract`): `datasetVersion` carries the
-  source digest, e.g. `02134.fy2026.sha256-4ec160834d41`; `generatedOn` from the
-  manifest; `zips` as today. No contract change (C-9).
+- **Manifest contents.** A source digest alone does not identify a dataset: the same
+  database run through different rules yields different artifacts. The manifest
+  records:
+
+  | Field | Example / purpose |
+  | --- | --- |
+  | Source identity | `02134 pilot SQLite`, the file name and where it came from |
+  | Source content digest | SHA-256 of the database (`4ec16083…` today) |
+  | Extraction implementation revision | the git commit of `scripts/extract.mjs`, and the script's own SHA-256 (so uncommitted edits show) |
+  | Rule / configuration version | an explicit `rulesVersion`, plus the constants it covers (`NOMINAL_PRICE_CEILING`, `PERMIT_YEARS`, the screening rules, the `total_value > 0` filter) |
+  | Output artifact identity and digest | each of `parcels.json`, `sales.json` and `details.json` with its SHA-256, and a combined digest |
+  | Coverage | fiscal year, valuation date, ZIPs |
+  | Extraction timestamp | when it ran (kept in the manifest, not in the hashed payloads, so identical extractions hash identically) |
+  | Quality-audit results | table counts, the quality queries, exclusion counts per reason |
+
+- **Contract mapping:** `DatasetRef` (`local-extract`). `datasetVersion` names the
+  **dataset artifact**, not the source: for example
+  `local-extract.fy2026.r1.<first 12 hex of the combined artifact digest>`, which is
+  backed by the manifest. `generatedOn` comes from the manifest's timestamp and `zips`
+  from its coverage. This fits the existing `DatasetVersion` pattern, so contract
+  version 0.2 is unchanged (C-9).
 - **Dependencies:** none. It goes first.
 - **Required tests:**
   - the manifest's counts equal a recount;
@@ -129,11 +153,12 @@ These must survive every downstream task unchanged in behaviour:
   - no non-finite numbers;
   - no permit free text, or a recorded review.
 - **Acceptance criteria:**
-  - rebuilding from the same database is byte-identical apart from `generated`;
+  - rebuilding with the same source, revision and rules reproduces the same artifact digests;
+  - a change of source, extraction revision or rules changes the dataset version;
   - a different database is refused unless explicitly overridden;
   - the audit §2 figures are reproduced from the manifest.
 - **Open questions:**
-  - Where does the expected hash live?
+  - Where does the expected source digest live, and who updates it?
   - Is `02134.db` ever committed? (Level forbade it.)
   - Keep or drop permit text?
 
@@ -186,12 +211,17 @@ These must survive every downstream task unchanged in behaviour:
 - **Files to modify:** `D:scripts/extract.mjs#screenSale` and the sales loop, the
   manifest (counts per reason), extract tests. `D:src/lib/valuation.ts` is **not**
   changed.
-- **Level components to adapt:**
-  - the related-party flag (S-01), computed in the script;
-  - price-per-sq-ft bounds within the training window (S-02);
-  - the $20M ceiling (S-03);
-  - strict dates (S-04);
-  - deterministic, screen-aware dedupe (S-05).
+- **Two parts, kept separate:**
+  1. **Data-integrity fixes**, which need no evaluation: strict date validation (S-04)
+     and deterministic, screen-aware dedupe (S-05). Also recording the name-overlap
+     signal (S-01) as a non-excluding flag, so it can be evaluated and reviewed.
+  2. **Screening choices**, which need evaluation: excluding on name overlap (S-01),
+     price-per-sq-ft bounds (S-02) and a price ceiling (S-03). None is adopted from Level
+     automatically. Each is a switch in the A-09 Track A harness, and is adopted only if
+     its report supports it.
+
+  The counts in audit §3.2 show how many sales each rule would touch. They do not show
+  whether excluding those sales makes valuations more accurate.
 - **Donna functionality to preserve:**
   - the existing reasons;
   - `rank_keep` and confidence handling;
@@ -201,7 +231,7 @@ These must survive every downstream task unchanged in behaviour:
   - Screening changes which sales are eligible; `sales-valuation`'s shape is unchanged.
   - Reasons stay in the UI (`excluded`), not in agent evidence (C-8).
   - Fixtures are synthetic and unaffected.
-- **Dependencies:** A-02 (manifest and integrity tests); the A-09 harness for S-02.
+- **Dependencies:** part 1 on A-02 only. Part 2 on the A-09 Track A harness (which does not depend on A-04).
 - **Required tests:**
   - each rule at its boundary;
   - no name in any payload;
@@ -210,7 +240,7 @@ These must survive every downstream task unchanged in behaviour:
 - **Acceptance criteria:**
   - every excluded sale has a reason;
   - counts match the manifest;
-  - A-09 reports the effect of the new rules on ranges and verdicts before they ship;
+  - no screening choice ships without a Track A report on its effect on ranges, abstentions and flags;
   - no change to `valueBySales`.
 - **Open questions:**
   - What is the acceptable false-positive rate for the name-token rule, and who reviews the sample?
@@ -242,63 +272,144 @@ These must survive every downstream task unchanged in behaviour:
   - a lookup for a `CM` main record returns an outcome, not an error.
 - **Acceptance criteria:**
   - every tool output parses under 0.2;
-  - the evidence `datasetVersion` names the source digest;
+  - the evidence `datasetVersion` is the manifest-backed artifact version from A-02;
   - no adapter computes a figure the core does not.
 - **Open questions:**
   - Should a search for a condo building (`CM`) point to its units?
   - Where does the backend run, given the `import.meta.env` shim noted in the mapping doc?
 
-### A-09: valuation benchmark
+### A-09: valuation evaluation
 
-- **Proposal:** an offline, reproducible benchmark that measures, not ranks, the
-  estimators on Donna's own sales. It is not an ML replacement for `valueBySales`.
-  - **Design:** rolling-origin, out-of-time evaluation. For each valuation date
-    January 1 of 2020–2025, take arm's-length sales in the following 6–12 months as
-    held-out targets. Value each target's parcel using only sales before that date,
-    and compare against its time-adjusted sale price.
-  - **Estimators:**
-    1. Donna `valueBySales` as it stands;
-    2. Level's method (V-01), re-implemented against Donna's types;
-    3. a naive neighbourhood median price per sq ft;
-    4. optionally, a gradient-boosted model, as a ceiling only.
-  - **Metrics:**
-    - median absolute percentage error;
-    - range **coverage** (the share of targets inside the range);
-    - range width;
-    - the abstention rate;
-    - over-assessment flag precision against the sale price;
-    - results by class (CD, R1, R2, R3) and by comparable count.
-  - **Experiments:**
-    - Donna's interquartile range against Level's ±10% floor (audit §4.2);
-    - S-02 and S-08 screening variants;
-    - the window and area-band settings.
+**Why two tracks.** A valid historical benchmark must predict from what was known at the
+time. The data cannot support that today.
+
+**[Verified]** `assessment_history` holds only `pid`, `fiscal_year`, `assessed_value` and
+`land_use`. Floor area, condition, remodel year, bedrooms, baths and coordinates exist
+**only as of the current extract**. 170 parcels in the classes valued here (CD, R1, R2,
+R3) record a remodel year after 2020, so a sale from 2019 would be valued with
+characteristics that may not have existed when it sold.
+
+Filtering sales by date therefore does not make an evaluation historical. Two tracks
+are defined:
+
+#### Track A: retrospective sensitivity comparison (feasible now)
+
+- **Purpose:** compare how the estimators **behave**, using today's characteristics and
+  historical sales. It answers questions like:
+  - How do ranges, abstentions and flags change between methods?
+  - How do they change with screening variants?
+  - How do they change between range conventions?
+  - How do they change with window settings?
+- **Disclosure, on every output:** characteristics are current, not as of each sale, so
+  results are **not** unbiased historical predictive accuracy. Errors against sale
+  prices are reported as *agreement with transaction prices under current
+  characteristics*.
+- **Estimators:**
+  1. Donna `valueBySales` as it stands;
+  2. Level's method (V-01), re-implemented against Donna's types;
+  3. a naive neighbourhood median price per sq ft;
+  4. optionally, a gradient-boosted model, as a reference only.
+- **Experiments:**
+  - Donna's interquartile range against Level's ±10% floor (audit §4.2);
+  - screening variants S-01 (exclusion), S-02, S-03 and S-08, as switches;
+  - window and area-band settings.
+
+#### Track B: historical predictive benchmark (not currently feasible)
+
+- **Requires:** dated property-characteristic snapshots (area, condition, remodel,
+  rooms, class), aligned to each evaluation date, with only information available on
+  that date allowed to influence a prediction.
+- **Status:** the data does not exist in the current source. Track B starts only if a
+  dated source is found, for example archived assessment extracts per fiscal year. No
+  result may be described as historical predictive accuracy until then.
+
+#### Evaluation requirements (both tracks)
+
+- **Temporal separation:** each evaluation date January 1 of year *Y*. Targets are
+  arm's-length sales in a stated window after it. Training observations are sales
+  strictly before it. No observation is in both.
+- **Target exclusion:** the target transaction, and any later sale of the same parcel,
+  is excluded from model fitting **and** from comparable selection.
+- **Time-adjustment parameters** (`fitMarketModel`, the trend) are estimated only from
+  that date's eligible training observations.
+- **Duplicates:** the deterministic rule of S-05, applied before splitting.
+- **Repeat sales:**
+  - at most one target per parcel per evaluation date (the first sale in the window);
+  - results reported with errors clustered by parcel, so a parcel that sells often does
+    not dominate.
+- **Assessment flags:** "over-assessed" is evaluated only against the assessment for
+  the matching fiscal year, from `assessment_history`, never today's value.
+- **Common population:**
+  - every estimator is run on the same eligible targets;
+  - comparisons between methods are **paired**, on targets where both produce a result;
+  - abstentions are reported separately;
+  - coverage is reported over the **full** eligible population, not only where a method answered.
+- **Metrics:**
+  - absolute and signed error;
+  - absolute percentage error where the price is well above zero;
+  - median and spread;
+  - empirical range coverage (the share of targets inside the range);
+  - range width;
+  - abstention rate;
+  - flag agreement;
+  - all reported by class and by comparable count.
+- **Uncertainty:** bootstrap confidence intervals, resampled by parcel, for every
+  comparative metric (paired differences included).
+- **Ranges are not calibrated intervals.** Donna's interquartile range is a description
+  of the comparables, not a 50% predictive interval, and Level's ±10% floor is a
+  convention. Track A **measures** empirical coverage; it does not assume any.
+- **Transaction prices are imperfect proxies** for fair cash value: they carry
+  negotiation, financing, condition at sale and unrecorded concessions. Every report
+  says so.
+- **Disagreement is not accuracy.** Two methods differing on a parcel (audit §4.2) shows
+  sensitivity. Only Track B could show which is closer to value as of the date.
+
 - **Files:** new `benchmarks/` or `scripts/benchmark.mjs`, outside `src/`. Reads the
   payloads read-only.
 - **Contract mapping:** none; offline.
-- **Dependencies:** A-02 (pinned data); A-04 (screening variants as switches).
-- **Required tests:** deterministic output for a fixed seed and payload; no
-  sale-after-valuation-date leakage (a test that injects one).
+- **Dependencies:**
+  - Track A on A-02 only (the pinned, manifest-backed data);
+  - screening variants are switches inside the harness, so A-09 does **not** depend on A-04;
+  - Track B on a dated characteristics source.
+- **Required tests:**
+  - deterministic output for a fixed seed and dataset version;
+  - a test that injects a post-date sale and the target itself, and confirms neither
+    reaches training or comparables;
+  - a paired-population test.
 - **Acceptance criteria:**
-  - a written report with every metric and its sample size;
-  - no claim that one method is better beyond what the metrics show;
-  - any change to `TUNING` or the range convention proposed separately, with the
-    benchmark result attached.
+  - a Track A report with every metric, its sample size and its interval, under the
+    stated disclosure;
+  - no claim of historical predictive accuracy;
+  - no claim that one method is better beyond what paired metrics with intervals show;
+  - any change to `TUNING`, the range convention or screening proposed separately, with
+    its report attached.
 - **Open questions:**
-  - Is time-adjusted sale price an acceptable proxy for fair cash value?
-  - What coverage should a homeowner-facing range achieve: 50% (interquartile) or more?
+  - Does an archive of dated characteristics exist (for Track B)?
+  - What empirical coverage should a homeowner-facing range achieve, once measured?
+  - What evaluation window after January 1 is acceptable?
 
 ---
 
 ## Recommended sequence
 
-1. **A-02** first: everything else needs pinned, audited data.
-2. **A-03** and **A-04** in parallel. A-03 waits on legal verification and contract
-   decisions C-1 to C-4; its non-legal items (T-03, T-08, T-09) can go first. A-04's
-   S-02 waits on the A-09 harness.
-3. **A-05** on the A-01 mappings, consuming the A-02 manifest, and picking up A-03 and
-   A-04 outputs as they land.
-4. **A-09**: the harness early (it gates S-02 and the range question); the full report
-   after A-04.
+1. **A-02**: provenance, privacy and integrity (D-01 to D-05).
+2. **A-09 Track A harness**: small, explicitly limited retrospective experiment, on the
+   A-02 dataset.
+3. **A-04 part 1**: data-integrity fixes (S-04, S-05) and the non-excluding name-overlap
+   flag (S-01).
+4. **A-04 part 2**: evaluate the screening variants (S-01 exclusion, S-02, S-03) in
+   Track A, and adopt only those the report supports.
+5. **A-03 non-legal hardening** (T-03, T-07's input warnings, T-08, T-09) can proceed
+   independently at any point.
+6. **A-03 legally dependent changes** (T-01, T-02, T-04's legal reading, T-05, T-06) only
+   after authoritative verification and coordination on contract decisions C-1 to C-5.
+7. **A-05**: develop against the stable A-01 interfaces, and incorporate approved
+   analytical changes as they land.
+8. **A-09 comparative report**: the broader report, including Track B only if dated
+   characteristics become available.
+
+Dependencies run one way: A-09 Track A needs only A-02, and A-04's screening choices
+need Track A. There is no cycle.
 
 ## Contract decisions needed (for the contract owner, not made here)
 
@@ -313,4 +424,4 @@ These must survive every downstream task unchanged in behaviour:
 | C-7 | Should a homeowner's comparable selection be representable? | V-02 |
 | C-8 | Carry screening reasons, permit flags or tax-bill amounts as evidence? | S-07, V-05, E-03 |
 
-C-9 (the source digest in `datasetVersion`) needs no change.
+C-9 (a manifest-backed artifact version in `datasetVersion`) needs no change.
