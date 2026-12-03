@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { datastoreSearchAll, fiscalYearOf } from '../ckan'
+import { createdYearOf, datastoreSearchAll, fiscalYearOf } from '../ckan'
 import { indexRecord, parseNumber, pickField } from '../fields'
 import { mapRow } from '../live'
 
@@ -28,6 +28,122 @@ describe('finding the right fiscal year table', () => {
     expect(fiscalYearOf({ id: 'e', name: 'archive-2099-backup.csv', created: '2020-01-01' }, at)).toBe(
       2020,
     )
+  })
+
+  // These run in whatever zone the suite runs in; CI should run them in
+  // UTC and in America/New_York, where Boston users are.
+  it('reads the created year as written, on and around 1 January', () => {
+    const at = new Date('2026-11-15T12:00:00Z')
+    const noYear = { id: 'f', name: 'fy19fullpropassess.csv' }
+    // Date only: was parsed as UTC midnight, so the year before west of UTC.
+    expect(fiscalYearOf({ ...noYear, created: '2020-01-01' }, at)).toBe(2020)
+    // No offset: parsed as local time, so reading it with getUTCFullYear()
+    // would give the year before east of UTC (00:00 in Tokyo is still
+    // 31 December in UTC).
+    expect(fiscalYearOf({ ...noYear, created: '2020-01-01T00:00:00' }, at)).toBe(2020)
+    expect(fiscalYearOf({ ...noYear, created: '2020-01-01T00:00:00.000000' }, at)).toBe(2020)
+    // The last moment of a year stays in that year.
+    expect(fiscalYearOf({ ...noYear, created: '2019-12-31' }, at)).toBe(2019)
+    expect(fiscalYearOf({ ...noYear, created: '2019-12-31T23:59:59.999999' }, at)).toBe(2019)
+    expect(fiscalYearOf({ ...noYear, created: '2019-12-31 23:59:59' }, at)).toBe(2019)
+    // A trailing offset or Z does not move the written date.
+    expect(createdYearOf('2020-01-01T00:30:00Z')).toBe(2020)
+    expect(createdYearOf('2019-12-31T22:00:00-05:00')).toBe(2019)
+    expect(createdYearOf('2024-02-29')).toBe(2024)
+    // Offsets east and west at the limits of real zones, both offset spellings,
+    // and fractional seconds with or without a zone.
+    expect(createdYearOf('2020-01-01T00:30:00+14:00')).toBe(2020)
+    expect(createdYearOf('2019-12-31T23:30:00-12:00')).toBe(2019)
+    expect(createdYearOf('2019-12-31T23:59:59-0500')).toBe(2019)
+    expect(createdYearOf('2020-01-01T00:00:00.123456Z')).toBe(2020)
+    expect(createdYearOf('2020-01-01T23:59')).toBe(2020)
+  })
+
+  it('accepts offsets up to exactly 14:00 either way', () => {
+    for (const offset of ['+14:00', '-14:00', '+1400', '-1400', '+13:59', '-13:59', '+1359', '-00:00']) {
+      expect(createdYearOf(`2020-01-01T00:00:00${offset}`), offset).toBe(2020)
+    }
+  })
+
+  it('has no year when the time or offset after a real date is malformed', () => {
+    for (const created of [
+      '2020-01-01T',
+      '2020-01-01 ',
+      '2020-01-01Tgarbage',
+      '2020-01-01 garbage',
+      '2020-01-01T12',
+      '2020-01-01T1:00:00',
+      '2020-01-01T24:00:00',
+      '2020-01-01T99:99:99',
+      '2020-01-01T12:60:00',
+      '2020-01-01T12:00:60',
+      '2020-01-01T12:00:99',
+      '2020-01-01T12:00:00.',
+      '2020-01-01T12:00:00.1234567890',
+      '2020-01-01T12:00:00+99:99',
+      '2020-01-01T12:00:00+15:00',
+      '2020-01-01T12:00:00+05:60',
+      '2020-01-01T12:00:00+5:00',
+      '2020-01-01T12:00:00+05',
+      // Past 14:00 either way, however the minutes are written.
+      '2020-01-01T12:00:00+14:01',
+      '2020-01-01T12:00:00-14:01',
+      '2020-01-01T12:00:00+1459',
+      '2020-01-01T12:00:00-1459',
+      '2020-01-01T12:00:00Zgarbage',
+      '2020-01-01T12:00:00ZZ',
+      '2020-01-01T12:00:00 Z',
+    ]) {
+      // A trailing space alone is trimmed, so '2020-01-01 ' is valid; the
+      // rest name a time or offset that is not one.
+      if (created === '2020-01-01 ') expect(createdYearOf(created)).toBe(2020)
+      else expect(createdYearOf(created), created).toBeNull()
+    }
+  })
+
+  it('has no year when the created date is missing', () => {
+    const at = new Date('2026-11-15T12:00:00Z')
+    const noYear = { id: 'g', name: 'fullpropassess.csv' }
+    expect(fiscalYearOf(noYear, at)).toBeNull()
+    expect(fiscalYearOf({ ...noYear, created: null }, at)).toBeNull()
+    expect(fiscalYearOf({ ...noYear, created: '' }, at)).toBeNull()
+    expect(fiscalYearOf({ ...noYear, created: '   ' }, at)).toBeNull()
+  })
+
+  it('has no year when the created date is not a real date', () => {
+    const at = new Date('2026-11-15T12:00:00Z')
+    const noYear = { id: 'h', name: 'fullpropassess.csv' }
+    for (const created of [
+      'not a date',
+      '2020',
+      '2020-1-1',
+      '20200101',
+      '2020-13-01',
+      '2020-00-10',
+      '2021-02-29',
+      '2020-04-31',
+      '2020-01-01garbage',
+      '01/01/2020',
+    ]) {
+      expect(fiscalYearOf({ ...noYear, created }, at), created).toBeNull()
+    }
+    // Metadata of the wrong type, as an untyped API response might carry.
+    expect(createdYearOf(20200101 as unknown as string)).toBeNull()
+    expect(fiscalYearOf({ ...noYear, created: {} as unknown as string }, at)).toBeNull()
+  })
+
+  it('a year in the name still wins over the created date', () => {
+    const at = new Date('2026-11-15T12:00:00Z')
+    expect(fiscalYearOf({ id: 'i', name: 'fy2024-assessment.csv', created: '2023-12-31' }, at)).toBe(2024)
+    expect(fiscalYearOf({ id: 'j', name: 'fy2024-assessment.csv', created: 'garbage' }, at)).toBe(2024)
+  })
+
+  it('sets the future-year ceiling by the calendar year in Boston', () => {
+    const name = { id: 'k', name: 'fy2028-assessment.csv', created: '2025-07-01' }
+    // 31 Dec 2025 at 23:30 in Boston is already 2026 in UTC: the ceiling is 2027.
+    expect(fiscalYearOf(name, new Date('2026-01-01T04:30:00Z'))).toBe(2025)
+    // 1 Jan 2026 at 00:30 in Boston: the ceiling is 2028.
+    expect(fiscalYearOf(name, new Date('2026-01-01T05:30:00Z'))).toBe(2028)
   })
 })
 
@@ -103,6 +219,32 @@ describe('fetching a whole cohort', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('a malformed created date cannot outrank a table named for its fiscal year', async () => {
+    // Before the full format was checked, '2027-01-01Tgarbage' read as 2027
+    // and this unnamed table won over the real FY2026 one.
+    vi.resetModules()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          success: true,
+          result: {
+            resources: [
+              { id: 'real', name: 'fy2026-property-assessment.csv', datastore_active: true },
+              { id: 'bad', name: 'fullpropassess.csv', created: '2027-01-01Tgarbage', datastore_active: true },
+              { id: 'worse', name: 'fullpropassess.csv', created: '2028-02-30', datastore_active: true },
+              { id: 'offset', name: 'fullpropassess.csv', created: '2029-01-01T00:00:00+14:01', datastore_active: true },
+              { id: 'offset2', name: 'fullpropassess.csv', created: '2030-01-01T00:00:00-1459', datastore_active: true },
+            ],
+          },
+        }),
+      })),
+    )
+    const { resolveAssessmentResource } = await import('../ckan')
+    expect(await resolveAssessmentResource()).toEqual({ resourceId: 'real', fiscalYear: 2026 })
   })
 
   it('pages until the match is exhausted', async () => {

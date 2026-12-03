@@ -1,0 +1,91 @@
+{
+  "fixture": {
+    "id": "f10-exemption-lead",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "exemptionLeads: the residential exemption is missing on the record and the homeowner says they live there (f10b). A lead to look into, not a determination of eligibility."
+  },
+  "data": {
+    "contractVersion": "0.2",
+    "toolCallId": "call_fixture0011",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "exemptionLeads",
+    "result": {
+      "status": "success",
+      "evidence": [
+        {
+          "evidenceId": "ev_f10_leads",
+          "investigationId": "inv_fixture0001",
+          "issuedOn": "2026-12-02",
+          "limitations": [
+            "synthetic-data",
+            "lead-not-eligibility",
+            "eligibility-rules-change"
+          ],
+          "type": "exemption-leads",
+          "scope": {
+            "kind": "parcel",
+            "parcelId": "2209990040",
+            "fiscalYear": 2026
+          },
+          "provenance": {
+            "kind": "deterministic-calculation",
+            "calculation": "exemptions.exemptionLeads",
+            "dataset": {
+              "source": "synthetic-fixture",
+              "datasetVersion": "synthetic.local-02134.fy2026",
+              "fiscalYear": 2026,
+              "valuationDate": "2025-01-01",
+              "hasSalePrices": true
+            },
+            "legalSource": null,
+            "inputs": [
+              "ev_f10_occupied"
+            ]
+          },
+          "data": {
+            "leads": [
+              {
+                "leadId": "residential",
+                "status": "missing",
+                "basis": "record-and-homeowner-statement"
+              },
+              {
+                "leadId": "41c",
+                "status": "worth-checking",
+                "basis": "general-information"
+              },
+              {
+                "leadId": "17d",
+                "status": "worth-checking",
+                "basis": "general-information"
+              },
+              {
+                "leadId": "veteran",
+                "status": "worth-checking",
+                "basis": "general-information"
+              },
+              {
+                "leadId": "blind",
+                "status": "worth-checking",
+                "basis": "general-information"
+              },
+              {
+                "leadId": "hardship",
+                "status": "worth-checking",
+                "basis": "general-information"
+              },
+              {
+                "leadId": "workoff",
+                "status": "worth-checking",
+                "basis": "general-information"
+              }
+            ],
+            "eligibilityDetermined": false
+          }
+        }
+      ]
+    }
+  }
+}

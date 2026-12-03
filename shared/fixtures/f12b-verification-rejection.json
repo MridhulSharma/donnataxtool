@@ -1,0 +1,122 @@
+{
+  "fixture": {
+    "id": "f12b-verification-rejection",
+    "contract": "VerificationResult",
+    "synthetic": true,
+    "description": "The rejection of f12a. Deterministic checks reject three claims; the critic rejects the advice. The semantic layer could not have overridden the deterministic rejections."
+  },
+  "data": {
+    "contractVersion": "0.2",
+    "verificationId": "ver_fixture0012",
+    "investigationId": "inv_fixture0001",
+    "status": "reject",
+    "claimIds": [
+      "clm_f12_overstated",
+      "clm_f12_wrong_year",
+      "clm_f12_invented",
+      "clm_f12_advice"
+    ],
+    "deterministic": {
+      "status": "reject",
+      "verifierVersion": "c02-fixture"
+    },
+    "semantic": {
+      "status": "reject",
+      "criticVersion": "c03-fixture"
+    },
+    "findings": [
+      {
+        "claimId": "clm_f12_overstated",
+        "layer": "deterministic",
+        "verdict": "reject",
+        "reasons": [
+          "mismatched-value"
+        ],
+        "evidenceIds": [
+          "ev_f02_valuation"
+        ],
+        "explanationDigest": null
+      },
+      {
+        "claimId": "clm_f12_wrong_year",
+        "layer": "deterministic",
+        "verdict": "reject",
+        "reasons": [
+          "wrong-fiscal-year"
+        ],
+        "evidenceIds": [
+          "ev_f01_record"
+        ],
+        "explanationDigest": null
+      },
+      {
+        "claimId": "clm_f12_invented",
+        "layer": "deterministic",
+        "verdict": "reject",
+        "reasons": [
+          "unknown-evidence",
+          "fabricated-source"
+        ],
+        "evidenceIds": [],
+        "explanationDigest": null
+      },
+      {
+        "claimId": "clm_f12_advice",
+        "layer": "deterministic",
+        "verdict": "pass",
+        "reasons": [],
+        "evidenceIds": [
+          "ev_f14_disclaimer"
+        ],
+        "explanationDigest": null
+      },
+      {
+        "claimId": "clm_f12_advice",
+        "layer": "semantic",
+        "verdict": "reject",
+        "reasons": [
+          "inappropriate-legal-advice",
+          "unsupported-conclusion"
+        ],
+        "evidenceIds": [],
+        "explanationDigest": "d9dc91622bdaae92b5ef7e49b8e18464ab3d415efb5e3c549cdb158911f39540"
+      }
+    ],
+    "binding": {
+      "method": "rfc8785-sha256",
+      "claims": [
+        {
+          "claimId": "clm_f12_overstated",
+          "digest": "22113f346d86617009755fe84a6909e1999b6814d54b52d14373f5ffd30545ff"
+        },
+        {
+          "claimId": "clm_f12_wrong_year",
+          "digest": "67d5c89350e05de14a4e9ce4cc9b5ac724afb3689861cc8cd59ff04574ab190d"
+        },
+        {
+          "claimId": "clm_f12_invented",
+          "digest": "7faa1f61ea4fe8fb89243ab797fb3dc579d4c5a34c9ef44f7b745517596c3441"
+        },
+        {
+          "claimId": "clm_f12_advice",
+          "digest": "5955aaed0c1079d30361794233eec7add0acaa0fa1ea97cf5569cfe711d18fe1"
+        }
+      ],
+      "evidence": [
+        {
+          "evidenceId": "ev_f02_valuation",
+          "digest": "14f940c1cd3e600c96d9f072f6ca179c19fdc34999cb1d4b054b358ad9fe0f96"
+        },
+        {
+          "evidenceId": "ev_f01_record",
+          "digest": "1578793d7ade60424b4f8c4ea9a3b4c289ad87a9aaaa67735a9ee796ad67ae4a"
+        },
+        {
+          "evidenceId": "ev_f14_disclaimer",
+          "digest": "9d2b7cb46b700284dae14ad2987d93a3e47dc571dcfd783902317187d1587d1d"
+        }
+      ]
+    },
+    "checkedAt": "2026-12-02T15:06:00-05:00"
+  }
+}

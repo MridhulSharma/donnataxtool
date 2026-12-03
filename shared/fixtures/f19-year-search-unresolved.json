@@ -1,0 +1,23 @@
+{
+  "fixture": {
+    "id": "f19-year-search-unresolved",
+    "contract": "ToolResult",
+    "synthetic": true,
+    "description": "FY2027 requested: the local extract holds only FY2026 (a source-specific limitation) and the citywide records could not be reached. Unavailable and retryable; nothing is concluded about FY2027. Cites f19b."
+  },
+  "data": {
+    "contractVersion": "0.2",
+    "toolCallId": "call_fixture0020",
+    "sessionId": "ses_fixture0001",
+    "investigationId": "inv_fixture0001",
+    "tool": "lookupParcel",
+    "result": {
+      "status": "unavailable",
+      "reason": "source-unreachable",
+      "retryable": true,
+      "evidenceIds": [
+        "ev_f19_outcome"
+      ]
+    }
+  }
+}
