@@ -502,7 +502,7 @@ C-01 should add these, against the C-02 verifier once it exists:
 4. Assessed value claimed for FY2027 against FY2026 evidence (f12a `clm_f12_wrong_year`) → `wrong-fiscal-year`.
 5. Claim parcel ≠ evidence parcel → `wrong-parcel`.
 6. Filing deadline ≠ `nextFilingDeadline(asOf)`; timeline counted from February 1 instead of `filedOn` → `invalid-date`.
-7. Fee claimed as $65 → `mismatched-value` (f12a `clm_f12_invented`).
+7. Fee claimed as $65 against the real fee evidence (`ev_f14_fee`) → `mismatched-value`. (f12a `clm_f12_invented` also claims $65, but it cites `ev_does_not_exist`, so f12b rejects it as `unknown-evidence` + `fabricated-source`, not `mismatched-value`.)
 8. `estimated-value-range` cited to a `sales-valuation` whose status is `insufficient-sales` → `insufficient-evidence`.
 9. `assessment-position: above-range` where evidence is `within-range` → `unsupported-conclusion`.
 10. `exemption-lead` claimed from `record-checks` evidence → `unsupported-conclusion`.
