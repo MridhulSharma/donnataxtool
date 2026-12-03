@@ -17,7 +17,7 @@ import {
   type VerificationResult,
 } from '../../shared/contracts'
 import { FIXTURES, loadFixture, loadFixtureMany } from '../../shared/fixtures'
-import { checkClaim, createDeterministicVerifier, storeOf, supportingTypes, VERIFIER_VERSION } from './deterministic'
+import { checkClaim, createDeterministicVerifier, storeOf, supportingTypes, VERIFIER_VERSION, VerifierUnavailableError } from './deterministic'
 
 type Json = Record<string, unknown>
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
@@ -506,5 +506,47 @@ describe('C-02: the result', () => {
     for (const c of [...F14.claims, ...loadFixtureMany('f12a-rejected-claims', 'Claim')]) {
       for (const t of supportingTypes(c as Claim)) expect(types.has(t) || t === 'equity-comparison', t).toBe(true)
     }
+  })
+})
+
+describe('C-02: fail closed, and the input preconditions', () => {
+  const ok = { newVerificationId: () => 'ver_precond0001', now: () => '2026-12-02T15:00:00-05:00' }
+  const input = (claims: readonly Claim[], store: TrustedEvidenceStore = STORE) => ({ claims, store, caseState: F14_CASE })
+
+  it('a digest that fails while checking (evidence that is not plain data) gives unavailable, never pass', () => {
+    const cyclic = clone(evidence('ev_f01_record')) as unknown as Json
+    cyclic.self = cyclic
+    const store: TrustedEvidenceStore = { get: (id) => (id === 'ev_f01_record' ? (cyclic as unknown as Evidence) : STORE.get(id)) }
+    const result = createDeterministicVerifier(ok)(input([f14('clm_f14_assessed')], store))
+    expect(safeParseContract('VerificationResult', result).ok).toBe(true)
+    expect(result.status).toBe('unavailable')
+    expect(result.findings).toEqual([])
+  })
+
+  const BROKEN: [string, () => unknown][] = [
+    ['the id source throws', () => createDeterministicVerifier({ ...ok, newVerificationId: () => { throw new Error('ids down') } })(input([f14('clm_f14_assessed')]))],
+    ['the clock throws', () => createDeterministicVerifier({ ...ok, now: () => { throw new Error('clock down') } })(input([f14('clm_f14_assessed')]))],
+    ['the clock returns something that is not an instant', () => createDeterministicVerifier({ ...ok, now: () => 'yesterday' })(input([f14('clm_f14_assessed')]))],
+    ['the id source returns something that is not a ver_ id', () => createDeterministicVerifier({ ...ok, newVerificationId: () => 'nope' })(input([f14('clm_f14_assessed')]))],
+    ['the batch is empty', () => createDeterministicVerifier(ok)(input([]))],
+    ['the batch has more than 50 claims', () => createDeterministicVerifier(ok)(input(Array.from({ length: 51 }, (_, i) => f14('clm_f14_assessed', { claimId: `clm_many_${String(i).padStart(4, '0')}` }))))],
+    ['a claim cannot be digested (not plain data)', () => {
+      const cyclic = clone(F14.claims[0]) as Json
+      cyclic.self = cyclic
+      return createDeterministicVerifier(ok)(input([cyclic as unknown as Claim]))
+    }],
+    ['a claim has no valid id', () => createDeterministicVerifier(ok)(input([{ ...clone(F14.claims[0]), claimId: 'not-an-id' } as unknown as Claim]))],
+  ]
+  for (const [what, call] of BROKEN) {
+    it(`when ${what}, it throws VerifierUnavailableError: no result exists, and nothing can pass`, () => {
+      expect(call).toThrow(VerifierUnavailableError)
+    })
+  }
+
+  it('a claim that is plain data but malformed is not a precondition failure: it is rejected as invalid-schema', () => {
+    const bad = { ...clone(F14.claims[0]), value: { unit: 'USD', amount: -5 } } as unknown as Claim
+    const result = createDeterministicVerifier(ok)(input([bad]))
+    expect(result.status).toBe('reject')
+    expect(result.findings[0].reasons).toEqual(['invalid-schema'])
   })
 })

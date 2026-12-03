@@ -39,7 +39,6 @@ import {
   type Evidence,
   type RejectionReason,
   type TrustedEvidenceStore,
-  type VerificationResult,
 } from '../../shared/contracts'
 import { appealTimeline, nextFilingDeadline, parseISO, rollToBusinessDay, toISO, type CalendarDay } from '../../src/lib/deadline'
 import { atbEntryFee, FILING_CUTOFF_HOUR_ET } from '../../src/lib/legal'
@@ -357,45 +356,57 @@ export interface VerifierOptions {
 }
 
 /**
+ * Thrown only when no valid VerificationResult can be built at all, so there is nothing to return but a refusal.
+ * The caller (A-08) treats it exactly like a result with status `unavailable`: nothing publishes.
+ */
+export class VerifierUnavailableError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options)
+    this.name = 'VerifierUnavailableError'
+  }
+}
+
+/**
  * Build the C-02 verifier. The result covers the deterministic layer. If any
  * claim carries an explanation, the semantic layer is `unavailable` until C-03
  * rules on it, so such a result cannot pass on its own; with no prose it is
  * `not-run`.
  *
- * Every result is checked against the VerificationResult schema before it is
- * returned. One that would not parse (for example a batch that consults more
- * evidence than one message may bind, LIMITS.evidencePerMessage) is replaced
- * by `unavailable`: the caller must split the batch, and nothing publishes.
+ * Fail-closed guarantee. The verifier returns a VerificationResult that parses,
+ * or throws `VerifierUnavailableError`. It never returns an unchecked pass:
+ *   - every result is checked against the VerificationResult schema before it
+ *     is returned;
+ *   - if checking the claims throws (the store, the law, a bug), or the result
+ *     would not parse (for example more evidence than one message may bind,
+ *     LIMITS.evidencePerMessage), the result is `unavailable` instead;
+ *   - if even that cannot be built, it throws `VerifierUnavailableError`.
  *
- * Precondition (from the seam's schema): 1 to LIMITS.claimsPerMessage claims.
- * An empty or larger batch has no valid result at all; the caller must not
- * submit one, and what comes back is `unavailable` and must not be published.
+ * Preconditions (the seam's schema): 1 to LIMITS.claimsPerMessage claims, each
+ * plain JSON data with a well-formed claim id; a working id source and clock.
+ * A claim that is plain data but malformed is not a violation: it is rejected
+ * with `invalid-schema`. Input that breaks a precondition (an empty or
+ * oversized batch, a claim that cannot be digested or has no valid id, an id
+ * source or clock that throws or returns a bad value) has no valid result, so
+ * the verifier throws `VerifierUnavailableError`.
  */
 export function createDeterministicVerifier(options: VerifierOptions): DeterministicVerifier {
   return ({ claims, store, caseState }) => {
-    const base = {
-      contractVersion: CONTRACT_VERSION,
-      verificationId: options.newVerificationId(),
-      investigationId: caseState.investigationId,
-      claimIds: claims.map((c) => c.claimId),
-      checkedAt: options.now(),
-    }
-    const semantic = claims.some((c) => c.explanation)
-      ? ({ status: 'unavailable', criticVersion: null } as const)
-      : ({ status: 'not-run', criticVersion: null } as const)
-    const claimBinding = () => claims.map((c) => ({ claimId: c.claimId, digest: contentDigest(c) }))
-    // Fail closed: an unexpected error, or a result that would not parse, is "verifier unavailable", never a pass.
-    const unavailable = () =>
-      ({
-        ...base,
-        status: 'unavailable',
-        deterministic: { status: 'unavailable', verifierVersion: VERIFIER_VERSION },
-        semantic,
-        findings: [],
-        binding: { method: DIGEST_METHOD, claims: claimBinding(), evidence: [] },
-      }) as unknown as VerificationResult
+    // Everything that can throw runs inside a try. What the fallback needs is computed once, here, and reused.
+    let base: Record<string, unknown> | null = null
+    let claimBinding: { claimId: string; digest: string }[] | null = null
+    let semantic: { status: 'unavailable' | 'not-run'; criticVersion: null } = { status: 'unavailable', criticVersion: null }
 
     try {
+      base = {
+        contractVersion: CONTRACT_VERSION,
+        verificationId: options.newVerificationId(),
+        investigationId: caseState.investigationId,
+        claimIds: claims.map((c) => c.claimId),
+        checkedAt: options.now(),
+      }
+      semantic = claims.some((c) => c.explanation) ? { status: 'unavailable', criticVersion: null } : { status: 'not-run', criticVersion: null }
+      claimBinding = claims.map((c) => ({ claimId: c.claimId, digest: contentDigest(c) }))
+
       const findings: ClaimFinding[] = []
       const consulted = new Map<string, Evidence>()
       for (const claim of claims) {
@@ -414,7 +425,7 @@ export function createDeterministicVerifier(options: VerifierOptions): Determini
       }
       const det = findings.some((f) => f.verdict === 'reject') ? 'reject' : 'pass'
       const status = det === 'reject' ? 'reject' : semantic.status === 'unavailable' ? 'unavailable' : 'pass'
-      const result = {
+      const checked = safeParseContract('VerificationResult', {
         ...base,
         status,
         deterministic: { status: det, verifierVersion: VERIFIER_VERSION },
@@ -422,15 +433,28 @@ export function createDeterministicVerifier(options: VerifierOptions): Determini
         findings,
         binding: {
           method: DIGEST_METHOD,
-          claims: claimBinding(),
+          claims: claimBinding,
           evidence: [...consulted.values()].map((e) => ({ evidenceId: e.evidenceId, digest: contentDigest(e) })),
         },
-      }
-      const checked = safeParseContract('VerificationResult', result)
-      return checked.ok ? checked.value : unavailable()
+      })
+      if (checked.ok) return checked.value
     } catch {
-      return unavailable()
+      // Fall through to `unavailable`.
     }
+
+    // Fail closed: "verifier unavailable", never a pass. It must parse too, or there is no result to give.
+    if (base && claimBinding) {
+      const unavailable = safeParseContract('VerificationResult', {
+        ...base,
+        status: 'unavailable',
+        deterministic: { status: 'unavailable', verifierVersion: VERIFIER_VERSION },
+        semantic,
+        findings: [],
+        binding: { method: DIGEST_METHOD, claims: claimBinding, evidence: [] },
+      })
+      if (unavailable.ok) return unavailable.value
+    }
+    throw new VerifierUnavailableError('No valid verification result can be built for this input (see the preconditions of createDeterministicVerifier).')
   }
 }
 
