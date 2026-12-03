@@ -1,0 +1,416 @@
+/**
+ * C-02: the deterministic claim verifier.
+ *
+ * Implements the `DeterministicVerifier` seam from shared/contracts. Every
+ * claim an agent wants to publish is checked here against the trusted evidence
+ * store for its investigation and against the law as src/lib encodes it. No
+ * model is called and no network is used: the same input always gives the
+ * same verdict.
+ *
+ * What is checked, per claim (AGENT_CONTRACTS.md §11, AGENT_HANDOFF.md):
+ *   1. every cited evidence id resolves in the store, for this investigation
+ *      (otherwise `unknown-evidence` + `fabricated-source`);
+ *   2. the claim rests on a kind of evidence that can support it
+ *      (otherwise `unsupported-conclusion`);
+ *   3. parcel and fiscal year agree with the evidence and with the case
+ *      (`wrong-parcel`, `wrong-fiscal-year`);
+ *   4. every typed value equals the evidence value (`mismatched-value`), every
+ *      date equals the evidence date and the law (`invalid-date`), every
+ *      conclusion is the one the evidence supports (`unsupported-conclusion`),
+ *      and nothing is estimated from an abstention (`insufficient-evidence`);
+ *   5. deadlines, timelines and fees are recomputed with deadline.ts and
+ *      legal.ts, so evidence that disagrees with the law is caught too.
+ *
+ * Prose (`explanation`) is not read here. That is C-03's job, and a semantic
+ * pass can never override a rejection from this layer (the schema enforces it).
+ *
+ * The verifier never throws. If anything unexpected happens, the result is
+ * `unavailable`, which can never publish.
+ */
+import {
+  CONTRACT_VERSION,
+  DIGEST_METHOD,
+  contentDigest,
+  safeParseContract,
+  type CaseState,
+  type Claim,
+  type ClaimFinding,
+  type DeterministicVerifier,
+  type Evidence,
+  type RejectionReason,
+  type TrustedEvidenceStore,
+  type VerificationResult,
+} from '../../shared/contracts'
+import { appealTimeline, nextFilingDeadline, parseISO, rollToBusinessDay, toISO, type CalendarDay } from '../../src/lib/deadline'
+import { atbEntryFee, FILING_CUTOFF_HOUR_ET } from '../../src/lib/legal'
+
+export const VERIFIER_VERSION = 'c02-0.1.0'
+
+type EvidenceType = Evidence['type']
+type Of<T extends EvidenceType> = Extract<Evidence, { type: T }>
+
+/** The verdict on one claim, before it is turned into a finding. */
+export interface ClaimCheck {
+  verdict: 'pass' | 'reject'
+  reasons: RejectionReason[]
+  /** The evidence resolved from the store and consulted, in citation order. */
+  consulted: Evidence[]
+}
+
+/**
+ * The evidence each claim type may rest on (AGENT_CONTRACTS.md §5 and §7, the
+ * C-02 table in AGENT_HANDOFF.md). A claim citing anything else is
+ * `unsupported-conclusion`, even if the id resolves.
+ */
+export function supportingTypes(claim: Claim): readonly EvidenceType[] {
+  switch (claim.type) {
+    case 'assessed-value':
+    case 'recorded-attribute':
+      return ['property-record']
+    case 'estimated-value-range':
+    case 'difference-above-range':
+      return ['sales-valuation']
+    case 'comparable-count':
+    case 'assessment-position':
+      return [claim.analysis === 'equity' ? 'equity-comparison' : 'sales-valuation']
+    case 'record-discrepancy':
+      return ['record-checks']
+    case 'exemption-lead':
+      return ['exemption-leads']
+    case 'filing-deadline':
+      return ['filing-deadline']
+    case 'appeal-timeline':
+      return ['appeal-timeline']
+    case 'appeal-fee':
+      return ['appeal-fee']
+    case 'legal-fact':
+      return ['legal-fact']
+    case 'homeowner-statement':
+      return ['homeowner-statement']
+    case 'insufficient-evidence':
+      return claim.subject === 'sales-valuation'
+        ? ['sales-valuation', 'property-record']
+        : claim.subject === 'equity-comparison'
+          ? ['equity-comparison']
+          : ['appeal-timeline']
+    case 'parcel-lookup-outcome':
+      return ['parcel-lookup-outcome']
+  }
+}
+
+/** February 1 of the fiscal year, rolled forward to a business day (deadline.ts). */
+const deadlineForYear = (fy: number): string => toISO(rollToBusinessDay({ year: fy, month: 2, day: 1 }))
+const day = (iso: string): CalendarDay | null => parseISO(iso)
+
+/** The confirmed parcel of the case, if there is one. */
+function caseParcel(state: CaseState): string | null {
+  return state.parcel.status === 'none' ? null : state.parcel.parcelId
+}
+
+/** Check one claim. Exported so C-01 can test each rule directly. */
+export function checkClaim(claim: Claim, store: TrustedEvidenceStore, state: CaseState): ClaimCheck {
+  const reasons = new Set<RejectionReason>()
+  const reject = (r: RejectionReason) => reasons.add(r)
+  const done = (consulted: Evidence[]): ClaimCheck => ({
+    verdict: reasons.size ? 'reject' : 'pass',
+    reasons: [...reasons],
+    consulted,
+  })
+
+  // 1. Resolve every citation in this investigation's store. A well-formed id proves nothing.
+  const consulted: Evidence[] = []
+  for (const id of claim.evidenceIds) {
+    const ev = store.get(id)
+    if (!ev || ev.investigationId !== state.investigationId || ev.evidenceId !== id) {
+      reject('unknown-evidence')
+      reject('fabricated-source')
+    } else if (!consulted.includes(ev)) {
+      consulted.push(ev)
+    }
+  }
+  if (reasons.size) return done(consulted)
+
+  // 2. The claim must rest on evidence of a kind that can support it.
+  const allowed = supportingTypes(claim)
+  if (consulted.some((e) => !allowed.includes(e.type))) {
+    reject('unsupported-conclusion')
+    return done(consulted)
+  }
+  const first = <T extends EvidenceType>(t: T): Of<T> | undefined => consulted.find((e): e is Of<T> => e.type === t)
+
+  // 3. Parcel and fiscal year: the claim, its evidence and the case must agree. (A claim that names a
+  //    parcel always cites parcel-scoped evidence, so claim-vs-case follows from the two evidence checks.)
+  const parcel = caseParcel(state)
+  const claimParcel = 'parcelId' in claim ? claim.parcelId : null
+  const claimYear = 'fiscalYear' in claim ? claim.fiscalYear : null
+  for (const ev of consulted) {
+    if (ev.scope.kind === 'parcel' && claimParcel !== null && ev.scope.parcelId !== claimParcel) reject('wrong-parcel')
+    if (ev.scope.kind === 'parcel' && parcel !== null && ev.scope.parcelId !== parcel) reject('wrong-parcel')
+    if (ev.scope.kind !== 'general' && claimYear !== null && ev.scope.fiscalYear !== claimYear) reject('wrong-fiscal-year')
+  }
+  // A deadline may be for another year than the one under analysis (the next deadline, in historical mode).
+  if (claimYear !== null && claim.type !== 'filing-deadline' && claimYear !== state.requestedFiscalYear) reject('wrong-fiscal-year')
+  // Once the year is wrong, its dates and values are wrong as a consequence; report the cause, not every symptom.
+  if (reasons.has('wrong-fiscal-year') || reasons.has('wrong-parcel')) return done(consulted)
+
+  // 4–5. Values, dates and conclusions, per claim type.
+  switch (claim.type) {
+    case 'assessed-value': {
+      const r = first('property-record')!
+      if (claim.value.amount !== r.data.assessedTotal) reject('mismatched-value')
+      if (claim.valuationDate !== r.data.valuationDate) reject('invalid-date')
+      break
+    }
+
+    case 'recorded-attribute': {
+      const r = first('property-record')!.data
+      const a = claim.attribute
+      const ok =
+        a.field === 'floor-area'
+          ? a.value.amount === r.floorArea && a.areaSource === r.areaSource
+          : a.field === 'year-built'
+            ? a.value === r.yearBuilt
+            : a.field === 'condition'
+              ? a.value === r.condition
+              : a.value === r.residentialExemptionApplied
+      if (!ok) reject('mismatched-value')
+      break
+    }
+
+    case 'estimated-value-range':
+    case 'comparable-count':
+    case 'assessment-position':
+    case 'difference-above-range': {
+      if (claim.type === 'comparable-count' || claim.type === 'assessment-position') {
+        if (claim.analysis === 'equity') {
+          const q = first('equity-comparison')!.data
+          if (q.status !== 'scored') {
+            reject('insufficient-evidence')
+            break
+          }
+          if (claim.type === 'comparable-count' && claim.value.count !== q.comparableCount) reject('mismatched-value')
+          if (claim.type === 'assessment-position') {
+            const position = q.subjectRate > q.rangeHighRate ? 'above-range' : q.subjectRate < q.rangeLowRate ? 'below-range' : 'within-range'
+            if (claim.position !== position) reject('unsupported-conclusion')
+          }
+          break
+        }
+      }
+      const v = first('sales-valuation')!.data
+      if (v.status !== 'valued') {
+        reject('insufficient-evidence')
+        break
+      }
+      if (claim.type === 'estimated-value-range') {
+        if (claim.low.amount !== v.range.low || claim.high.amount !== v.range.high) reject('mismatched-value')
+        if (claim.comparableCount !== v.comparableCount || claim.confidence !== v.confidence) reject('mismatched-value')
+        if (claim.valuationDate !== v.valuationDate) reject('invalid-date')
+      }
+      if (claim.type === 'comparable-count' && claim.value.count !== v.comparableCount) reject('mismatched-value')
+      if (claim.type === 'assessment-position' && claim.position !== v.position) reject('unsupported-conclusion')
+      if (claim.type === 'difference-above-range' && (v.aboveRangeBy <= 0 || claim.value.amount !== v.aboveRangeBy)) reject('mismatched-value')
+      break
+    }
+
+    case 'record-discrepancy': {
+      const checks = first('record-checks')!.data.checks
+      if (!checks.some((c) => c.checkId === claim.checkId)) reject('unsupported-conclusion')
+      break
+    }
+
+    case 'exemption-lead': {
+      const lead = first('exemption-leads')!.data.leads.find((l) => l.leadId === claim.leadId)
+      if (!lead || lead.status !== claim.status) reject('unsupported-conclusion')
+      break
+    }
+
+    case 'filing-deadline': {
+      const ev = first('filing-deadline')!
+      const d = ev.data
+      const fy = ev.scope.fiscalYear
+      // The evidence itself must agree with the law and with the case's day.
+      const lawful =
+        ev.provenance.calculation === 'deadline.nextFilingDeadline'
+          ? (() => {
+              const today = day(state.asOf)
+              if (!today) return false
+              const next = nextFilingDeadline(today)
+              return next.fiscalYear === fy && toISO(next.date) === d.deadline
+            })()
+          : d.deadline === deadlineForYear(fy)
+      if (!lawful || d.cutoff.hour !== FILING_CUTOFF_HOUR_ET || d.computedFrom !== state.asOf) reject('invalid-date')
+      if (claim.date !== d.deadline) {
+        // A date that is another year's deadline is a year error; anything else is a date error.
+        const other = [fy - 2, fy - 1, fy + 1, fy + 2].some((y) => deadlineForYear(y) === claim.date)
+        reject(other ? 'wrong-fiscal-year' : 'invalid-date')
+      }
+      if (claim.timing !== d.timing || claim.timing !== (d.deadline < state.asOf ? 'passed' : 'upcoming')) reject('invalid-date')
+      break
+    }
+
+    case 'appeal-timeline': {
+      const t = first('appeal-timeline')!.data
+      if (t.status !== 'computed') {
+        reject('unsupported-conclusion')
+        break
+      }
+      // Recompute from the filing date (never from February 1) and compare.
+      const filedOn = day(t.filedOn)
+      const deniedOn = t.writtenDenialOn ? day(t.writtenDenialOn) : null
+      const law = filedOn ? appealTimeline({ filedOn, deniedOn }) : null
+      const lawful =
+        law !== null &&
+        law.deemedDeniedOn !== null &&
+        law.atbPetitionBy !== null &&
+        toISO(law.deemedDeniedOn) === t.deemedDeniedOn &&
+        toISO(law.atbPetitionBy) === t.atbPetitionBy &&
+        law.atbCountedFrom === t.atbCountedFrom
+      if (!lawful) reject('invalid-date')
+      const want =
+        claim.milestone === 'deemed-denial'
+          ? { date: t.deemedDeniedOn, countedFrom: 'filing-date' }
+          : { date: t.atbPetitionBy, countedFrom: t.atbCountedFrom }
+      if (claim.date !== want.date || claim.countedFrom !== want.countedFrom) reject('invalid-date')
+      break
+    }
+
+    case 'appeal-fee': {
+      const f = first('appeal-fee')!.data
+      const law = atbEntryFee(f.assessedValue).amount
+      if (law === null || f.amount !== law || claim.value.amount !== law) reject('mismatched-value')
+      break
+    }
+
+    case 'legal-fact': {
+      if (first('legal-fact')!.data.legalSourceId !== claim.legalSourceId) reject('unsupported-conclusion')
+      break
+    }
+
+    case 'homeowner-statement': {
+      const s = first('homeowner-statement')!.data
+      if (s.topic !== claim.topic) reject('unsupported-conclusion') // its parcel is its scope's, checked above
+      break
+    }
+
+    case 'insufficient-evidence': {
+      if (claim.subject === 'sales-valuation') {
+        const v = first('sales-valuation')
+        const r = first('property-record')
+        if (v && v.data.status === 'insufficient-sales') {
+          if (claim.found !== v.data.found || claim.needed !== v.data.minimumRequired) reject('mismatched-value')
+        } else if (v) {
+          reject('insufficient-evidence') // cites a valuation that did value: there is no abstention to state
+        } else if (r) {
+          // No sales coverage: the record comes from a dataset without sale prices, and nothing is counted.
+          if (r.provenance.dataset.hasSalePrices) reject('unsupported-conclusion')
+          if (claim.found !== null || claim.needed !== null) reject('mismatched-value')
+        }
+      } else if (claim.subject === 'equity-comparison') {
+        const q = first('equity-comparison')!.data
+        if (q.status !== 'insufficient-data') reject('insufficient-evidence')
+        else if (q.reason === 'no-floor-area' ? claim.found !== null || claim.needed !== null : claim.found !== q.comparableCount || claim.needed !== q.minimumRequired) {
+          reject('mismatched-value')
+        }
+      } else {
+        const t = first('appeal-timeline')!.data
+        if (t.status !== 'awaiting-filing-date') reject('unsupported-conclusion')
+      }
+      break
+    }
+
+    case 'parcel-lookup-outcome': {
+      // Never stronger than the outcome: a local miss is not "not found" (f17b, f17c).
+      const o = first('parcel-lookup-outcome')!.data
+      if (claim.conclusion !== o.conclusion) {
+        reject('unsupported-conclusion')
+        break
+      }
+      if (claim.conclusion === 'requested-year-unavailable') {
+        const held = [...new Set(o.sources.flatMap((s) => ('availableFiscalYears' in s ? s.availableFiscalYears : [])))].sort((a, b) => a - b)
+        const said = [...claim.availableFiscalYears].sort((a, b) => a - b)
+        if (held.length !== said.length || held.some((y, i) => y !== said[i])) reject('mismatched-value')
+      }
+      break
+    }
+  }
+  return done(consulted)
+}
+
+/** Options for the verifier: where its id and timestamp come from, so tests are reproducible. */
+export interface VerifierOptions {
+  /** A fresh `ver_…` id per result. */
+  newVerificationId: () => string
+  /** The current instant, ISO 8601 with offset. */
+  now: () => string
+}
+
+/**
+ * Build the C-02 verifier. The result covers the deterministic layer. If any
+ * claim carries an explanation, the semantic layer is `unavailable` until C-03
+ * rules on it, so such a result cannot pass on its own; with no prose it is
+ * `not-run`.
+ */
+export function createDeterministicVerifier(options: VerifierOptions): DeterministicVerifier {
+  return ({ claims, store, caseState }) => {
+    const base = {
+      contractVersion: CONTRACT_VERSION,
+      verificationId: options.newVerificationId(),
+      investigationId: caseState.investigationId,
+      claimIds: claims.map((c) => c.claimId),
+      checkedAt: options.now(),
+    }
+    const semantic = claims.some((c) => c.explanation)
+      ? ({ status: 'unavailable', criticVersion: null } as const)
+      : ({ status: 'not-run', criticVersion: null } as const)
+    const claimBinding = () => claims.map((c) => ({ claimId: c.claimId, digest: contentDigest(c) }))
+
+    try {
+      const findings: ClaimFinding[] = []
+      const consulted = new Map<string, Evidence>()
+      for (const claim of claims) {
+        // A claim that is not well-formed is rejected as such, without being checked further.
+        const parsed = safeParseContract('Claim', claim)
+        const check: ClaimCheck = parsed.ok ? checkClaim(parsed.value, store, caseState) : { verdict: 'reject', reasons: ['invalid-schema'], consulted: [] }
+        for (const ev of check.consulted) consulted.set(ev.evidenceId, ev)
+        findings.push({
+          claimId: claim.claimId,
+          layer: 'deterministic',
+          verdict: check.verdict,
+          reasons: check.reasons,
+          evidenceIds: check.consulted.map((e) => e.evidenceId),
+          explanationDigest: null,
+        } as ClaimFinding)
+      }
+      const det = findings.some((f) => f.verdict === 'reject') ? 'reject' : 'pass'
+      const status = det === 'reject' ? 'reject' : semantic.status === 'unavailable' ? 'unavailable' : 'pass'
+      return {
+        ...base,
+        status,
+        deterministic: { status: det, verifierVersion: VERIFIER_VERSION },
+        semantic,
+        findings,
+        binding: {
+          method: DIGEST_METHOD,
+          claims: claimBinding(),
+          evidence: [...consulted.values()].map((e) => ({ evidenceId: e.evidenceId, digest: contentDigest(e) })),
+        },
+      } as unknown as VerificationResult
+    } catch {
+      // Fail closed: an unexpected error is "verifier unavailable", never a pass.
+      return {
+        ...base,
+        status: 'unavailable',
+        deterministic: { status: 'unavailable', verifierVersion: VERIFIER_VERSION },
+        semantic,
+        findings: [],
+        binding: { method: DIGEST_METHOD, claims: claimBinding(), evidence: [] },
+      } as unknown as VerificationResult
+    }
+  }
+}
+
+/** A trusted store over a list of evidence items, as A-05 would hold them for one investigation. */
+export function storeOf(items: readonly Evidence[]): TrustedEvidenceStore {
+  const byId = new Map(items.map((e) => [e.evidenceId as string, e]))
+  return { get: (id) => byId.get(id) }
+}
