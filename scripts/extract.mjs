@@ -1,389 +1,239 @@
 /**
  * Build step: read the local assessment database and write the payloads the
- * app loads at runtime.
+ * app loads at runtime, with a manifest that identifies them.
  *
- *   npm run data
+ *   npm run data                         extract from ./02134.db and write
+ *   npm run data -- --check              re-extract, compare with what is
+ *                                        committed, write nothing
+ *   npm run data -- --db <file>          read a database somewhere else
+ *   npm run data -- --accept-new-source  allow a source whose digest differs
+ *                                        from the committed manifest's
  *
- * Three files are written into src/data/, each loaded separately so the first
- * paint does not wait for data it does not need yet:
+ * Four files are written into src/data/:
  *
  *   parcels.json   core record per parcel, used for search and comparison
  *   sales.json     arm's-length-screened transfers, used for valuation
  *   details.json   assessment history and permits, read one parcel at a time
+ *   manifest.json  what the three were built from, by which rules, their
+ *                  digests and the dataset version (docs/DATA_PROVENANCE.md)
+ *
+ * Nothing is written unless the payloads pass every integrity check. What is
+ * extracted is decided in scripts/lib/extract-core.mjs.
  *
  * Uses node:sqlite, built into Node 22.5+, so there is no native module to
  * compile and no extra dependency to install.
  */
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ExtractionError, RULES, RULES_VERSION, extractDataset, sourceQuality } from './lib/extract-core.mjs'
+import { checkManifest, checkPayloads } from './lib/integrity.mjs'
+import { ARTIFACT_NAMES, bostonDay, buildManifest, serialize, sha256, stablePart } from './lib/provenance.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const DB_PATH = resolve(root, '02134.db')
 const OUT_DIR = resolve(root, 'src/data')
+const MANIFEST = resolve(OUT_DIR, 'manifest.json')
 
-/** Permits older than this many years tell us nothing about today's record. */
-const PERMIT_YEARS = 8
-/** A transfer below this is a nominal one, not a sale. */
-const NOMINAL_PRICE_CEILING = 10_000
+/** The files whose code decides the output. Their digests go in the manifest. */
+const IMPLEMENTATION = [
+  'scripts/extract.mjs',
+  'scripts/lib/extract-core.mjs',
+  'scripts/lib/integrity.mjs',
+  'scripts/lib/provenance.mjs',
+]
 
-const int = (v) => {
-  if (v === null || v === undefined || v === '') return null
-  const n = Number(v)
-  return Number.isFinite(n) ? Math.round(n) : null
+function parseArgs(argv) {
+  const args = { db: resolve(root, '02134.db'), check: false, acceptNewSource: false }
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--check') args.check = true
+    else if (a === '--accept-new-source') args.acceptNewSource = true
+    else if (a === '--db' && argv[i + 1]) args.db = resolve(argv[++i])
+    else {
+      console.error(`\n  Unknown argument: ${a}\n`)
+      process.exit(2)
+    }
+  }
+  return args
 }
 
-const num = (v) => {
-  if (v === null || v === undefined || v === '') return null
-  const n = Number(v)
-  return Number.isFinite(n) ? n : null
+const stop = (lines) => {
+  console.error('')
+  for (const line of lines) console.error(`  ${line}`)
+  console.error('')
+  process.exit(1)
 }
 
-const text = (v) => {
-  if (v === null || v === undefined) return null
-  const s = String(v).replace(/\s+/g, ' ').trim()
-  return s === '' ? null : s
-}
-
-/** "A - Average" -> "A". The grade letter is what we compare on. */
-const condition = (v) => {
-  const s = text(v)
-  if (!s) return null
-  const code = s.split('-')[0].trim().toUpperCase()
-  return ['P', 'F', 'A', 'G', 'VG', 'E', 'EX'].includes(code)
-    ? code === 'EX'
-      ? 'E'
-      : code
-    : null
-}
-
-/** "3 WESTFORD ST, ALLSTON, MA 02134" -> "3 WESTFORD ST, ALLSTON" */
-const cleanAddress = (full, stNum, stName) => {
-  const a = text(full)
-  if (a) {
-    return a
-      .replace(/,?\s*MA\s*\d{5}(-\d{4})?\s*$/i, '')
-      .replace(/,\s*$/, '')
-      .trim()
+/** The commit the scripts were run from, and whether they had uncommitted edits. */
+function gitState() {
+  const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim()
+  try {
+    return {
+      gitRevision: git('rev-parse', 'HEAD'),
+      implementationCommitted: git('status', '--porcelain', '--', ...IMPLEMENTATION) === '',
+    }
+  } catch {
+    return { gitRevision: null, implementationCommitted: null }
   }
-  const parts = [int(stNum), text(stName)].filter(Boolean)
-  return parts.length ? parts.join(' ') : null
-}
-
-/**
- * Centroid of a WKT polygon, averaged over its outer ring. Precise enough to
- * measure the distance between two parcels, which is all it is used for.
- */
-function centroid(wkt) {
-  const s = text(wkt)
-  if (!s) return { lat: null, lon: null }
-  const open = s.indexOf('((')
-  if (open === -1) return { lat: null, lon: null }
-  const close = s.indexOf('))', open)
-  if (close === -1) return { lat: null, lon: null }
-  // The first ring is the outer boundary; inner rings are holes.
-  const ring = s.slice(open + 2, close).split('),')[0]
-  let sumLon = 0
-  let sumLat = 0
-  let count = 0
-  for (const pair of ring.split(',')) {
-    const [lonRaw, latRaw] = pair.trim().split(/\s+/)
-    const lon = Number(lonRaw)
-    const lat = Number(latRaw)
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue
-    sumLon += lon
-    sumLat += lat
-    count++
-  }
-  if (count === 0) return { lat: null, lon: null }
-  return {
-    lat: Math.round((sumLat / count) * 1e6) / 1e6,
-    lon: Math.round((sumLon / count) * 1e6) / 1e6,
-  }
-}
-
-/**
- * Whether a recorded transfer can stand as evidence of market value.
- *
- * Nominal transfers, foreclosures, and the deeds that create a condominium
- * are all recorded as sales but none of them is an open-market price. Each
- * exclusion carries the reason, so the UI can say why a sale was set aside
- * rather than quietly dropping it.
- */
-function screenSale(row) {
-  const price = int(row.sale_price)
-  const docType = text(row.doc_type)
-  const upper = (docType ?? '').toUpperCase()
-
-  if (price === null || price <= NOMINAL_PRICE_CEILING) {
-    return { armsLength: false, note: 'Nominal transfer, not a market sale' }
-  }
-  if (upper.includes('FORCLOSURE') || upper.includes('FORECLOSURE')) {
-    return { armsLength: false, note: 'Foreclosure deed' }
-  }
-  if (upper.includes('MASTER DEED')) {
-    return { armsLength: false, note: 'Master deed creating a condominium' }
-  }
-  if (upper.includes('CONFIRMATORY')) {
-    return { armsLength: false, note: 'Confirmatory deed correcting an earlier one' }
-  }
-  if (text(row.confidence) === 'low') {
-    return { armsLength: false, note: 'Source does not confirm the price' }
-  }
-  if (row.rank_keep === 0) {
-    return { armsLength: false, note: 'Superseded by another record of the same transfer' }
-  }
-  return { armsLength: true, note: null }
 }
 
 function main() {
-  let db
+  const args = parseArgs(process.argv.slice(2))
+
+  /* Source ------------------------------------------------------------ */
+
+  let sourceBytes
   try {
-    db = new DatabaseSync(DB_PATH, { readOnly: true })
+    sourceBytes = readFileSync(args.db)
   } catch (err) {
-    console.error(`\n  Could not open ${DB_PATH}`)
-    console.error(`  ${err.message}`)
-    console.error('\n  Place 02134.db at the project root and re-run `npm run data`.\n')
-    process.exit(1)
+    stop([
+      `Could not read the source database (${err.code ?? err.message}).`,
+      'Place 02134.db at the project root, or pass --db <file>, and re-run `npm run data`.',
+    ])
+  }
+  const source = { sha256: sha256(sourceBytes), bytes: sourceBytes.length }
+  sourceBytes = null
+
+  const previous = existsSync(MANIFEST) ? JSON.parse(readFileSync(MANIFEST, 'utf8')) : null
+
+  // A different source is a new dataset. It is never written over the old
+  // one without a person saying so (docs/DATA_PROVENANCE.md, "Updating the source").
+  if (previous && previous.source?.sha256 !== source.sha256 && !args.acceptNewSource) {
+    stop([
+      'The source database is not the one the committed dataset was built from.',
+      `  committed source  ${previous.source?.sha256}`,
+      `  this source       ${source.sha256}`,
+      'If this is a deliberate source update, follow docs/DATA_PROVENANCE.md and re-run with',
+      '--accept-new-source. Nothing was written.',
+    ])
   }
 
-  /* ---------------------------------------------------------------- *
-   * Fiscal year: read it, never assume it
-   * ---------------------------------------------------------------- */
+  /* Extract and check -------------------------------------------------- */
 
-  const fyRow = db.prepare('SELECT MAX(fiscal_year) AS fy FROM assessment_history').get()
-  const fy = int(fyRow?.fy)
-  if (!fy) {
-    console.error('\n  assessment_history carries no fiscal year; cannot label the data.\n')
-    process.exit(1)
+  const db = new DatabaseSync(args.db, { readOnly: true })
+  let extraction
+  let quality
+  try {
+    extraction = extractDataset(db)
+    quality = sourceQuality(db)
+  } catch (err) {
+    if (err instanceof ExtractionError) stop([err.message, 'Nothing was written.'])
+    throw err
+  } finally {
+    db.close()
   }
 
-  // The parcel table holds one set of values. Confirm they are the fiscal year
-  // we just read, because shipping last year's values under this year's label
-  // would send people to file against the wrong assessment.
-  const agree = db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM parcel p
-       JOIN assessment_history h ON h.pid = p.pid AND h.fiscal_year = ?
-       WHERE p.total_value = h.assessed_value AND p.total_value > 0`,
-    )
-    .get(fy)
-  const scored = db.prepare('SELECT COUNT(*) AS n FROM parcel WHERE total_value > 0').get()
-  const agreement = scored.n > 0 ? agree.n / scored.n : 0
-  if (agreement < 0.9) {
-    console.error(
-      `\n  parcel.total_value matches FY${fy} for only ${(agreement * 100).toFixed(1)}% of parcels.`,
-    )
-    console.error('  Refusing to label the extract with a fiscal year it may not be.\n')
-    process.exit(1)
+  extraction.bytes = Object.fromEntries(
+    ARTIFACT_NAMES.map((name) => [name, serialize(extraction.payloads[name])]),
+  )
+
+  const integrity = checkPayloads(extraction.payloads)
+  if (integrity.failures.length) {
+    stop([
+      'The extracted payloads fail integrity checks. Nothing was written.',
+      ...integrity.failures.map(
+        (f) => `  ${f.code}: ${f.count}${f.examples.length ? `  (e.g. ${f.examples.join(', ')})` : ''}`,
+      ),
+    ])
   }
 
-  // Assessed value is fair cash value as of January 1 before the fiscal year.
-  const valuationDate = `${fy - 1}-01-01`
+  const implementation = {
+    files: Object.fromEntries(
+      IMPLEMENTATION.map((file) => [file, sha256(readFileSync(resolve(root, file)))]),
+    ),
+  }
+  const now = new Date()
+  const manifest = buildManifest({
+    source,
+    rulesVersion: RULES_VERSION,
+    rules: RULES,
+    implementation,
+    extraction,
+    sourceQuality: quality,
+    integrity,
+    run: {
+      extractedAt: now.toISOString(),
+      extractedOn: bostonDay(now),
+      ...gitState(),
+    },
+  })
 
-  /* ---------------------------------------------------------------- *
-   * Parcels
-   * ---------------------------------------------------------------- */
+  const manifestFailures = checkManifest(manifest, extraction.bytes, extraction.payloads)
+  if (manifestFailures.length) {
+    stop(['The manifest does not describe the payloads:', ...manifestFailures.map((f) => `  ${f.code}`)])
+  }
 
-  const rows = db
-    .prepare(
-      `SELECT pid, full_address, st_num, st_name, zip_code, lu, lu_desc,
-              living_area, gross_area, yr_built, yr_remodel, land_sf,
-              land_value, bldg_value, total_value, gross_tax,
-              residential_exemption_flag, is_owner_occupied,
-              bed_rms, full_bth, hlf_bth, res_units, overall_cond, geometry_wkt
-         FROM parcel
-        WHERE total_value > 0
-        ORDER BY st_name, st_num`,
-    )
-    .all()
+  /* Check mode: compare with what is committed, write nothing ---------- */
 
-  const parcels = []
-  const luDesc = {}
-  const zips = new Set()
-  let skipped = 0
-
-  for (const r of rows) {
-    const a = cleanAddress(r.full_address, r.st_num, r.st_name)
-    const tv = int(r.total_value)
-    // A record with no address can never be found, and no value never scored.
-    if (!a || !tv) {
-      skipped++
-      continue
+  if (args.check) {
+    if (!previous) stop(['No committed manifest to check against. Run `npm run data` first.'])
+    const problems = []
+    for (const a of manifest.artifacts) {
+      const committed = previous.artifacts?.find((x) => x.name === a.name)
+      const onDisk = existsSync(resolve(OUT_DIR, a.name))
+        ? sha256(readFileSync(resolve(OUT_DIR, a.name)))
+        : null
+      if (committed?.sha256 !== a.sha256) problems.push(`${a.name}: differs from the manifest`)
+      if (onDisk !== a.sha256) problems.push(`${a.name}: differs from the file in src/data`)
     }
-
-    const living = int(r.living_area)
-    const gross = int(r.gross_area)
-    let la = null
-    let as = null
-    if (living !== null && living > 0) {
-      la = living
-      as = 0
-    } else if (gross !== null && gross > 0) {
-      la = gross
-      as = 1
+    if (JSON.stringify(stablePart(previous)) !== JSON.stringify(stablePart(manifest))) {
+      problems.push('manifest.json: stable fields differ from a fresh extraction')
     }
-
-    const lu = text(r.lu)
-    const desc = text(r.lu_desc)
-    if (lu && desc && !luDesc[lu]) luDesc[lu] = desc
-
-    const zip = text(r.zip_code)
-    if (zip) zips.add(zip)
-
-    const full = num(r.full_bth) ?? 0
-    const half = num(r.hlf_bth) ?? 0
-    const baths = full + half > 0 ? full + half * 0.5 : null
-
-    const { lat, lon } = centroid(r.geometry_wkt)
-    const ex = r.residential_exemption_flag
-    const oo = r.is_owner_occupied
-
-    parcels.push({
-      p: text(r.pid) ?? '',
-      a,
-      z: zip,
-      la,
-      as,
-      yr: int(r.yr_built),
-      lv: int(r.land_value),
-      bv: int(r.bldg_value),
-      tv,
-      gt: int(r.gross_tax),
-      ex: ex === null || ex === undefined ? null : Number(ex) ? 1 : 0,
-      lu,
-      lot: int(r.land_sf),
-      cd: condition(r.overall_cond),
-      rm: int(r.yr_remodel),
-      bd: int(r.bed_rms),
-      bt: baths,
-      u: int(r.res_units),
-      y: lat,
-      x: lon,
-      oo: oo === null || oo === undefined ? null : Number(oo) ? 1 : 0,
-    })
+    console.log(`\n  Reproducibility check against ${manifest.datasetVersion}`)
+    for (const a of manifest.artifacts) console.log(`  ${a.name.padEnd(14)} ${a.sha256}`)
+    if (problems.length) stop(['NOT reproduced:', ...problems.map((p) => `  ${p}`)])
+    console.log('  Reproduced: every artifact and the stable manifest fields match.\n')
+    return
   }
 
-  /* ---------------------------------------------------------------- *
-   * Sales
-   * ---------------------------------------------------------------- */
-
-  const saleRows = db
-    .prepare(
-      `SELECT pid, sale_date, sale_price, doc_type, confidence, rank_keep
-         FROM sale
-        WHERE pid IS NOT NULL AND sale_date IS NOT NULL AND sale_price IS NOT NULL
-        ORDER BY sale_date DESC`,
-    )
-    .all()
-
-  const known = new Set(parcels.map((p) => p.p))
-  const seen = new Set()
-  const sales = []
-  for (const r of saleRows) {
-    const pid = text(r.pid)
-    const date = text(r.sale_date)
-    const price = int(r.sale_price)
-    if (!pid || !date || price === null || !known.has(pid)) continue
-    if (!/^\d{4}-\d{2}-\d{2}/.test(date)) continue
-
-    // The same transfer can be recorded by more than one source.
-    const key = `${pid}|${date}|${price}`
-    if (seen.has(key)) continue
-    seen.add(key)
-
-    const { armsLength, note } = screenSale(r)
-    sales.push({
-      p: pid,
-      d: date.slice(0, 10),
-      v: price,
-      t: text(r.doc_type),
-      al: armsLength ? 1 : 0,
-      n: note,
-    })
+  // Same source, same rules, different output: the rules changed without
+  // their version. Refuse rather than give two datasets one rules version.
+  if (
+    previous &&
+    previous.source?.sha256 === source.sha256 &&
+    previous.extraction?.rulesVersion === RULES_VERSION &&
+    previous.identity?.datasetSha256 !== manifest.identity.datasetSha256
+  ) {
+    stop([
+      'The output changed for the same source and the same RULES_VERSION.',
+      `  committed ${previous.datasetVersion}`,
+      `  new       ${manifest.datasetVersion}`,
+      'Bump RULES_VERSION in scripts/lib/extract-core.mjs and say what changed. Nothing was written.',
+    ])
   }
 
-  /* ---------------------------------------------------------------- *
-   * Per-parcel detail
-   * ---------------------------------------------------------------- */
-
-  const details = {}
-
-  for (const r of db
-    .prepare(
-      `SELECT pid, fiscal_year, assessed_value FROM assessment_history
-        WHERE assessed_value > 0 ORDER BY fiscal_year DESC`,
-    )
-    .all()) {
-    const pid = text(r.pid)
-    if (!pid || !known.has(pid)) continue
-    const entry = (details[pid] ??= { h: [], pm: [] })
-    if (entry.h.length < 8) entry.h.push([int(r.fiscal_year), int(r.assessed_value)])
-  }
-
-  const permitFloor = `${fy - PERMIT_YEARS}-01-01`
-  for (const r of db
-    .prepare(
-      `SELECT parcel_id, issued_date, worktype, permittypedescr, description,
-              declared_valuation, sq_feet
-         FROM permit
-        WHERE parcel_id IS NOT NULL AND issued_date >= ?
-        ORDER BY issued_date DESC`,
-    )
-    .all(permitFloor)) {
-    const pid = text(r.parcel_id)
-    if (!pid || !known.has(pid)) continue
-    const entry = (details[pid] ??= { h: [], pm: [] })
-    if (entry.pm.length >= 12) continue
-    const describe = text(r.description) ?? text(r.permittypedescr)
-    entry.pm.push({
-      d: String(r.issued_date).slice(0, 10),
-      w: text(r.worktype),
-      x: describe ? describe.slice(0, 120) : null,
-      v: int(r.declared_valuation),
-      s: int(r.sq_feet),
-    })
-  }
-
-  db.close()
-
-  /* ---------------------------------------------------------------- *
-   * Write
-   * ---------------------------------------------------------------- */
+  /* Write -------------------------------------------------------------- */
 
   mkdirSync(OUT_DIR, { recursive: true })
-
-  const generated = new Date().toISOString().slice(0, 10)
-  const files = [
-    [
-      'parcels.json',
-      { fy, valuationDate, generated, zips: [...zips].sort(), luDesc, parcels },
-    ],
-    ['sales.json', { fy, valuationDate, sales }],
-    ['details.json', details],
-  ]
-
-  const sizes = []
-  for (const [name, payload] of files) {
-    const json = JSON.stringify(payload)
-    writeFileSync(resolve(OUT_DIR, name), json, 'utf8')
-    sizes.push([name, (Buffer.byteLength(json, 'utf8') / 1024).toFixed(0)])
+  for (const name of ARTIFACT_NAMES) {
+    writeFileSync(resolve(OUT_DIR, name), extraction.bytes[name], 'utf8')
   }
+  writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
 
-  const armsLength = sales.filter((s) => s.al === 1).length
+  const c = extraction.counts
+  const withheld = Object.values(c.parcels.withheldForFiscalYear).reduce((a, b) => a + b, 0)
   console.log(`\n  Donna data extraction`)
   console.log(`  ---------------------`)
-  console.log(`  fiscal year      FY${fy}  (values as of ${valuationDate})`)
-  console.log(`  rows read        ${rows.length}`)
+  console.log(`  dataset          ${manifest.datasetVersion}`)
+  console.log(`  source sha256    ${source.sha256}`)
+  console.log(`  fiscal year      FY${extraction.fy}  (values as of ${extraction.valuationDate})`)
+  console.log(`  rows read        ${c.parcels.eligible}  (${c.parcels.notPositiveAssessment} without a positive assessment not read)`)
   console.log(
-    `  parcels written  ${parcels.length}${skipped ? `  (${skipped} skipped: no address or no value)` : ''}`,
+    `  parcels written  ${c.parcels.written}` +
+      (c.parcels.noAddressOrValue ? `  (${c.parcels.noAddressOrValue} skipped: no address or no value)` : '') +
+      (withheld ? `  (${withheld} WITHHELD: value is not FY${extraction.fy}'s)` : ''),
   )
-  console.log(`  with floor area  ${parcels.filter((p) => p.la).length}`)
-  console.log(`  with a location  ${parcels.filter((p) => p.y !== null).length}`)
-  console.log(`  sales written    ${sales.length}  (${armsLength} screened as arm's length)`)
-  console.log(`  parcels detailed ${Object.keys(details).length}`)
-  for (const [name, kb] of sizes) console.log(`  ${name.padEnd(16)} ${kb} KB`)
+  console.log(`  with floor area  ${c.parcels.withFloorArea}`)
+  console.log(`  with a location  ${c.parcels.withLocation}`)
+  console.log(`  sales written    ${c.sales.written}  (${c.sales.armsLength} screened as arm's length)`)
+  console.log(`  parcels detailed ${c.history.parcels}`)
+  console.log(`  permits written  ${c.permits.written}  (structured fields only)`)
+  for (const a of manifest.artifacts) {
+    console.log(`  ${a.name.padEnd(16)} ${(a.bytes / 1024).toFixed(0)} KB  ${a.sha256.slice(0, 16)}…`)
+  }
+  console.log(`  manifest         ${relative(root, MANIFEST)}`)
   console.log('')
 }
 
