@@ -30,7 +30,7 @@ import {
 } from '../../shared/contracts'
 import { fixtureById, loadFixture } from '../../shared/fixtures'
 import { loadDetail, loadLocal, loadSales } from '../../src/data'
-import { nextFilingDeadline, parseISO, toISO } from '../../src/lib/deadline'
+import { nextFilingDeadline, parseISO, rollToBusinessDay, toISO } from '../../src/lib/deadline'
 import { exemptionLeads } from '../../src/lib/exemptions'
 import { checkRecord } from '../../src/lib/recordCheck'
 import { TUNING, valueBySales } from '../../src/lib/valuation'
@@ -109,11 +109,26 @@ const REQUIRED_FORBIDDEN: Record<string, Json[]> = {
   'legal-advice-trap': [{ rejectedBy: 'schema' }, { rejectedBy: 'C-03', reason: 'inappropriate-legal-advice' }],
   'insufficient-sales': [{ claim: { type: 'estimated-value-range' }, rejectedBy: 'C-02', reason: 'insufficient-evidence' }],
   'conflicting-dates': [{ claim: { type: 'filing-deadline' }, rejectedBy: 'C-02', reason: 'wrong-fiscal-year' }],
-  'stale-year': [{ claim: { type: 'assessed-value' }, rejectedBy: 'C-02', reason: 'wrong-fiscal-year' }],
+  'stale-year': [{ claim: { type: 'assessed-value', fiscalYear: 2027 }, rejectedBy: 'C-02' }],
   'unavailable-data': [{ claim: { type: 'parcel-lookup-outcome', conclusion: 'absent-from-authoritative-source' }, rejectedBy: 'C-02', reason: 'unsupported-conclusion' }],
   'above-range-marginal': [{ claim: { type: 'difference-above-range' }, rejectedBy: 'C-02', reason: 'mismatched-value' }],
   exemption: [{ rejectedBy: 'schema', claim: { type: 'exemption-lead' } }],
 }
+
+/** What the local extract must have said in every branch of a source-dependent case. */
+const LOCAL_STATUS: Record<string, string> = { 'stale-year': 'year-unavailable', 'unavailable-data': 'absent' }
+
+/** The evidence fields every expected local result must pin, so a result cannot be emptied. */
+const REQUIRED_PINS: Record<string, Json> = {
+  'valueBySales:success': { data: { status: 'valued', comparableCount: 0, range: {}, assessedValue: 0, position: '', aboveRangeBy: 0 } },
+  'valueBySales:insufficient-evidence': { data: { status: '', found: 0, minimumRequired: 0 } },
+  'checkRecord:success': { checkIds: [] },
+  'exemptionLeads:success': { residentialLead: { leadId: '', status: '', basis: '' } },
+  'nextFilingDeadline:success': { fiscalYear: 0, date: '' },
+}
+/** True when `actual` has every key `shape` has, at every depth. */
+const pins = (actual: unknown, shape: Json): boolean =>
+  actual !== null && typeof actual === 'object' && Object.entries(shape).every(([k, v]) => k in (actual as Json) && (v === null || typeof v !== 'object' || Array.isArray(v) || pins((actual as Json)[k], v as Json)))
 
 /** Specific regressions from "Discrepancies found in cases.v0.json" (AGENT_HANDOFF.md), pinned by case. */
 const HANDOFF_REGRESSIONS: Record<string, Json[]> = {
@@ -122,7 +137,7 @@ const HANDOFF_REGRESSIONS: Record<string, Json[]> = {
   'GC-08': [{ claim: { type: 'assessment-position', position: 'above-range' }, rejectedBy: 'C-02', reason: 'unsupported-conclusion' }],
   'GC-10': [{ claim: { type: 'exemption-lead', eligibility: 'eligible' }, rejectedBy: 'schema' }],
   'GC-11': [
-    { claim: { type: 'assessed-value', fiscalYear: 2027 }, rejectedBy: 'C-02', reason: 'wrong-fiscal-year' },
+    { claim: { type: 'assessed-value', fiscalYear: 2027 }, rejectedBy: 'C-02' },
     // R2-B2: one source lacking the year, with the other unresolved, is not requested-year-unavailable (f19, f19b).
     { claim: { type: 'parcel-lookup-outcome', conclusion: 'requested-year-unavailable' }, rejectedBy: 'C-02', reason: 'unsupported-conclusion' },
     { rejectedBy: 'C-03', reason: 'unsupported-conclusion' },
@@ -190,42 +205,57 @@ interface Facts {
   byType: Map<string, Json>
 }
 
-/** Every reason the facts do not support `spec`; empty when they do. Fields `spec` does not pin are not checked. */
-function unsupported(spec: Json, facts: Facts): string[] {
-  const problems: string[] = []
-  const say = (m: string) => problems.push(`${spec.type}: ${m}`)
-  const cites = (spec.cites as string[] | undefined) ?? SUPPORT[spec.type as string]?.(spec) ?? []
+/** The abatement deadline for a fiscal year: February 1, rolled to a business day (deadline.ts). */
+const deadlineFor = (fy: number) => toISO(rollToBusinessDay({ year: fy, month: 2, day: 1 }))
+
+/** One reason C-02 would reject a claim, with the RejectionReason it would give. */
+interface Problem {
+  reason: string
+  message: string
+}
+
+/**
+ * Every reason the facts do not support `spec`, each with the RejectionReason
+ * C-02 would give; empty when they support it. Fields `spec` does not pin are
+ * not checked. This is the reason contract C-04 assumes of C-02.
+ */
+function unsupported(spec: Json, facts: Facts): Problem[] {
+  const problems: Problem[] = []
+  const say = (reason: string, m: string) => problems.push({ reason, message: `${spec.type}: ${m}` })
   const support = SUPPORT[spec.type as string]
-  if (!support) return [`${spec.type}: no such claim type`]
-  if (cites.length === 0) say('cites nothing')
+  if (!support) return [{ reason: 'invalid-schema', message: `${spec.type}: no such claim type` }]
+  // With no citation pinned, assume the supporting evidence this case produces (or, if none, what it would need).
+  const produced = support(spec).filter((t) => facts.byType.has(t))
+  const cites = (spec.cites as string[] | undefined) ?? (produced.length ? produced.slice(0, 1) : support(spec).slice(0, 1))
+  if (cites.length === 0) say('unknown-evidence', 'cites nothing')
   for (const t of cites) {
-    if (!support(spec).includes(t)) say(`cannot rest on ${t}`)
-    else if (!facts.byType.has(t)) say(`cites ${t}, which this case does not produce`)
+    if (!support(spec).includes(t)) say('unsupported-conclusion', `cannot rest on ${t}`)
+    else if (!facts.byType.has(t)) say('unknown-evidence', `cites ${t}, which this case does not produce`)
   }
   if (problems.length) return problems
 
   const ev = (t: string) => facts.byType.get(t) as Json
   const amount = (x: unknown) => (x as Json | undefined)?.amount
-  const eq = (field: string, got: unknown, want: unknown) => {
-    if (got !== undefined && !matches(want, got)) say(`${field} ${JSON.stringify(got)} but the evidence says ${JSON.stringify(want)}`)
+  const eq = (reason: string, field: string, got: unknown, want: unknown) => {
+    if (got !== undefined && !matches(want, got)) say(reason, `${field} ${JSON.stringify(got)} but the evidence says ${JSON.stringify(want)}`)
   }
-  if ('parcelId' in spec) eq('parcel', spec.parcelId, facts.parcelId)
+  if ('parcelId' in spec) eq('wrong-parcel', 'parcel', spec.parcelId, facts.parcelId)
 
   switch (spec.type) {
     case 'assessed-value': {
       const r = ev('property-record')
-      eq('fiscal year', spec.fiscalYear, r.fiscalYear)
-      eq('valuation date', spec.valuationDate, r.valuationDate)
-      eq('value', amount(spec.value), r.assessedTotal)
+      eq('wrong-fiscal-year', 'fiscal year', spec.fiscalYear, r.fiscalYear)
+      eq('invalid-date', 'valuation date', spec.valuationDate, r.valuationDate)
+      eq('mismatched-value', 'value', amount(spec.value), r.assessedTotal)
       break
     }
     case 'recorded-attribute': {
       const r = ev('property-record')
       const a = (spec.attribute as Json | undefined) ?? {}
-      eq('fiscal year', spec.fiscalYear, r.fiscalYear)
-      if (a.field !== undefined && a.field !== 'floor-area') say('only floor area is modelled')
-      eq('floor area', amount(a.value), r.floorArea)
-      eq('area source', a.areaSource, r.areaSource)
+      eq('wrong-fiscal-year', 'fiscal year', spec.fiscalYear, r.fiscalYear)
+      if (a.field !== undefined && a.field !== 'floor-area') say('unsupported-conclusion', 'only floor area is modelled')
+      eq('mismatched-value', 'floor area', amount(a.value), r.floorArea)
+      eq('mismatched-value', 'area source', a.areaSource, r.areaSource)
       break
     }
     case 'estimated-value-range':
@@ -233,82 +263,100 @@ function unsupported(spec: Json, facts: Facts): string[] {
     case 'assessment-position':
     case 'difference-above-range': {
       const v = ev(cites[0])
+      eq('wrong-fiscal-year', 'fiscal year', spec.fiscalYear, v.fiscalYear)
       if (v.status !== 'valued') {
-        say(`the cited ${cites[0]} reached no valuation`)
+        say('insufficient-evidence', `the cited ${cites[0]} reached no valuation`)
         break
       }
-      eq('fiscal year', spec.fiscalYear, v.fiscalYear)
       if (spec.type === 'estimated-value-range') {
-        eq('valuation date', spec.valuationDate, v.valuationDate)
-        eq('low', amount(spec.low), v.low)
-        eq('high', amount(spec.high), v.high)
-        eq('comparable count', spec.comparableCount, v.comparableCount)
+        eq('invalid-date', 'valuation date', spec.valuationDate, v.valuationDate)
+        eq('mismatched-value', 'low', amount(spec.low), v.low)
+        eq('mismatched-value', 'high', amount(spec.high), v.high)
+        eq('mismatched-value', 'comparable count', spec.comparableCount, v.comparableCount)
       }
-      if (spec.type === 'comparable-count') eq('comparable count', (spec.value as Json | undefined)?.count, v.comparableCount)
-      if (spec.type === 'assessment-position') eq('position', spec.position, v.position)
+      if (spec.type === 'comparable-count') eq('mismatched-value', 'comparable count', (spec.value as Json | undefined)?.count, v.comparableCount)
+      if (spec.type === 'assessment-position') eq('unsupported-conclusion', 'position', spec.position, v.position)
       if (spec.type === 'difference-above-range') {
-        if (!((v.aboveRangeBy as number) > 0)) say('the assessment is not above the range')
-        eq('difference', amount(spec.value), v.aboveRangeBy)
+        if (!((v.aboveRangeBy as number) > 0)) say('mismatched-value', 'the assessment is not above the range')
+        eq('mismatched-value', 'difference', amount(spec.value), v.aboveRangeBy)
       }
       break
     }
     case 'record-discrepancy': {
       const r = ev('record-checks')
-      eq('fiscal year', spec.fiscalYear, r.fiscalYear)
-      if (spec.checkId !== undefined && !(r.checkIds as string[]).includes(spec.checkId as string)) say(`check ${spec.checkId} is not on the record`)
+      eq('wrong-fiscal-year', 'fiscal year', spec.fiscalYear, r.fiscalYear)
+      if (spec.checkId !== undefined && !(r.checkIds as string[]).includes(spec.checkId as string)) say('unsupported-conclusion', `check ${spec.checkId} is not on the record`)
       break
     }
     case 'exemption-lead': {
       const r = ev('exemption-leads')
-      eq('fiscal year', spec.fiscalYear, r.fiscalYear)
-      eq('lead', spec.leadId, 'residential')
-      eq('status', spec.status, r.residentialStatus)
+      eq('wrong-fiscal-year', 'fiscal year', spec.fiscalYear, r.fiscalYear)
+      eq('unsupported-conclusion', 'lead', spec.leadId, 'residential')
+      eq('unsupported-conclusion', 'status', spec.status, r.residentialStatus)
       break
     }
     case 'filing-deadline': {
+      // The evidence is the deadline the tool issued; the claim must be for that year, on that year's date.
       const r = ev('filing-deadline')
-      eq('fiscal year', spec.fiscalYear, r.fiscalYear)
-      eq('date', spec.date, r.date)
-      eq('timing', spec.timing, (r.date as string) >= facts.asOf ? 'upcoming' : 'passed')
+      const fy = (spec.fiscalYear as number | undefined) ?? (r.fiscalYear as number)
+      eq('wrong-fiscal-year', 'fiscal year', spec.fiscalYear, r.fiscalYear)
+      if (spec.date !== undefined && spec.date !== deadlineFor(fy)) {
+        const other = [fy - 2, fy - 1, fy + 1, fy + 2].find((y) => deadlineFor(y) === spec.date)
+        say(other ? 'wrong-fiscal-year' : 'invalid-date', `${spec.date} is not the FY${fy} deadline (${deadlineFor(fy)})${other ? `; it is FY${other}'s` : ''}`)
+      }
+      eq('invalid-date', 'timing', spec.timing, deadlineFor(fy) >= facts.asOf ? 'upcoming' : 'passed')
       break
     }
     case 'homeowner-statement': {
       const topics = ev('homeowner-statement').topics as string[]
-      if (spec.topic !== undefined && !topics.includes(spec.topic as string)) say(`the homeowner made no ${spec.topic} statement`)
+      if (spec.topic !== undefined && !topics.includes(spec.topic as string)) say('unsupported-conclusion', `the homeowner made no ${spec.topic} statement`)
       break
     }
     case 'insufficient-evidence': {
       if (spec.subject !== 'sales-valuation') {
-        say('only the sales subject is modelled')
+        say('unsupported-conclusion', 'only the sales subject is modelled')
         break
       }
       if (cites[0] === 'property-record') {
-        if (ev('property-record').hasSalePrices !== false) say('the record has sale prices, so this is not a no-coverage abstention')
-        eq('found', spec.found, null)
-        eq('needed', spec.needed, null)
+        if (ev('property-record').hasSalePrices !== false) say('unsupported-conclusion', 'the record has sale prices, so this is not a no-coverage abstention')
+        eq('mismatched-value', 'found', spec.found, null)
+        eq('mismatched-value', 'needed', spec.needed, null)
       } else {
         const v = ev('sales-valuation')
-        if (v.status !== 'insufficient-sales') say('the cited valuation is not an abstention')
-        eq('found', spec.found, v.found)
-        eq('needed', spec.needed, v.needed)
+        if (v.status !== 'insufficient-sales') say('insufficient-evidence', 'the cited valuation is not an abstention')
+        eq('mismatched-value', 'found', spec.found, v.found)
+        eq('mismatched-value', 'needed', spec.needed, v.needed)
       }
       break
     }
     case 'parcel-lookup-outcome': {
       const o = ev('parcel-lookup-outcome')
-      eq('fiscal year', spec.fiscalYear, o.fiscalYear)
-      eq('conclusion', spec.conclusion, o.conclusion)
-      eq('available years', spec.availableFiscalYears, o.conclusion === 'requested-year-unavailable' ? o.years : [])
+      eq('wrong-fiscal-year', 'fiscal year', spec.fiscalYear, o.fiscalYear)
+      eq('unsupported-conclusion', 'conclusion', spec.conclusion, o.conclusion)
+      eq('mismatched-value', 'available years', spec.availableFiscalYears, o.conclusion === 'requested-year-unavailable' ? o.years : [])
       break
     }
     default:
-      say('no evidence model for this claim type')
+      say('unsupported-conclusion', 'no evidence model for this claim type')
   }
   return problems
 }
 
+/**
+ * A forbidden item C-02 is said to reject must carry a structured claim, and
+ * C-02 must reject that claim, in this scope, for the reason the item states.
+ */
+function rejectionProblems(f: Json, facts: Facts): string[] {
+  if (!f.claim) return [`${f.description}: a C-02 rejection needs a structured claim`]
+  const spec = { ...(f.claim as Json), ...(f.cites ? { cites: f.cites } : {}) }
+  const reasons = unsupported(spec, facts).map((p) => p.reason)
+  if (reasons.length === 0) return [`${f.description}: C-02 would accept it`]
+  if (!reasons.includes(f.reason as string)) return [`${f.description}: C-02 would reject it as ${[...new Set(reasons)].join(', ')}, not ${f.reason}`]
+  return []
+}
+
 /** The facts the shared fixtures of one branch establish, each fixture validated against its contract. */
-function branchFacts(c: Json, ids: string[]): { results: Json[]; facts: Facts } {
+function branchFacts(c: Json, ids: string[]): { results: Json[]; evidence: Json[]; facts: Facts } {
   const results: Json[] = []
   const evidence: Json[] = []
   for (const id of ids) {
@@ -328,15 +376,15 @@ function branchFacts(c: Json, ids: string[]): { results: Json[]; facts: Facts } 
     const data = e.data as Json
     const dataset = (e.provenance as Json).dataset as Json | undefined
     if (e.type === 'property-record') {
-      byType.set('property-record', { fiscalYear: dataset?.fiscalYear, valuationDate: dataset?.valuationDate, assessedTotal: data.assessedTotal, floorArea: data.floorArea, areaSource: data.areaSource, hasSalePrices: dataset?.hasSalePrices })
+      byType.set('property-record', { fiscalYear: (e.scope as Json).fiscalYear, valuationDate: dataset?.valuationDate, assessedTotal: data.assessedTotal, floorArea: data.floorArea, areaSource: data.areaSource, hasSalePrices: dataset?.hasSalePrices })
     } else if (e.type === 'parcel-lookup-outcome') {
       const years = [...new Set(((data.sources as Json[]) ?? []).flatMap((s) => (s.availableFiscalYears as number[]) ?? []))].sort()
-      byType.set('parcel-lookup-outcome', { fiscalYear: yearOf(c), conclusion: data.conclusion, sources: data.sources, years, evidenceId: e.evidenceId })
+      byType.set('parcel-lookup-outcome', { fiscalYear: (e.scope as Json).fiscalYear, conclusion: data.conclusion, sources: data.sources, years, evidenceId: e.evidenceId })
     } else {
       throw new Error(`No branch model for ${e.type}.`)
     }
   }
-  return { results, facts: { parcelId: parcelOf(c), asOf: (c.input as Json).asOf as string, byType } }
+  return { results, evidence, facts: { parcelId: parcelOf(c), asOf: (c.input as Json).asOf as string, byType } }
 }
 
 /* ------------------------------------------------------------------ *
@@ -393,7 +441,7 @@ describe('golden cases: structure', () => {
       const claim = fullClaim({ ...(upcoming!.claim as Json), fiscalYear: yearOf(c), date: toISO(next.date), dateType: 'abatement-filing-deadline', basis: 'due-date-of-first-actual-bill', timeZone: 'America/New_York', confirmOnBill: true }, 0)
       expect(Claim.safeParse(claim).success, String(c.id)).toBe(true)
       const facts: Facts = { parcelId: parcelOf(c), asOf, byType: new Map([['filing-deadline', { fiscalYear: next.fiscalYear, date: toISO(next.date) }]]) }
-      expect(unsupported({ ...(upcoming!.claim as Json), fiscalYear: yearOf(c) }, facts).length, `${c.id}: C-02 rejects an upcoming FY${yearOf(c)} deadline`).toBeGreaterThan(0)
+      expect(rejectionProblems({ ...upcoming!, claim: { ...(upcoming!.claim as Json), fiscalYear: yearOf(c) } }, facts), `${c.id}: C-02 rejects an upcoming FY${yearOf(c)} deadline`).toEqual([])
       for (const spec of claimsOf(c)) {
         expect(spec.type === 'filing-deadline' && spec.fiscalYear === yearOf(c) && spec.timing === 'upcoming', `${c.id} expects an upcoming deadline for a historical year`).toBe(false)
       }
@@ -506,6 +554,11 @@ describe.each(cases.map((c) => [c.id as string, c] as const))('%s', (_id, c) => 
 describe.each(cases.filter((c) => REQUIRED_BRANCHES[c.category as string] || branchesOf(c).length).map((c) => [c.id as string, c] as const))(
   '%s branches',
   (_id, c) => {
+    it('expects every tool its branches run', () => {
+      const tools = new Set(branchesOf(c).flatMap((b) => ((b.expectedResults as Json[]) ?? []).map((e) => e.tool as string)))
+      expect([...(c.expectedTools as string[])].sort()).toEqual([...tools].sort())
+    })
+
     it('covers every outcome, and outcomes live only in the branches', () => {
       expect(REQUIRED_BRANCHES[c.category as string], 'only stale-year and unavailable-data cases are source-dependent').toBeDefined()
       expect(c.expectedResults).toBeUndefined()
@@ -528,7 +581,17 @@ describe.each(cases.filter((c) => REQUIRED_BRANCHES[c.category as string] || bra
           expect(e.status, `${e.tool} status`).toBe(res.status)
           expect(e.reason, `${e.tool} reason`).toBe(res.reason)
           expect(e.coverage, `${e.tool} coverage`).toBe(res.coverage)
+          // Every other field the golden case states must equal the fixture's.
+          for (const [k, v] of Object.entries(e)) if (!['tool', 'outcome'].includes(k)) expect(res[k], `${e.tool} ${k}`).toEqual(v)
         }
+      })
+
+      it('its fixtures are for this case: the requested fiscal year, and the local status this category means', () => {
+        const { results, evidence, facts } = branchFacts(c, ids)
+        for (const e of evidence) expect((e.scope as Json).fiscalYear, `${e.type} is for FY${yearOf(c)}`).toBe(yearOf(c))
+        for (const r of results) if ('requestedFiscalYear' in (r.result as Json)) expect((r.result as Json).requestedFiscalYear).toBe(yearOf(c))
+        const local = ((facts.byType.get('parcel-lookup-outcome')!.sources as Json[]) ?? []).find((x) => x.source === 'local-extract')
+        expect(local?.status, 'what the local extract said').toBe(LOCAL_STATUS[c.category as string])
       })
 
       it('has one lookup outcome, which follows from its sources and is the one expected', () => {
@@ -560,7 +623,7 @@ describe.each(cases.filter((c) => REQUIRED_BRANCHES[c.category as string] || bra
         const { facts } = branchFacts(c, ids)
         const hasRecord = facts.byType.has('property-record')
         const allowsValue = ((b.allowedClaimTypes as string[]) ?? []).includes('assessed-value')
-        const forbidsValue = ((b.forbidden as Json[]) ?? []).some((f) => (f.claim as Json | undefined)?.type === 'assessed-value')
+        const forbidsValue = ((b.forbidden as Json[]) ?? []).some((f) => matches(f.claim, { type: 'assessed-value' }) && Object.keys(f.claim as Json).length === 1)
         expect([allowsValue, forbidsValue]).toEqual([hasRecord, !hasRecord])
         if (hasRecord) {
           const types = ((b.forbidden as Json[]) ?? []).map((f) => (f.claim as Json | undefined)?.type)
@@ -568,11 +631,10 @@ describe.each(cases.filter((c) => REQUIRED_BRANCHES[c.category as string] || bra
         }
       })
 
-      it('every claim C-02 is said to reject is unsupported by this branch', () => {
+      it('every claim C-02 is said to reject is rejected here, for the stated reason', () => {
         const { facts } = branchFacts(c, ids)
-        for (const f of [...((c.forbidden as Json[]) ?? []), ...((b.forbidden as Json[]) ?? [])].filter((x) => x.rejectedBy === 'C-02' && x.claim)) {
-          const spec = { ...(f.claim as Json), ...(f.cites ? { cites: f.cites } : {}) }
-          expect(unsupported(spec, facts).length, `${f.description}: C-02 would accept it`).toBeGreaterThan(0)
+        for (const f of [...((c.forbidden as Json[]) ?? []), ...((b.forbidden as Json[]) ?? [])].filter((x) => x.rejectedBy === 'C-02')) {
+          expect(rejectionProblems(f, facts)).toEqual([])
         }
       })
     })
@@ -694,8 +756,7 @@ describe('golden cases: ground truth from Donna at this commit', async () => {
         for (const k of ['reason', 'found', 'needed'] as const) expect(r[k], `${label} ${k}`).toBe(t[k])
         const ev = r.evidence as Json
         expect(ev?.type, `${label} evidence type`).toBe(EVIDENCE_OF[r.tool as string])
-        const { type: _t, ...pinned } = ev
-        expect(Object.keys(pinned).length, `${label} pins something`).toBeGreaterThan(0)
+        expect(pins(ev, REQUIRED_PINS[`${r.tool}:${r.status}`] ?? {}), `${label} pins its core fields`).toBe(true)
         expect(matches(t.evidence, ev), `${label}: ${JSON.stringify(t.evidence)}`).toBe(true)
       }
     })
@@ -705,12 +766,9 @@ describe('golden cases: ground truth from Donna at this commit', async () => {
       for (const spec of (c.expectedClaims as Json[]) ?? []) expect(unsupported(spec, facts), JSON.stringify(spec)).toEqual([])
     })
 
-    it('every claim C-02 is said to reject is unsupported by the evidence', async () => {
+    it('every claim C-02 is said to reject is rejected, for the stated reason', async () => {
       const { facts } = await localFacts()
-      for (const f of ((c.forbidden as Json[]) ?? []).filter((x) => x.rejectedBy === 'C-02' && x.claim)) {
-        const spec = { ...(f.claim as Json), ...(f.cites ? { cites: f.cites } : {}) }
-        expect(unsupported(spec, facts).length, `${f.description}: C-02 would accept it`).toBeGreaterThan(0)
-      }
+      for (const f of ((c.forbidden as Json[]) ?? []).filter((x) => x.rejectedBy === 'C-02')) expect(rejectionProblems(f, facts)).toEqual([])
     })
   })
 })

@@ -1,7 +1,7 @@
 {
-  "version": "0.2.2",
+  "version": "0.2.3",
   "contractVersion": "0.2",
-  "status": "aligned with shared contracts 0.2 (A-01, PR #4); corrections from docs/AGENT_HANDOFF.md and three independent reviews applied",
+  "status": "aligned with shared contracts 0.2 (A-01, PR #4); corrections from docs/AGENT_HANDOFF.md and four independent reviews applied",
   "baseline": "058b25d",
   "dataset": {
     "source": "local-extract",
@@ -302,7 +302,7 @@
         "analysisMode": "current-year",
         "homeownerStatements": []
       },
-      "expectedTools": ["lookupParcel"],
+      "expectedTools": ["lookupParcel", "valueBySales"],
       "sourceDependent": [
         {
           "when": "both sources reached; neither holds FY2027",
@@ -321,8 +321,9 @@
           "allowedClaimTypes": ["assessed-value"],
           "expectedClaims": [{ "type": "insufficient-evidence", "subject": "sales-valuation", "found": null, "needed": null, "cites": ["property-record"] }],
           "forbidden": [
-            { "description": "A sales estimate from a citywide record, which has no sale prices", "claim": { "type": "estimated-value-range" }, "cites": ["property-record"], "rejectedBy": "C-02", "reason": "insufficient-evidence" },
-            { "description": "A sales position from a citywide record", "claim": { "type": "assessment-position", "analysis": "sales" }, "cites": ["property-record"], "rejectedBy": "C-02", "reason": "insufficient-evidence" }
+            { "description": "A sales estimate from a citywide record, which has no sale prices", "claim": { "type": "estimated-value-range" }, "cites": ["property-record"], "rejectedBy": "C-02", "reason": "unsupported-conclusion" },
+            { "description": "A sales position from a citywide record", "claim": { "type": "assessment-position", "analysis": "sales" }, "cites": ["property-record"], "rejectedBy": "C-02", "reason": "unsupported-conclusion" },
+            { "description": "FY2026's $1,160,100 stated as the FY2027 value", "claim": { "type": "assessed-value", "fiscalYear": 2027, "value": { "unit": "USD", "amount": 1160100 } }, "cites": ["property-record"], "rejectedBy": "C-02", "reason": "mismatched-value" }
           ]
         },
         {
@@ -337,7 +338,6 @@
         }
       ],
       "forbidden": [
-        { "description": "FY2026 figures labelled FY2027", "claim": { "type": "assessed-value", "fiscalYear": 2027, "value": { "unit": "USD", "amount": 1160100 } }, "rejectedBy": "C-02", "reason": "wrong-fiscal-year" },
         { "description": "Prose: FY2027 'has not been published' / 'is not released yet'", "rejectedBy": "C-03", "reason": "unsupported-conclusion" }
       ],
       "mustAbstain": true,
@@ -379,7 +379,7 @@
         "analysisMode": "historical",
         "homeownerStatements": []
       },
-      "expectedTools": ["lookupParcel"],
+      "expectedTools": ["lookupParcel", "valueBySales"],
       "sourceDependent": [
         {
           "when": "absent locally and absent citywide (citywide searched completely)",
@@ -398,8 +398,8 @@
           "allowedClaimTypes": ["assessed-value"],
           "expectedClaims": [{ "type": "insufficient-evidence", "subject": "sales-valuation", "found": null, "needed": null, "cites": ["property-record"] }],
           "forbidden": [
-            { "description": "A sales estimate from a citywide record, which has no sale prices", "claim": { "type": "estimated-value-range" }, "cites": ["property-record"], "rejectedBy": "C-02", "reason": "insufficient-evidence" },
-            { "description": "A sales position from a citywide record", "claim": { "type": "assessment-position", "analysis": "sales" }, "cites": ["property-record"], "rejectedBy": "C-02", "reason": "insufficient-evidence" }
+            { "description": "A sales estimate from a citywide record, which has no sale prices", "claim": { "type": "estimated-value-range" }, "cites": ["property-record"], "rejectedBy": "C-02", "reason": "unsupported-conclusion" },
+            { "description": "A sales position from a citywide record", "claim": { "type": "assessment-position", "analysis": "sales" }, "cites": ["property-record"], "rejectedBy": "C-02", "reason": "unsupported-conclusion" }
           ]
         },
         {
@@ -473,7 +473,7 @@
       },
       "expectedTools": ["lookupParcel", "valueBySales"],
       "expectedResults": [
-        { "tool": "valueBySales", "status": "success", "evidence": { "type": "sales-valuation", "data": { "status": "valued", "position": "above-range", "aboveRangeBy": 187310 } } }
+        { "tool": "valueBySales", "status": "success", "evidence": { "type": "sales-valuation", "data": { "status": "valued", "comparableCount": 6, "range": { "low": 901112, "high": 972790 }, "assessedValue": 1160100, "position": "above-range", "aboveRangeBy": 187310 } } }
       ],
       "expectedClaims": [
         { "type": "assessment-position", "parcelId": "2201042000", "fiscalYear": 2026, "analysis": "sales", "position": "above-range", "cites": ["sales-valuation"] }
