@@ -165,6 +165,34 @@ function readMethod(object: unknown, key: string): (...args: unknown[]) => unkno
   return f as (...args: unknown[]) => unknown
 }
 
+/*
+ * Observing a refused provider Promise. A Promise the critic refuses is never awaited, so if it rejects, nothing
+ * would handle the rejection and Node would end the process. Where it is safe, the refusal marks the rejection as
+ * handled, with the intrinsic `then` captured here when the module loads: never the value's own `then` or `catch`.
+ * The intrinsic `then` still runs SpeciesConstructor(value, Promise): it reads `value.constructor` and then that
+ * constructor's Symbol.species. So it is used only when both resolve, through data properties and with no proxy on the
+ * way, to the intrinsic Promise and its original species getter. Then it runs no code the provider supplied.
+ * Anything else (a proxy, a thenable, a subclass, an accessor or other `constructor`, a replaced species) is left
+ * untouched: observing it would run the provider's code. Its rejection, if any, stays the provider's to handle.
+ */
+const INTRINSIC_PROMISE = Promise
+const intrinsicThen = Promise.prototype.then
+const intrinsicSpecies = Object.getOwnPropertyDescriptor(Promise, Symbol.species)?.get
+const ignoreSettlement = (): void => {}
+
+/** Mark a refused native Promise's rejection as handled, if that runs none of the provider's code. Never throws. */
+function observeRefused(value: unknown): void {
+  try {
+    if (types.isProxy(value) || !types.isPromise(value)) return
+    if (readField(value, 'constructor') !== INTRINSIC_PROMISE) return
+    const species = Object.getOwnPropertyDescriptor(INTRINSIC_PROMISE, Symbol.species)
+    if (intrinsicSpecies === undefined || species?.get !== intrinsicSpecies) return
+    Reflect.apply(intrinsicThen, value, [ignoreSettlement, ignoreSettlement])
+  } catch {
+    // An unreadable value (a proxy or an accessor on the way) is left alone.
+  }
+}
+
 /**
  * Snapshot an untrusted input: copy it as plain data (see plainCopy: no getters, setters, proxies or hooks are run)
  * and deep-freeze the copy, so no later code, ours or a provider's, can change it. Input that is not plain data is
@@ -375,6 +403,8 @@ export function createSemanticCritic(options: CriticOptions): SemanticCritic {
         // The provider must return a real, untouched Promise; anything else could run code when awaited (a "then" getter).
         const pending: unknown = Reflect.apply(readMethod(provider, 'review'), provider, [structuredClone(requests), { signal }])
         if (types.isProxy(pending) || !(pending instanceof Promise) || Object.getPrototypeOf(pending) !== Promise.prototype || Reflect.ownKeys(pending).length > 0) {
+          // Refused, so never awaited: handle its rejection where that is safe, so it cannot end the process.
+          observeRefused(pending)
           throw new Error('provider did not return a Promise')
         }
         return plainCopy(await pending)
