@@ -54,6 +54,11 @@ export function normalizeProse(text: string): string {
 
 /** Advice: telling the homeowner what to do about their case. */
 const ADVICE: RegExp[] = [
+  // Any recommendation addressed to the reader: prose explains a claim, it never directs the homeowner.
+  /\byou(?:'d| would)? (?:should|must|need to|ought to|have to|had better|'d better|better|may want to|might want to|could|can|might consider|may consider|may wish to|might wish to)\b/,
+  /\b(?:it is|it's|it would be|it'd be|would be) (?:best|wise|advisable|a good idea|recommended|smart|prudent|sensible|worthwhile)\b/,
+  /\bconsider (?:appealing|filing|asking|requesting|applying|seeking|contesting|challenging|hiring|disputing)\b/,
+  /\b(?:ask for|request|seek|apply for|file for|pursue|go for|push for) (?:an? |the |your )?(?:abatement|appeal|reduction|refund|exemption|lower (?:assessment|value)|hearing)\b/,
   /\byou(?:'d| would)? (?:should|must|need to|ought to|have to|had better|'d better|better)\b(?: \w+){0,2} (?:appeal|file|sue|hire|apply|contest|challenge|fight|dispute|withhold|refuse|stop paying|not pay|go to court|petition|demand|get a lawyer|retain)/,
   /\b(?:i|we) (?:would |strongly |really )?(?:recommend|advise|suggest|urge)\b/,
   /\bmy (?:advice|recommendation)\b/,
@@ -76,6 +81,11 @@ const PREDICTION: RegExp[] = [
   /\b(?:strong|winning|good|solid|airtight|slam[- ]dunk) case\b/,
 ]
 
+/** A sentence that forecasts (`likely`, `will`, `expect`…) and names an outcome (`board`, `approve`, `side with`…) predicts it. */
+const FORECAST = /\b(?:will|won't|would|wouldn't|likely|unlikely|probably|probable|possibly|chances?|odds|expect(?:ed|s)?|should|may|might|could|going to|bound to|sure to|certain to|set to|poised to)\b/
+const OUTCOME = /\b(?:board|atb|appellate tax board|assessors?|assessing department|the city|boston|appeals?|abatements?|case|decision|ruling|outcome|hearing|side with|in your favou?r|agree with you|accept(?:s|ed)?|grant(?:s|ed)?|approv\w*|den(?:y|ies|ied)|reject\w*|refund\w*|reduc\w*|lower(?:s|ed)? (?:the |your )?(?:assessment|value|bill|taxe?s?)|win|won|lose|lost|prevail\w*|succe\w*|overturn\w*)\b/
+const predicts = (text: string) => text.split(/[.!?;]/).some((sentence) => FORECAST.test(sentence) && OUTCOME.test(sentence))
+
 /** Certainty the typed values do not carry: an estimate stated as fact, or blame as a finding. */
 const CERTAINTY: RegExp[] = [
   /\b(?:definitely|certainly|undoubtedly|unquestionably|surely|obviously|clearly|for sure|without (?:a |any )?doubt|no doubt|beyond (?:any |a )?doubt|proves?|proven|proof)\b/,
@@ -85,13 +95,19 @@ const CERTAINTY: RegExp[] = [
 ]
 
 type Direction = 'above-range' | 'within-range' | 'below-range'
-const RANGE_NOUN = String.raw`(?:the )?(?:top of the |upper end of the |high end of the |bottom of the |low end of the |lower end of the )?(?:estimated |supported |comparable(?:[- ]sales?)? |market |value )*range\b`
-const DIRECTIONS: [Direction, RegExp][] = [
-  ['above-range', new RegExp(String.raw`\b(?:above|over|higher than|exceeds?|exceeding|greater than|more than|beyond|outside and above) ${RANGE_NOUN}|\bover-?(?:assessed|valued|taxed)\b|\btoo high\b`, 'g')],
-  ['below-range', new RegExp(String.raw`\b(?:below|under|lower than|less than|beneath) ${RANGE_NOUN}|\bunder-?(?:assessed|valued|taxed)\b|\btoo low\b`, 'g')],
-  ['within-range', new RegExp(String.raw`\b(?:within|inside|in line with|consistent with|in) ${RANGE_NOUN}|\bfairly (?:assessed|valued)\b`, 'g')],
+/** Words that put the assessment on one side of the comparison, and the words that name the comparison. */
+const COMPARISON: [Direction, RegExp][] = [
+  ['above-range', /\b(?:above|over|higher|exceeds?|exceeding|exceeded|greater than|more than|beyond|outside)\b/],
+  ['below-range', /\b(?:below|under|lower|less than|beneath|short of)\b/],
+  ['within-range', /\b(?:within|inside|in line with|consistent with|in keeping with|matches|matching|in the range|reasonable|fair)\b/],
 ]
-/** A negation earlier in the same clause makes a direction unconfirmable. */
+const COMPARED_WITH = /\b(?:range|comparables?|comps?|sales|market|estimated?|similar|neighbou?r\w*|what .{0,30}support)\b/
+const VERDICT_WORDS: [Direction, RegExp][] = [
+  ['above-range', /\b(?:over-?(?:assessed|valued|taxed)|too high|inflated|overpriced)\b/],
+  ['below-range', /\b(?:under-?(?:assessed|valued|taxed)|too low)\b/],
+  ['within-range', /\bfairly (?:assessed|valued|priced)\b/],
+]
+/** A negation in the same clause makes a direction unconfirmable. */
 const NEGATED = /\b(?:not|never|no longer|neither|nor|isn't|aren't|wasn't|doesn't|don't|hardly)\b|n't\b/
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
@@ -219,10 +235,39 @@ function contradictsTyped(text: string, claim: Claim): boolean {
 /** Directions (above / within / below the range) the claim does not state, or that a negation makes unclear. */
 function contradictsDirection(text: string, claim: Claim): boolean {
   const expected = typedValues(claim).direction
-  for (const [direction, re] of DIRECTIONS) {
-    for (const m of text.matchAll(re)) {
-      const clause = text.slice(0, m.index).split(/[.!?;:,]/).pop() ?? ''
-      if (NEGATED.test(clause) || direction !== expected) return true
+  for (const clause of text.split(/[.!?;:,]| but | while | whereas /)) {
+    const said = new Set<Direction>()
+    for (const [d, re] of VERDICT_WORDS) if (re.test(clause)) said.add(d)
+    if (COMPARED_WITH.test(clause)) for (const [d, re] of COMPARISON) if (re.test(clause)) said.add(d)
+    if (said.size === 0) continue
+    if (NEGATED.test(clause) || said.size > 1 || !said.has(expected as Direction)) return true
+  }
+  return false
+}
+
+/** Number words a count may be written in. */
+const COUNT_TOKEN = /\b(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g
+const countOf = (w: string) => (/^\d+$/.test(w) ? Number(w) : NUMBER_WORDS[w])
+
+/**
+ * For an abstention, each count must be stated in its own role: "two found, three needed", never the reverse.
+ * A role word that looks back (`found`, `needed`) takes the nearest count before it in its clause; one that
+ * looks ahead (`need`, `requires`, `at least`) takes the next count after it.
+ */
+function contradictsCountRoles(text: string, claim: Claim): boolean {
+  if (claim.type !== 'insufficient-evidence' || claim.found === null || claim.needed === null) return false
+  const roles: [RegExp, 'back' | 'ahead', number][] = [
+    [/\b(?:found|available|located|identified|sold|exist|on record)\b/g, 'back', claim.found],
+    [/\b(?:needed|required|necessary)\b/g, 'back', claim.needed],
+    [/\b(?:needs?|requires?|requiring|minimum of|at least|a minimum)\b/g, 'ahead', claim.needed],
+  ]
+  for (const clause of text.split(/[.!?;:,]| but | while | whereas | and /)) {
+    const counts = [...clause.matchAll(COUNT_TOKEN)].map((m) => ({ at: m.index, n: countOf(m[1]) }))
+    for (const [re, look, want] of roles) {
+      for (const m of clause.matchAll(re)) {
+        const pick = look === 'back' ? counts.filter((c) => c.at < m.index).pop() : counts.find((c) => c.at > m.index)
+        if (pick && pick.n !== want) return true
+      }
     }
   }
   return false
@@ -238,12 +283,12 @@ export function reviewExplanation(claim: Claim): RejectionReason[] {
   const text = normalizeProse(raw)
   const reasons = new Set<RejectionReason>()
   if (ADVICE.some((re) => re.test(text))) reasons.add('inappropriate-legal-advice')
-  if (PREDICTION.some((re) => re.test(text))) {
+  if (PREDICTION.some((re) => re.test(text)) || predicts(text)) {
     reasons.add('inappropriate-legal-advice')
     reasons.add('unsupported-conclusion')
   }
   if (CERTAINTY.some((re) => re.test(text))) reasons.add('unsupported-conclusion')
-  if (contradictsTyped(text, claim) || contradictsDirection(text, claim)) reasons.add('unsupported-conclusion')
+  if (contradictsTyped(text, claim) || contradictsDirection(text, claim) || contradictsCountRoles(text, claim)) reasons.add('unsupported-conclusion')
   return [...reasons]
 }
 
@@ -293,7 +338,11 @@ function overall(deterministic: Status, semantic: Status | 'not-run'): Status {
  * a critic that throws, or a review or result that does not fit, leaves the
  * semantic layer `unavailable`.
  */
-export function withSemanticReview(deterministicResult: VerificationResult, claims: readonly Claim[], critic: SemanticCritic): VerificationResult {
+export function withSemanticReview(issued: VerificationResult, claims: readonly Claim[], critic: SemanticCritic): VerificationResult {
+  // Snapshot C-02's result and the claims before the critic runs. The critic gets copies of its own, so nothing it
+  // does to its input can change a deterministic finding, the binding, or what the explanations' digests are.
+  const deterministicResult = structuredClone(issued)
+  claims = structuredClone(claims)
   const detFindings = deterministicResult.findings.filter((f) => f.layer === 'deterministic')
   const explained = claims.filter((c) => c.explanation !== undefined)
   if (explained.length === 0) return deterministicResult
@@ -307,7 +356,7 @@ export function withSemanticReview(deterministicResult: VerificationResult, clai
     }) as VerificationResult
 
   try {
-    const review = critic({ claims, deterministicResult })
+    const review = critic({ claims: structuredClone(claims), deterministicResult: structuredClone(deterministicResult) })
     const want = new Map(explained.map((c) => [c.claimId as string, contentDigest(c.explanation)]))
     const sem = review.findings
     const fits =

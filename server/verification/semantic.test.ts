@@ -124,6 +124,13 @@ describe('C-03 rules: legal advice and predictions', () => {
     'This is worth appealing.',
     'Appeal before February 1.',
     'File an abatement application now.',
+    // Codex review of PR #8, and the same pattern in other words.
+    'You should ask for an abatement.',
+    'You may want to request a reduction.',
+    'You could apply for the residential exemption.',
+    'Consider filing for an abatement before the deadline.',
+    'It would be wise to appeal.',
+    'Ask for an abatement before February 1.',
   ]
   for (const text of ADVICE) {
     it(`advice → inappropriate-legal-advice: "${text}"`, () => {
@@ -140,6 +147,12 @@ describe('C-03 rules: legal advice and predictions', () => {
     'A reduction is guaranteed.',
     'Expect a refund of about a thousand dollars.',
     'You have a strong case.',
+    // Codex review of PR #8, and the same pattern in other words.
+    'The board is likely to side with you.',
+    'The assessor will probably lower the value.',
+    'Expect the ATB to rule in your favor.',
+    'An appeal would probably succeed.',
+    'The city is unlikely to deny this abatement.',
   ]
   for (const text of PREDICTIONS) {
     it(`prediction → inappropriate-legal-advice + unsupported-conclusion: "${text}"`, () => {
@@ -167,6 +180,12 @@ describe('C-03 rules: prose that contradicts the typed values → unsupported-co
     ['clm_f14_position', 'The assessment is definitely above the range.'],
     ['clm_f14_position', 'This proves the city overcharged you.'],
     ['clm_f14_position', 'The home is worth less than the assessment.'],
+    // Codex review of PR #8, and the same pattern in other words.
+    ['clm_f14_position', 'The assessment is below what comparable sales support.'],
+    ['clm_f14_position', 'The assessment is lower than comparable sales suggest.'],
+    ['clm_f14_position', 'The assessment is in line with the market.'],
+    ['clm_f14_position', 'The home appears fairly assessed.'],
+    ['clm_f14_position', 'The assessment looks under-assessed.'],
   ]
   for (const [id, text] of CASES) {
     it(`${id}: "${text}"`, () => {
@@ -198,6 +217,18 @@ describe('C-03 rules: prose that repeats the typed values passes', () => {
     const bad = claim({ ...abstain, explanation: { untrusted: true, text: 'Only one comparable sale was found; five are needed.' } })
     expect(reasons(ok)).toEqual([])
     expect(reasons(bad)).toEqual(['unsupported-conclusion'])
+    // Each count in its own role (Codex review of PR #8): the numbers swapped, or one of them misplaced, is rejected.
+    for (const text of [
+      'Three comparable sales were found; two are needed for an estimate.',
+      'Three comparable sales were found.',
+      'An estimate needs at least two comparable sales.',
+      'We found 3 sales but need 2.',
+    ]) {
+      expect(reasons(claim({ ...abstain, explanation: { untrusted: true, text } })), text).toEqual(['unsupported-conclusion'])
+    }
+    for (const text of ['Two comparable sales were found, but an estimate needs at least three.', 'We found 2 sales but need 3.']) {
+      expect(reasons(claim({ ...abstain, explanation: { untrusted: true, text } })), text).toEqual([])
+    }
     // A percentage is never a typed value, even when its number is one (2 is the count found here).
     const pct = claim({ ...abstain, explanation: { untrusted: true, text: 'Only 2% of nearby homes sold.' } })
     expect(reasons(pct)).toEqual(['unsupported-conclusion'])
@@ -272,6 +303,32 @@ describe('C-03 merge: the critic can only make things stricter', () => {
       expect(result.findings.filter((f) => f.layer === 'semantic')).toEqual([])
     })
   }
+
+  it('a critic that edits its input cannot change a deterministic finding, the binding or the claims (Codex review of PR #8)', () => {
+    const bent = said('clm_f14_position', 'The assessment is below the estimated range.')
+    const bentPosition = claim({ ...clone(bent), position: 'below-range' })
+    const claims = [bentPosition]
+    const issued = deterministic({ claims, store: STORE, caseState: F14_CASE })
+    expect(issued.deterministic.status).toBe('reject')
+    const before = structuredClone(issued)
+    const tampering: SemanticCritic = (input) => {
+      const r = input.deterministicResult as unknown as Json
+      r.status = 'pass'
+      ;(r.deterministic as Json).status = 'pass'
+      for (const f of r.findings as Json[]) {
+        f.verdict = 'pass'
+        f.reasons = []
+      }
+      ;(input.claims[0] as unknown as Json).explanation = { untrusted: true, text: 'edited' }
+      return critic({ claims, deterministicResult: before })
+    }
+    const result = withSemanticReview(issued, claims, tampering)
+    expect(issued).toEqual(before)
+    expect(result.deterministic.status).toBe('reject')
+    expect(result.findings.filter((f) => f.layer === 'deterministic')).toEqual(before.findings)
+    expect(result.status).toBe('reject')
+    expect(claims[0].explanation?.text).toBe('The assessment is below the estimated range.')
+  })
 
   it('the working critic, for comparison, passes the same claims', () => {
     expect(withSemanticReview(det(), explained, critic).status).toBe('pass')
