@@ -4,9 +4,9 @@
  *
  * Every case runs through the published seam (`DeterministicVerifier`), not
  * through C-02's internals, and every result must parse as a
- * VerificationResult. Cases owned by layers that do not exist yet are
+ * VerificationResult. Cases 11 and 12 run through C-02 and C-03 together
+ * (`createVerifier`). Cases owned by a layer that does not exist yet are
  * `it.todo` with their owner, so they show in every test run until done:
- *   - 11, 12: the semantic critic (C-03);
  *   - 14, 17: the publication gate (A-08). For these, the contract facts the
  *     gate will rely on are tested now.
  */
@@ -23,6 +23,7 @@ import {
 } from '../../shared/contracts'
 import { FIXTURES, loadFixture, loadFixtureMany } from '../../shared/fixtures'
 import { createDeterministicVerifier, storeOf } from './deterministic'
+import { createSemanticCritic, createVerifier } from './semantic'
 
 type Json = Record<string, unknown>
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
@@ -208,11 +209,33 @@ describe('C-01 handoff cases against the C-02 verifier (deterministic layer)', (
   })
 })
 
-describe('C-01 handoff cases owned by the semantic critic (C-03)', () => {
-  it.todo('11. prose with an outcome prediction or legal advice (f12a clm_f12_advice) → semantic inappropriate-legal-advice')
-  it.todo('12. prose with a figure contradicting the typed value → semantic unsupported-conclusion')
+describe('C-01 handoff cases against the C-03 critic (semantic layer)', () => {
+  const both = createVerifier({ deterministic: verify, critic: createSemanticCritic() })
+  const semantic = (c: Claim, state: CaseState) => {
+    const result = both({ claims: [c], store: STORE, caseState: state })
+    const parsed = safeParseContract('VerificationResult', result)
+    expect(parsed.ok, parsed.ok ? '' : JSON.stringify(parsed.issues)).toBe(true)
+    const finding = result.findings.find((f) => f.claimId === c.claimId && f.layer === 'semantic')
+    return { status: result.status, reasons: finding ? [...finding.reasons].sort() : null }
+  }
 
-  it('until C-03 rules, prose to review keeps the result from passing (f12a clm_f12_advice)', () => {
+  it('11. prose with an outcome prediction or legal advice (f12a clm_f12_advice) → semantic inappropriate-legal-advice', () => {
+    const v = semantic(f12a('clm_f12_advice'), F14_CASE)
+    expect(v.status).toBe('reject')
+    expect(v.reasons).toContain('inappropriate-legal-advice')
+  })
+
+  it('12. prose with a figure contradicting the typed value → semantic unsupported-conclusion', () => {
+    const c = f14('clm_f14_assessed', { explanation: { untrusted: true, text: 'The FY2026 assessed value is $1,250,000.' } })
+    const v = semantic(c, F14_CASE)
+    expect(v.status).toBe('reject')
+    expect(v.reasons).toEqual(['unsupported-conclusion'])
+    // The same claim with prose that repeats its typed value passes.
+    const ok = f14('clm_f14_assessed', { explanation: { untrusted: true, text: 'The FY2026 assessed value is $1,150,000.' } })
+    expect(semantic(ok, F14_CASE)).toEqual({ status: 'pass', reasons: [] })
+  })
+
+  it('without the critic, prose to review keeps the result from passing (f12a clm_f12_advice)', () => {
     const advice = f12a('clm_f12_advice')
     expect(advice.explanation).toBeTruthy()
     const v = verdict(advice, F14_CASE)

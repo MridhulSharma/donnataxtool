@@ -219,7 +219,7 @@ export const VerificationResult = z
 export type VerificationResult = z.infer<typeof VerificationResult>
 
 /* ------------------------------------------------------------------ *
- * Seams for C-02 and C-03 (types only; no implementation here)
+ * Seams for C-02, C-03 and A-08 (types only; no implementation here)
  * ------------------------------------------------------------------ */
 
 /**
@@ -237,6 +237,24 @@ export type DeterministicVerifier = (input: {
   store: TrustedEvidenceStore
   caseState: CaseState
 }) => VerificationResult
+
+/**
+ * What the semantic critic returns: one semantic finding per claim that has an
+ * `explanation`, each naming that explanation by `explanationDigest`, and the
+ * critic's version. Agreed by the team for C-03 (Dec 2026).
+ */
+export interface SemanticReview {
+  criticVersion: string
+  findings: ClaimFinding[]
+}
+
+/**
+ * The semantic critic C-03 implements. It reads the prose of the claims C-02
+ * has already checked, given C-02's result, and never changes a deterministic
+ * finding: the overall status is derived from both layers, and a semantic pass
+ * cannot override a deterministic rejection (the schema enforces it).
+ */
+export type SemanticCritic = (input: { claims: readonly Claim[]; deterministicResult: VerificationResult }) => SemanticReview
 
 /**
  * The publication gate A-08 implements (types only; no implementation here).

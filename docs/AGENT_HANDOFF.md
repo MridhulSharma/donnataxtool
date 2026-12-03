@@ -296,7 +296,7 @@ import {
   // binding
   contentDigest, canonicalJson, DIGEST_METHOD, Sha256Hex,
   // seams for C-02 / C-03 / A-08
-  type TrustedEvidenceStore, type DeterministicVerifier, type PublicationGate,
+  type TrustedEvidenceStore, type DeterministicVerifier, type SemanticCritic, type SemanticReview, type PublicationGate,
 } from '../shared/contracts'
 ```
 
@@ -333,6 +333,23 @@ export type DeterministicVerifier = (input: {
   caseState: CaseState
 }) => VerificationResult
 ```
+
+### The seam C-03 implements (agreed for C-03)
+
+```ts
+import type { Claim, ClaimFinding, VerificationResult } from '../shared/contracts'
+
+export interface SemanticReview { criticVersion: string; findings: ClaimFinding[] }
+
+export type SemanticCritic = (input: {
+  claims: readonly Claim[]
+  deterministicResult: VerificationResult
+}) => SemanticReview
+```
+
+One semantic finding per claim with an `explanation`, naming it by
+`explanationDigest`. `server/verification/semantic.ts` merges the review into
+C-02's result; `createVerifier` runs both layers behind one call.
 
 A `VerificationResult` you produce must parse. The rules carried over from 0.1:
 
