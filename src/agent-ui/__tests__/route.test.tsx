@@ -5,6 +5,7 @@
  * disclaimer. The manual tool keeps its eight consoles, in order, with the
  * entry point to assisted mode after them.
  */
+import './support/enableAssist'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import App from '../../App'

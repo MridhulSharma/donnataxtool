@@ -1,12 +1,14 @@
 # Browser regression tests (C-07)
 
 Playwright tests for Donna in a real browser, adapted from Level's e2e suite. They cover assisted mode (against the
-synthetic mock backend from B-02) and the step-by-step tool. Key idle, finished, clarification and responsive manual states also run through axe
+synthetic mock backend from B-02) and the step-by-step tool. A separate smoke suite runs assisted mode against the
+actual agent runtime with its offline model transport (see "Actual runtime (B-06)" below). Key idle, finished, clarification and responsive manual states also run through axe
 (WCAG 2.0/2.1 A and AA).
 
 ```sh
 npx playwright install chromium   # once, or use an installed Chrome: PW_CHANNEL=chrome
 npm run test:e2e                  # starts the mock backend (5174) and Vite (5173) itself, or reuses running ones
+npm run test:e2e:runtime          # the actual runtime instead of the mock; stop other servers on 5173/5174 first
 ```
 
 Results go to `test-results/e2e-results.json` (raw output, not committed). The recorded run is in `RESULTS.md`.
@@ -49,16 +51,31 @@ property", although no property is shown.
 
 ## Not covered yet
 
-The first two items are the remaining `test.fixme` scenarios, reported as skipped. Print/PDF is a documented coverage limit, not an additional skipped test:
+The first item is the remaining `test.fixme` scenario, reported as skipped. The others are documented coverage limits,
+not additional skipped tests:
 
-- **B-06:** the same assisted flows against the live backend (A-06/A-07) instead of the mock. The specs are written
-  against the transport seam, so this should mostly mean pointing `VITE_AGENT_API_URL` at the real server.
 - **Dossier in detail:** the dossier is now rendered (#32), and the browser suite checks that a complete check lists
   only confirmed statements under "What Donna found" and that withheld values never appear. Each statement's wording,
   its citations and the evidence panel are covered by unit tests (`src/agent-ui/__tests__/dossier.test.tsx`), not yet
   in the browser.
 - **Print and PDF packet**, as in Level: Donna's packet is a generated download, which is covered by unit tests, not
   print CSS.
+- **A live model provider:** the actual-runtime suite uses the offline model transport, never a live provider.
+- **Withheld claims against the actual runtime:** the demo runtime withholds nothing, so withheld values are covered by
+  the mock suite's rejection scenario and unit tests only.
+
+## Actual runtime (B-06)
+
+`e2e/runtime/runtime.spec.ts`, run by `playwright.runtime.config.ts` (`npm run test:e2e:runtime`), replaces the B-06
+fixme. It starts `npm run dev:agent:demo`: the actual registry, investigation handler, deterministic verifier and
+publication coordinator, with the offline model transport (no network, no key, no paid call). It never reuses a
+running server, so a mock already on port 5174 makes the run fail rather than stand in for the runtime. The main
+config ignores `e2e/runtime/`.
+
+| Test | What it checks |
+| --- | --- |
+| above-range, within-range, insufficient-sales (demo parcels 9900010101, 9900010102, 9900020101, FY2027) | consent; the runtime's own parcel and fiscal-year confirmations; exactly three requests with no free text; one session and investigation; contiguous event sequence; a `verified-result` whose claims are exactly the statements listed under "What Donna found"; axe WCAG 2.1 AA; nothing in browser storage; no page errors |
+| clearing while a question waits | the runtime receives `cancel-investigation` and answers 204; consent, form and dossier are forgotten; nothing in browser storage |
 
 
 ## B-05 compatibility
@@ -66,8 +83,9 @@ The first two items are the remaining `test.fixme` scenarios, reported as skippe
 `openAssist` only navigates; it never grants consent. `grantConsent` explicitly clicks the agreement button, and
 `startCheck` grants consent before filling the first check's parcel/year fields. Tests that inspect the pre-consent
 page remain able to verify that no intake or request exists. Keyboard intake activates consent with the keyboard.
-The former consent and assisted-clear-session fixmes are now ordinary executable tests. B-06 live-backend and detailed
-dossier scenarios remain fixme; the mock run does not establish live-backend compatibility.
+The former consent and assisted-clear-session fixmes are now ordinary executable tests. The B-06 fixme is replaced by
+the actual-runtime suite above; detailed dossier browser coverage remains fixme. The mock run alone does not establish
+runtime compatibility.
 
 The clear-session browser control holds a completed mock answer response, clears while the browser request is active,
 observes its abort and scoped cancellation, then deliberately attempts late delivery and confirms the investigation

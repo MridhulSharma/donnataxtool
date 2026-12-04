@@ -49,6 +49,10 @@ export function httpTransport(options: HttpTransportOptions = {}): AgentTranspor
         try {
           const response = await post(body, gate.signal)
           if (!response.ok) return gate.fail('server-error', await readServerError(response))
+          // 204: the handler accepted the request and has no stream for it. Nothing more will come.
+          if (response.status === 204) return gate.end()
+          // Anything else that is not NDJSON is not an event stream, whatever its body holds.
+          if (!isNdjson(response.headers.get('content-type'))) return gate.fail('invalid-schema')
           if (!response.body) return gate.fail('connection-failed')
           await readLines(response.body, gate)
         } catch {
@@ -76,6 +80,11 @@ export function httpTransport(options: HttpTransportOptions = {}): AgentTranspor
       }
     },
   }
+}
+
+/** application/x-ndjson, with or without parameters, in any case. */
+function isNdjson(contentType: string | null): boolean {
+  return (contentType ?? '').split(';')[0].trim().toLowerCase() === 'application/x-ndjson'
 }
 
 async function readServerError(response: Response) {

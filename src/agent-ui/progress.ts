@@ -13,6 +13,7 @@
  */
 import type { ErrorCode, ToolName } from '../../shared/contracts'
 import { count } from '../lib/format'
+import type { ServerError, TransportErrorCode } from './transport'
 import type { EventOf, ToolOutcome, ToolStep } from './types'
 
 /** What a tool is doing, as an activity line. */
@@ -94,6 +95,24 @@ export function offerRetry(error: EventOf<'investigation-failed'>['error']): boo
   return error.retryable && ERROR_MESSAGE[error.code].retry
 }
 
+/**
+ * Whether a transport failure is worth retrying as it stands. Silence and a
+ * dropped connection can be; a reply that broke the contract cannot, since the
+ * same request will get the same reply. A server error needs its own
+ * `retryable` and a code a retry can help, as for investigation-failed.
+ */
+export function offerTransportRetry(code: TransportErrorCode, server?: ServerError): boolean {
+  switch (code) {
+    case 'inactivity-timeout':
+    case 'connection-failed':
+      return true
+    case 'server-error':
+      return server !== undefined && server.retryable && ERROR_MESSAGE[server.code].retry
+    default:
+      return false
+  }
+}
+
 type Cancellation = Pick<EventOf<'investigation-cancelled'>, 'by' | 'reason'>
 
 /** Why a check was cancelled. Not an error: nothing went wrong. */
@@ -106,4 +125,9 @@ export const CANCEL_REASON: Record<Cancellation['reason'], string> = {
 /** The words for a statement count with its verb: "1 statement is", "3 statements are". */
 export function statementsAre(n: number): string {
   return n === 1 ? '1 statement is' : `${count(n)} statements are`
+}
+
+/** The words for a statement count with a past verb: "1 statement was", "3 statements were". */
+export function statementsWere(n: number): string {
+  return n === 1 ? '1 statement was' : `${count(n)} statements were`
 }

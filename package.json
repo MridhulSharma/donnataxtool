@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:e2e:runtime": "playwright test -c playwright.runtime.config.ts",
     "eval:report": "vite-node evals/report/run.ts --",
     "check:source": "node scripts/check-source.mjs",
     "eval:agent": "vite-node evals/harness/run.ts --",

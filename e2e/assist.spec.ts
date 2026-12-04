@@ -2,8 +2,8 @@
  * C-07: assisted mode (#/assist) against Mridhul's synthetic mock transport.
  *
  * Covers intake, the conversation flow (clarification), loading and status states, evidence rendering, error
- * recovery, cancellation, navigation, accessibility, and that nothing unverified is ever shown. Live-backend
- * tests wait for B-06 and are listed as fixme at the end.
+ * recovery, cancellation, navigation, accessibility, and that nothing unverified is ever shown. The same flows
+ * against the actual runtime (offline model transport) are in runtime/, run by playwright.runtime.config.ts.
  */
 import { expect, test } from '@playwright/test'
 import { axeViolations, collectErrors, grantConsent, openAssist, startCheck, status, useScenario } from './support'
@@ -88,7 +88,7 @@ test.describe('nothing unverified is shown', () => {
     await useScenario(page, 'rejection')
     await openAssist(page)
     await startCheck(page)
-    await expect(status(page)).toHaveText(/could not be confirmed and are not shown\./)
+    await expect(status(page)).toHaveText(/could not confirm any of its \d+ statements against the evidence, so none is shown\./)
     // f12a's rejected claims: a $250,000 difference, a $65 fee. Neither may appear anywhere on the page.
     const body = page.locator('body')
     await expect(body).not.toContainText('250,000')
@@ -148,7 +148,7 @@ test.describe('cancellation', () => {
 test.describe('error recovery', () => {
   const STOPS: [Parameters<typeof useScenario>[1], RegExp][] = [
     ['tool-failure', /^Stopped: the check could not finish\./],
-    ['server-error', /^Stopped: The assisted service reported a problem\. You can try again\./],
+    ['server-error', /^Stopped: The assisted service reported a problem\. The assisted service hit an internal problem\. You can try again\./],
     ['malformed', /^Stopped: Donna received a reply it could not trust, so it stopped\. Nothing from that reply is shown\./],
     ['version-mismatch', /^Stopped: The assisted service replied in a format this version of Donna does not understand/],
     ['sequence-gap', /^Stopped: Donna lost track of the replies, so it stopped rather than show them out of order\./],
@@ -253,7 +253,6 @@ test.describe('navigation and structure', () => {
 })
 
 test.describe('waiting for features that do not exist yet', () => {
-  test.fixme('B-06: the same flows against the live backend (A-06/A-07) instead of the mock', () => {})
   test.fixme('dossier: each statement\'s wording, citations and evidence panel in the browser (unit-tested only)', () => {})
 })
 

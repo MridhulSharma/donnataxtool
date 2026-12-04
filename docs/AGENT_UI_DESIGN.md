@@ -1,15 +1,23 @@
 # Assisted-mode interface: design
 
-Status: B-03. The route, the view-model types, the event reducer, the wire seam
-(transport) and the intake surface exist, with a synthetic mock backend for
-development. `#/assist` calls the transport: the homeowner enters a parcel id and a
-fiscal year, Donna streams its progress into a transcript, and any question it
-asks is answered in a form on the page. There is no chat and no dossier yet, and
-the confirmed statements themselves are not yet shown (only their count).
+Status: B-06. The interface runs against the real offline runtime
+(`npm run dev:agent:demo`, `server/`), which is the happy path; the synthetic mock
+(`npm run dev:agent`) is kept as the failure-injection harness. `#/assist` calls
+the transport: the homeowner enters a parcel id and a fiscal year, Donna streams
+its progress into a transcript, any question it asks is answered in a form on the
+page, and the verified statements are shown with their evidence. There is no chat.
+§6 is the integration the client relies on; `docs/AGENT_UI_LIMITATIONS.md` says
+what is and is not exercised against the real runtime.
 
-When no backend is configured (a static build without `VITE_AGENT_API_URL`), the
-page says assisted mode is not available instead of offering a form that cannot
-work. The dev server always has one: it proxies to the synthetic mock.
+**Feature flag.** Assisted mode is on only when the build sets
+`VITE_ASSIST_ENABLED=true`. `.env.development` sets it for `npm run dev`; a
+production build leaves it unset, and then `#/assist` says assisted mode is not
+available in this version and offers nothing to send. The flag is read once, in
+`AssistPage.tsx`, as a comparison Vite folds at build time, so with it off the
+lazy import of `AssistBody` is dead code: the production bundle has no
+`AssistBody` chunk and no assisted-mode network code (no `/api/agent`, no
+`application/x-ndjson`, no `start-investigation`). The eight consoles do not read
+the flag and are unchanged either way.
 
 ## 1. Assisted mode is additive
 
@@ -32,7 +40,7 @@ work. The dev server always has one: it proxies to the synthetic mock.
 ```
 Manual mode (#/)                              Assisted mode (#/assist)
 ────────────────                              ────────────────────────
-01 Find your property                         IntakeForm: parcel id, fiscal year, optional message
+01 Find your property                         IntakeForm: parcel id, fiscal year
 02 What the city has on record                  └─ useInvestigation.start → transport.start
 03 Your situation                                    (ClientRequest start-investigation)
 04 What your property is worth                Transport streams AgentEvents → EventGate → reduce
@@ -64,7 +72,7 @@ homeowner confirms a parcel, a year or a date, and Donna files nothing.
 | `AssistBody` | page body (lazy) | picks the transport, the fiscal-year choices, the status line (`role="status"`), Cancel, the sample-data banner | word an event itself |
 | `src/agent-ui/useInvestigation.ts` | hook | binds `reduce` to a transport: start, answer, cancel; the transcript; ignores callbacks from a stale session or after unmount | open a session from an effect |
 | `src/agent-ui/words.ts` | words | every sentence said about an event, a code or an error, as `Record`s over the contract's vocabulary | write a legal figure; the one date it states comes from `src/lib/deadline.ts` |
-| `components/IntakeForm.tsx` | component | parcel id, fiscal year, optional message, and their validation words | show the contract's own issues |
+| `components/IntakeForm.tsx` | component | parcel id, fiscal year, and their validation words; no free-text box (§6.4) | show the contract's own issues |
 | `components/QuestionPanel.tsx` | component | one `clarification-required` question and its candidates, as a native form | guess an answer, or show an id |
 | `components/Transcript.tsx` | component | one entry per event or answer, in a polite `role="log"`; evidence labelled by provenance | set HTML, show any id, or present evidence as a conclusion |
 | `src/agent-ui/transport.ts` | seam | `AgentTransport`, `TransportSession`, `TransportHandlers`, and `EventGate`: the one place a line becomes an `AgentEvent` | render, or hand an unparsed value onward |
@@ -85,8 +93,8 @@ requests back only through the transport.
 | `clarification-required` | `phase: awaiting-clarification`; `question` set | `QuestionPanel`; parcel candidates when the question is about the parcel; transcript: "Donna asked: …"; status: "Waiting for you" |
 | `evidence-collected` | evidence merged, unique by id | transcript entry listing the evidence, labelled by provenance ("public record", "Donna's calculation", "you told us", "law"), with "This is evidence, not a conclusion" |
 | `verification-started` | `phase: verifying` | transcript: "Checking N statements against the evidence"; status line |
-| `partial-result` | `phase: partial`; `result.kind: partial`; question kept | transcript and status: how many are confirmed and how many withheld (`withheldClaimCount`) |
-| `verified-result` | `phase: complete`; session closed | transcript and status: how many statements were confirmed; the statements themselves are not shown yet |
+| `partial-result` | `phase: partial`; `result.kind: partial`; question kept | progress, status and result: the statements shown are verified, `withheldClaimCount` are not shown; "still being checked" while the stream is open, "not confirmed" once it has ended (§6.6) |
+| `verified-result` | `phase: complete`; session closed | transcript and status: how many statements were confirmed; the result section (`Dossier`) shows each one with its evidence |
 | `investigation-failed` | `phase: failed`; `failure`; closed | transcript: plain-words message mapped from `error.code`, "You can try again" if `retryable` |
 | `investigation-cancelled` | `phase: cancelled`; `cancellation`; closed | transcript: "Stopped" with who stopped it; the form is open again |
 | out of order, other investigation, unmatched tool call, unknown type | `desync` set; nothing else applied | status: "Donna lost track of the replies, so it stopped rather than show them out of order." Nothing more is shown |
@@ -142,7 +150,7 @@ question, evidence and result, in that order, with no level skipped. The disclai
 `aside` stays on the page throughout.
 
 **Focus order.** Skip link → top bar → `h1` → start form (address or parcel id,
-then the optional message, then Start) → progress → question panel → evidence →
+then the fiscal year, then Start) → progress → question panel → evidence →
 result → "Go to the step-by-step tool" → disclaimer. Focus moves on purpose only:
 
 - On route change, to the `h1` (existing `useRouteEffects`).
@@ -176,10 +184,112 @@ Desync, failure and partial results are stated in text.
 or markdown. Figures and dates come from typed fields through `src/lib/format.ts`,
 in Boston time.
 
-**Privacy.** The message box asks the homeowner not to include names, phone
-numbers or account details, and is capped at 2,000 characters.
+**Privacy.** There is no free-text box: every `start-investigation` sends
+`message: null` (§6.4). Nothing is sent before the homeowner agrees, on the page,
+to what is sent and where.
 
-## 6. The wire seam (B-02)
+## 6. The integration: what the client relies on
+
+The client talks to one endpoint, and the same code talks to either server. The
+real handler is `server/http/handler.ts`; the mock is `scripts/dev-agent-mock.mjs`.
+
+### 6.1 Endpoint and configuration
+
+- `POST` to `VITE_AGENT_API_URL`, default `/api/agent`. The Vite dev server proxies
+  `/api` to `127.0.0.1:5174`, and **both** servers listen there on that path, so the
+  one URL points at the real offline runtime (`npm run dev:agent:demo`) or the mock
+  (`npm run dev:agent`), whichever is running. For the mock, append
+  `?scenario=<name>` to pick a failure (§6.5).
+- Request: `Content-Type: application/json`, `Accept: application/x-ndjson`,
+  `credentials: 'omit'`, no auth header. The body is one `ClientRequest`, built with
+  `safeParseContract` before it is sent (the handler's limit is 16 KiB).
+- The client reads two build variables, `VITE_ASSIST_ENABLED` and
+  `VITE_AGENT_API_URL`, and nothing else. Neither is a secret, and
+  `__tests__/flag.test.tsx` fails if any other `import.meta.env` key is read under
+  `src/agent-ui`.
+
+### 6.2 Responses, and what the client does with each
+
+| Response | Real runtime | Mock | Client |
+| --- | --- | --- | --- |
+| `200`, `Content-Type: application/x-ndjson`, one `AgentEvent` per line | yes | yes | every line through the gate (§6.3) |
+| `200` with any other content-type, or none | never | never | refused as `invalid-schema`; nothing in the body is read |
+| `204`, no body | for `cancel-investigation` (cancel-ack) | for `cancel-investigation` | the session ends quietly: not an error, not still running |
+| non-2xx with an `ApiErrorResponse` body | 400, 404, 405 (`Allow: POST`), 409, 413, 415, 429, 500, 503, 504 by code (`statusFor`) | 400, 405, 409, 413, 500 | `server-error`, carrying only `error.code` and `error.retryable` |
+| non-2xx with any other body | not by design | no | `server-error` with no detail |
+| a body that breaks off | when the handler destroys a stream it cannot end cleanly | no | `connection-failed` |
+
+The `ApiErrorResponse` shape the client parses (and nothing else from an error
+body, read up to 4 KiB):
+
+```
+{ "contractVersion": "0.2", "type": "error", "investigationId": <id> | null,
+  "error": { "code": <ErrorCode>, "retryable": <boolean> } }
+```
+
+Note: the handler refuses a *request* with the wrong content-type as **415
+`invalid-json`**, not `invalid-schema`. The client always sends
+`application/json`, so it never sees that reply in practice; if it did, it is worded
+through `invalid-json` like any other server error. `invalid-schema` is what the
+client itself reports for a *response* that is not NDJSON.
+
+### 6.3 Framing, sequence and terminal events
+
+- NDJSON: lines split on `\n`, reassembled across chunks; a blank line is skipped; a
+  final line with no newline is still read. A line over 512 KiB
+  (`LIMITS.messageBytes`) is refused as `payload-too-large` without waiting for its
+  end.
+- Every line goes through `parseContractJson('AgentEvent', line)`. A failure stops
+  the session with the `ParseFailureCode` only; `issues` never reaches a handler or
+  the page.
+- `sequence` starts at 0 and goes up by exactly 1 across every response of one
+  investigation (an answer's response continues the sequence). A gap or repeat stops
+  the session as `desynchronised`; the client never resynchronises.
+- Terminal events (`TERMINAL_EVENTS`): `verified-result`, `investigation-failed`,
+  `investigation-cancelled`. After one, the session is closed and nothing more is
+  delivered: not another event, not a broken line. The real handler never writes
+  past a terminal event either.
+- A response body that ends after `clarification-required` leaves the session
+  waiting for the homeowner (no inactivity timer); the answer is POSTed and its
+  response continues the stream. The real runtime ends a response after **each**
+  question, and can ask two in a row (`confirm-parcel`, then `confirm-fiscal-year`).
+- A response body that ends with **no** terminal event, not after a question, ends
+  the session quietly: no error. The page calls it ended, not running and not
+  failed, and offers to start again. This is how the all-claims-rejected case arrives
+  (§6.6).
+- The inactivity timeout (30 s) runs only while a reply is expected. When it fires
+  the page offers retry, which sends the identical request.
+
+### 6.4 What the real runtime supplies today
+
+Recorded on 2026-12-04 from `npm run dev:agent:demo` and committed as
+`src/agent-ui/__tests__/real-runtime-capture.json` (three exchanges, events 0–19):
+
+```
+0 investigation-started   1 tool-started(lookupParcel)   2 tool-completed(success)
+3 evidence-collected      4 clarification-required(confirm-parcel)        ← response ends
+5 clarification-required(confirm-fiscal-year)                              ← response ends
+6–17 valueBySales, assess, checkRecord, exemptionLeads: started, completed, evidence
+18 verification-started   19 verified-result (2 claims)                    ← terminal
+```
+
+- Supplied today: NDJSON streams, contiguous sequences across responses,
+  `clarification-required` (`confirm-parcel`, `confirm-fiscal-year`),
+  `evidence-collected`, `verification-started`, `verified-result`,
+  `investigation-failed` (parcel `9900099999`: the lookup source is off, so it fails
+  retryably), 204 for a cancel, 405 with `Allow: POST`, 415 for a non-JSON request,
+  `ApiErrorResponse` bodies.
+- Not produced on demand by the demo runtime: malformed lines, a wrong contract
+  version, sequence gaps, oversized lines, silence, a 500, a partial result. The mock
+  produces each of those (§6.5).
+- `message`: the contract carries a nullable free-text `message`. The server accepts
+  it and never forwards it to the model or echoes it. Every start request sends
+  `message: null`, and the page has no box to type one into.
+- The runtime is synthetic-only by server enforcement: the provider refuses any case
+  whose dataset is not a `synthetic-fixture`. The demo runtime makes no external
+  provider calls.
+
+### 6.5 The wire seam (B-02)
 
 ```
 backend ──NDJSON──▶ httpTransport ──line──▶ EventGate ──AgentEvent──▶ handlers.onEvent ──▶ reduce
@@ -213,13 +323,15 @@ no auth header. The only build variable it reads is `VITE_AGENT_API_URL` (defaul
 `/api/agent`), which is a URL. Anything in a `VITE_` variable ends up in the bundle,
 so no key ever goes in one.
 
-### Developing against the mock: two terminals
+### Developing: two terminals
 
 ```
-# terminal 1: synthetic backend on 127.0.0.1:5174
-npm run dev:agent
+# terminal 1, either server on 127.0.0.1:5174:
+npm run dev:agent:demo   # the real offline runtime: the happy path
+npm run dev:agent        # or the mock: the failure harness
 
-# terminal 2: the app on 127.0.0.1:5173; Vite proxies /api to terminal 1
+# terminal 2: the app on 127.0.0.1:5173 (.env.development turns assisted mode on);
+# Vite proxies /api to terminal 1
 npm run dev
 ```
 
@@ -239,7 +351,7 @@ with `?scenario=` on the URL, e.g. `VITE_AGENT_API_URL=/api/agent?scenario=hang`
 | `sequence-gap` | sequence 2 missing | `desynchronised` |
 | `oversized` | a line over 512 KiB | `payload-too-large` |
 | `hang` | headers, then nothing | `inactivity-timeout` |
-| `server-error` | 500 with an `ApiErrorResponse` | `server-error` (`internal-error`, retryable) |
+| `server-error` | 500 with an `ApiErrorResponse` | `server-error` (`internal-error`, retryable): worded through `ERROR_MESSAGE`, retry offered |
 
 A body that fails the structural check gets a 400 `ApiErrorResponse`;
 `cancel-investigation` gets 204.
@@ -247,17 +359,36 @@ A body that fails the structural check gets a 400 `ApiErrorResponse`;
 Composed streams change only `sequence` (and, for `rejection`, add two events with
 new ids); every other field is the fixture's own, so each still passes the contract.
 
-**Contract gap, reported rather than patched.** When the verifier rejects every
-claim, no event carries the rejection and no terminal event says "nothing could be
-published". The mock ends `rejection` with a `partial-result` and closes the body.
-Whether this should be a terminal event belongs to the contract owners.
+Every row is tested through `httpTransport` over a fake fetch that reproduces the
+mock (`__tests__/support/mockServer.ts`, the same fixtures composed the same way):
+`__tests__/failure-matrix.test.ts` for the codes, `__tests__/failure-ui.test.tsx`
+for what the page says. No test opens a socket.
+
+### 6.6 All claims rejected: ended, with nothing confirmed
+
+When the verifier rejects every claim, no event carries the rejection and no
+terminal event says "nothing could be published": `partial-result` is not in
+`TERMINAL_EVENTS`, and no `ErrorCode` fits. The stream ends with a `partial-result`
+(`claims: []`, `verification: null`, `reasons: ['claims-withheld']`) and the body
+closes. The page treats that as **ended**:
+
+- status: "Ended: Donna could not confirm any of its *N* statements against the
+  evidence, so none is shown.";
+- the result section says the same, gives the withheld count, and says this says
+  nothing about whether the assessment is right or wrong;
+- no claim is rendered (a withheld claim is never on the wire), nothing is called
+  verified, and nothing calls it a failure;
+- the disclaimer, the `#/review` path and the way back to the step-by-step tool
+  stay; "Start the check again" sends the identical request.
+
+Whether this should be a terminal event belongs to the contract owners; it is
+reported, not patched.
 
 **Fixtures stay out of the app.** Nothing under `src/` imports `shared/fixtures`;
 tests build their events in `src/agent-ui/__tests__/support/events.ts` and parse
 them against the contract. The production bundle contains no fixture ids and no
 `synthetic-fixture`.
 
-## 7. Not built yet
+## 7. Not built
 
-No chat, no dossier, and no result view: the confirmed statements in
-`verified-result` and `partial-result` are counted but not yet shown.
+No chat. No free-text message to the model (the server would discard it).
