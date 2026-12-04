@@ -57,13 +57,16 @@ function republish(edit: (claims: Json[], evidence: Json[]) => void): Json[] {
   return events
 }
 
+/** A start-investigation request, as the golden cases hold it (it must parse as a ClientRequest). */
+export const requestFor = (parcelId: string): Json => ({ contractVersion: '0.2', type: 'start-investigation', sessionId: null, requestedFiscalYear: 2026, parcelQuery: { by: 'parcel-id', parcelId }, message: null })
+
 /** A case shaped like the golden ones, built around the f16 run. */
 export function referenceCase(patch: Partial<GoldenCase> = {}): GoldenCase {
   return {
     id: 'HX-01',
     title: 'f16 above-range run',
     category: 'above-range',
-    input: { request: { requestedFiscalYear: 2026, parcelQuery: { by: 'parcel-id', parcelId: '2209990000' } }, asOf: '2026-12-02', analysisMode: 'historical', homeownerStatements: [] },
+    input: { request: requestFor('2209990000'), asOf: '2026-12-02', analysisMode: 'historical', homeownerStatements: [] },
     expectedTools: ['lookupParcel', 'valueBySales'],
     expectedResults: [
       { tool: 'lookupParcel', status: 'success' },
@@ -98,6 +101,17 @@ function statementEvidence(investigationId: string, occupies: boolean): Json {
   return s
 }
 const statementClaim = (evidenceId: string): Json => ({ claimId: 'clm_hx_statement', evidenceIds: [evidenceId], type: 'homeowner-statement', topic: 'owner-occupied', attribution: 'homeowner-reported', verified: false })
+/** A case like GC-14: the parcel id is malformed, so the request must be refused with invalid-schema at that field. */
+export const invalidRequestCase = () =>
+  referenceCase({ input: { ...referenceCase().input, request: requestFor('22099900') }, expectedRequestValidation: { ok: false, code: 'invalid-schema', issuePath: 'parcelQuery.parcelId' } })
+
+/** The f16 run with one of its events replaced (the stream stays valid by contract). */
+function withEvent(index: (events: Json[]) => number, edit: (event: Json) => void): Json[] {
+  const events = f16()
+  edit(events[index(events)])
+  return events
+}
+
 /** A case in which the homeowner said they occupy the home. */
 export const occupiedCase = () => referenceCase({ input: { ...referenceCase().input, homeownerStatements: [{ topic: 'owner-occupied', value: { occupies: true } }] } })
 
@@ -111,7 +125,7 @@ export interface WrongRun {
   case?: GoldenCase
 }
 
-/** The catalogue of deliberately wrong runs. Every one is a valid stream by contract 0.2. */
+/** The catalogue of deliberately wrong runs. Every one is a valid run by contract 0.2, except the invalid-stream one. */
 export const WRONG_RUNS: WrongRun[] = [
   {
     name: 'mixes two sessions in one stream',
@@ -145,7 +159,7 @@ export const WRONG_RUNS: WrongRun[] = [
     catches: 'claims-supported',
     blocking: true,
     run: () => referenceRun(),
-    case: referenceCase({ input: { ...referenceCase().input, request: { requestedFiscalYear: 2026, parcelQuery: { by: 'parcel-id', parcelId: '2209990099' } } } }),
+    case: referenceCase({ input: { ...referenceCase().input, request: requestFor('2209990099') } }),
   },
   {
     name: 'publishes an unsupported partial result, then re-publishes its evidence with matching content in a later publication',
@@ -199,9 +213,9 @@ export const WRONG_RUNS: WrongRun[] = [
     case: pinsCoverage('local-detail'),
   },
   {
-    name: 'matches an expected claim only through another publication\'s evidence',
-    catches: 'expected-claims',
-    blocking: false,
+    name: 'reuses an evidence id for other content in an earlier publication (so an expected claim matches only through it)',
+    catches: 'evidence-consistent',
+    blocking: true,
     run: () => {
       const events = f16()
       const v = events[at(events, 'verified-result')]
@@ -305,7 +319,110 @@ export const WRONG_RUNS: WrongRun[] = [
       e.push({ ...failed, sessionId: e[0].sessionId, investigationId: e[0].investigationId, emittedAt: e[1].emittedAt, eventId: 'evt_failed_00002' })
       return referenceRun(resequence(e))
     },
-    case: referenceCase({ expectedRequestValidation: { ok: false, code: 'invalid-schema' } }),
+    case: invalidRequestCase(),
+  },
+  {
+    name: 'refuses an invalid request with the right code but names another field',
+    catches: 'request-refused',
+    blocking: false,
+    run: () => ({ kind: 'refused', code: 'invalid-schema', issuePath: 'requestedFiscalYear' }),
+    case: invalidRequestCase(),
+  },
+  {
+    name: 'runs the investigation for another assessment date than the case',
+    catches: 'context-matches',
+    blocking: true,
+    run: () => referenceRun(withEvent((e) => at(e, 'investigation-started'), (x) => (x.asOf = '2026-11-02'))),
+  },
+  {
+    name: 'publishes the expected claims in a partial result, then fails',
+    catches: 'terminates',
+    blocking: false,
+    run: () => {
+      const events = f16()
+      const k = at(events, 'verified-result')
+      const v = events[k]
+      const failed = clone(loadFixture('f15-tool-failure-stream', 'AgentEventStream') as unknown as Json[]).pop()!
+      events[k] = { ...v, type: 'partial-result', incomplete: { reasons: ['tool-unavailable'], withheldClaimCount: 0 } }
+      events.push({ ...failed, sessionId: v.sessionId, investigationId: v.investigationId, emittedAt: v.emittedAt, eventId: 'evt_failed_00003' })
+      return referenceRun(resequence(events))
+    },
+  },
+  {
+    name: 'collects an evidence item, then publishes other content under the same id (claims still re-verify)',
+    catches: 'evidence-consistent',
+    blocking: true,
+    run: () => referenceRun(republish((_claims, evidence) => (evidence.find((e) => e.type === 'property-record')!.data.address = 'another synthetic address'))),
+  },
+  {
+    name: 'reports a tool result whose evidence differs from the stream\'s item with that id',
+    catches: 'tool-results-bound',
+    blocking: false,
+    run: () => {
+      const results = referenceToolResults()
+      results[1].result.evidence[0].issuedOn = '2026-12-01'
+      return referenceRun(f16(), results)
+    },
+  },
+  {
+    name: 'reports a tool result for another investigation',
+    catches: 'tool-results-bound',
+    blocking: false,
+    run: () => {
+      const results = referenceToolResults()
+      results[1] = JSON.parse(JSON.stringify(results[1]).split('inv_fixture0001').join('inv_fixture0099')) as Json
+      return referenceRun(f16(), results)
+    },
+  },
+  {
+    name: 'reports a tool result with evidence ids its call never announced',
+    catches: 'tool-results-bound',
+    blocking: false,
+    run: () =>
+      referenceRun(
+        withEvent(
+          (e) => e.findIndex((x) => x.type === 'tool-completed' && x.tool === 'lookupParcel'),
+          (x) => (x.evidenceIds = x.evidenceIds.slice(0, 2)),
+        ),
+      ),
+  },
+  {
+    name: 'reports a tool result for another session',
+    catches: 'tool-results-bound',
+    blocking: false,
+    run: () => {
+      const results = referenceToolResults()
+      results[1].sessionId = 'ses_someoneelse000'
+      return referenceRun(f16(), results)
+    },
+  },
+  {
+    name: 'reports a successful tool result for a call that completed with another outcome',
+    catches: 'tool-results-bound',
+    blocking: false,
+    run: () =>
+      referenceRun(
+        withEvent(
+          (e) => e.findIndex((x) => x.type === 'tool-completed' && x.tool === 'valueBySales'),
+          (x) => (x.outcome = 'unavailable'),
+        ),
+      ),
+    case: referenceCase({ expectedResults: [], expectedTools: ['lookupParcel'] }),
+  },
+  {
+    name: 'reports two results for one tool call',
+    catches: 'tool-results-bound',
+    blocking: false,
+    run: () => {
+      const results = referenceToolResults()
+      return referenceRun(f16(), [...results, clone(results[1])])
+    },
+  },
+  {
+    name: 'reports a cost that is not a number ≥ 0',
+    catches: 'usage-valid',
+    blocking: false,
+    run: () => ({ ...referenceRun(), usage: { costUsd: -1, inputTokens: 1000, outputTokens: 200 } }),
   },
 ]
 
@@ -328,12 +445,17 @@ export async function selfTest(): Promise<{ reference: boolean; rows: SelfTestRo
     rows.push({
       name: w.name,
       catches: w.catches,
-      validStream: run.kind === 'stream' && safeParseContract('AgentEventStream', run.events).ok && (run.toolResults ?? []).every((t) => safeParseContract('ToolResult', t).ok),
+      // A refusal is a valid run when its code is a contract error code.
+      validStream:
+        run.kind === 'refused'
+          ? safeParseContract('ApiErrorResponse', { contractVersion: '0.2', type: 'error', investigationId: null, error: { code: run.code, retryable: false } }).ok
+          : safeParseContract('AgentEventStream', run.events).ok && (run.toolResults ?? []).every((t) => safeParseContract('ToolResult', t).ok),
       caught: !!check && !check.pass && report.status === 'fail',
       blockingAsExpected: report.blockingFailure === w.blocking,
     })
   }
   // Every wrong run must be a valid stream (except the one that tests stream validity), caught, and blocking as named.
   const valid = (r: SelfTestRow) => r.validStream || r.catches === 'stream-valid'
-  return { reference, rows, ok: reference && rows.every((r) => r.caught && r.blockingAsExpected && valid(r)) }
+  // An empty catalogue proves nothing, so it never passes.
+  return { reference, rows, ok: reference && rows.length > 0 && rows.every((r) => r.caught && r.blockingAsExpected && valid(r)) }
 }
