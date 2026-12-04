@@ -85,8 +85,9 @@ The dev server runs at **http://127.0.0.1:5173/**.
 | `npm run data` | Re-extract `src/data/*.json` from `02134.db` (see [Data](#data)). |
 | `npm run check:source` | Check the city's published data for a new fiscal year or a renamed column. |
 
-There is no backend, no database server, no API key and no environment file. A clean clone
-runs with nothing but `npm install`.
+The step-by-step tool needs no backend, no database server, no API key and no environment
+file: a clean clone runs it with nothing but `npm install`. Assisted mode (`#/assist`) talks to
+the server under `server/`; see [What leaves the browser](#what-leaves-the-browser).
 
 ### Routes
 
@@ -97,6 +98,7 @@ Hash routing, so it deploys as plain static files with no server rewrite rules.
 | `#/` (default) | The tool — consoles 01 through 08. |
 | `#/about` | How the method works, what the tool will not do, and its sources. |
 | `#/review/<case>` | The reviewer's view. A navigator opens a case from a link that carries it. |
+| `#/assist` | Assisted mode: a demonstration on synthetic records, behind a consent step. |
 
 On a route change the document title updates and focus moves to the new `<h1>`, so a keyboard
 or screen-reader user is told the page changed.
@@ -247,10 +249,27 @@ or procedure that is not in that file, and each carries its source and the date 
   that path (`src/lib/referral.ts`, `#/review`) rather than merely claiming it.
 - **The homeowner decides and signs.** Donna fills the form but leaves the signature and the
   opinion of value blank, and files nothing.
-- **Minimal PII, client-side only, no account, no tracking.** Nothing a user types leaves the
-  browser except the public-dataset queries described above. No analytics, no cookie banner,
-  no server to log anything, and no owner names in the shipped data.
+- **Minimal PII, no account, no tracking.** No analytics, no cookie banner, and no owner names
+  in the shipped data. What leaves the browser depends on the mode; see below.
 - A persistent disclaimer on every page.
+
+### What leaves the browser
+
+These sentences are the ones the About page shows, from `src/agent-ui/privacy.ts`; a test fails
+if this list and that file differ.
+
+- Manual mode runs entirely in your browser and sends nothing to Donna. Its only requests are lookups to the City of Boston's public data portal.
+- Assisted mode sends nothing until you agree to it, each visit. Your agreement is kept only on the open page and is never saved.
+- Once you agree, assisted mode sends Donna's assisted-mode server the parcel ID, the fiscal year and the answers you choose to its questions.
+- Assisted mode is a demonstration on made-up sample records only, and the server enforces it: it refuses to call the AI model service for any case or evidence that refers to records that are not sample records, and for a case with no records named at all.
+- Assisted mode has no free-text box. The server never passes a message typed by a homeowner to the AI model.
+- Nothing the server sends back can carry the AI model's reasoning, a prompt, a response from the model service, a stack trace or an API key. Every message has a fixed shape, and a field for any of these cannot be added.
+- The offline demonstration runtime makes no calls to an external AI model service.
+- Clearing the session cancels a check that is still running and forgets the check, its transcript and your agreement. Assisted mode writes nothing to your browser's storage.
+
+This README deliberately states no retention period for the assisted-mode server and no
+per-session cost. Nothing in the interface substantiates either; `server/provider/accounting.ts`
+and `server/provider/pricing.ts` are for their owner to describe.
 
 ---
 
@@ -272,8 +291,9 @@ Targeting **WCAG 2.1 AA**:
 
 ## Stack and architecture
 
-Vite · React 19 · TypeScript · Tailwind CSS · Radix UI primitives · pdf-lib. **Client-side
-only, no backend**, deployable as static files.
+Vite · React 19 · TypeScript · Tailwind CSS · Radix UI primitives · pdf-lib. The step-by-step
+tool is **client-side only** and deploys as static files. Assisted mode needs the server under
+`server/`, and a static deployment does not include it.
 
 Data payloads and the PDF library are loaded on demand, so the first paint carries only the
 app. Design tokens are CSS custom properties in `src/index.css`, surfaced to Tailwind in
@@ -374,8 +394,9 @@ and the opinion of value are left blank by design.
 
 ## Deployment
 
-`npm run build` emits static files to `dist/`. Deploy that directory to any static host —
-there is no server, no database and no per-user cost.
+`npm run build` emits static files to `dist/`. Deploy that directory to any static host; the
+step-by-step tool needs no server and no database. Without `VITE_AGENT_API_URL` set at build
+time, `#/assist` says assisted mode is not available and sends nothing.
 
 | Setting | Value |
 | --- | --- |
@@ -384,8 +405,8 @@ there is no server, no database and no per-user cost.
 | Install command | `npm ci` |
 | Node version | 22.5+ |
 
-Routing is hash-based, so no SPA rewrite rule is needed. The only runtime network dependency is
-`data.boston.gov`, and the app stays usable when it is unreachable.
+Routing is hash-based, so no SPA rewrite rule is needed. The step-by-step tool's only runtime
+network dependency is `data.boston.gov`, and it stays usable when that is unreachable.
 
 GitHub Pages serves a project site from `/<repo>/`, so `vite.config.ts` sets `base` to match
 the repository name. **Rename the repository and that has to change with it.**

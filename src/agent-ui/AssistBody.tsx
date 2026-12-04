@@ -2,22 +2,24 @@
  * The interactive part of #/assist, loaded only when that route is opened so
  * the manual tool's first paint never carries the contracts or this code.
  */
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { btnSecondary } from '../components/ui'
 import { nextFilingDeadline, useToday } from '../lib/deadline'
+import { ConsentPanel } from './components/ConsentPanel'
 import { IntakeForm } from './components/IntakeForm'
 import { Dossier } from './components/Dossier'
 import { Progress } from './components/Progress'
 import { QuestionPanel } from './components/QuestionPanel'
 import { Transcript } from './components/Transcript'
-import { httpTransport } from './httpTransport'
+import { defaultAgentUrl, httpTransport } from './httpTransport'
 import type { AgentTransport } from './transport'
 import { isSynthetic, useInvestigation, type IntakeState, type StartInput } from './useInvestigation'
 import { TRANSPORT_WORDS, statements } from './words'
 
 export default function AssistBody({ transport }: { transport?: AgentTransport }) {
   const active = useMemo(() => transport ?? httpTransport(), [transport])
-  const { state, start, answer, cancel } = useInvestigation(active)
+  // Building the transport sends nothing; useInvestigation refuses to start one without consent.
+  const { state, start, answer, cancel, setConsent, clear } = useInvestigation(active)
   // The details of the last check started, so a retry sends exactly the same request.
   const lastInput = useRef<StartInput | null>(null)
   const startCheck = useCallback(
@@ -31,6 +33,13 @@ export default function AssistBody({ transport }: { transport?: AgentTransport }
   const retry = useCallback(() => {
     if (lastInput.current) start(lastInput.current)
   }, [start])
+  // After clearing, the button pressed is gone; focus goes to the consent question that replaces it.
+  const [clears, setClears] = useState(0)
+  const clearSession = useCallback(() => {
+    lastInput.current = null
+    clear()
+    setClears((n) => n + 1)
+  }, [clear])
   const today = useToday()
   // The year the next deadline belongs to, and the one before it: the homeowner picks the one on their bill.
   const fiscalYears = useMemo(() => {
@@ -45,14 +54,18 @@ export default function AssistBody({ transport }: { transport?: AgentTransport }
     <div className="flex flex-col gap-6">
       {isSynthetic(state.investigation) ? <SampleDataBanner /> : null}
 
-      <section aria-labelledby="assist-start-h" className="rounded-card border border-lines bg-surface p-5 shadow-card sm:p-6">
-        <h2 id="assist-start-h" className="m-0 text-[1.3rem]">
-          Start a check
-        </h2>
-        <div className="mt-4">
-          <IntakeForm busy={open} fiscalYears={fiscalYears} onStart={startCheck} />
-        </div>
-      </section>
+      {state.consent === 'given' ? (
+        <section aria-labelledby="assist-start-h" className="rounded-card border border-lines bg-surface p-5 shadow-card sm:p-6">
+          <h2 id="assist-start-h" className="m-0 text-[1.3rem]">
+            Start a check
+          </h2>
+          <div className="mt-4">
+            <IntakeForm busy={open} fiscalYears={fiscalYears} onStart={startCheck} />
+          </div>
+        </section>
+      ) : (
+        <ConsentPanel consent={state.consent} serverUrl={defaultAgentUrl()} clears={clears} onChoose={setConsent} />
+      )}
 
       {pending ? <QuestionPanel pending={pending} fiscalYears={fiscalYears} onAnswer={answer} /> : null}
 
@@ -69,6 +82,19 @@ export default function AssistBody({ transport }: { transport?: AgentTransport }
               Cancel this check
             </button>
           </p>
+        ) : null}
+        {state.consent !== 'unasked' || state.connection !== 'idle' ? (
+          <>
+            <p className="m-0 mt-3">
+              <button type="button" className={btnSecondary} onClick={clearSession}>
+                Clear this session
+              </button>
+            </p>
+            <p className="m-0 mt-2 text-[0.9rem] text-muted">
+              Clearing stops any check that is running and forgets it, its transcript and your
+              agreement to send.
+            </p>
+          </>
         ) : null}
         <div className="mt-4">
           <Progress investigation={state.investigation} onRetry={retry} />
@@ -95,7 +121,11 @@ function statusSentence(state: IntakeState): string {
     const server = transportError.server?.retryable ? ' You can try again.' : ''
     return `Stopped: ${TRANSPORT_WORDS[transportError.code]}${server}`
   }
-  if (connection === 'idle') return 'Nothing checked yet. Enter a parcel ID above to start.'
+  if (connection === 'idle') {
+    return state.consent === 'given'
+      ? 'Nothing checked yet. Enter a parcel ID above to start.'
+      : 'Nothing checked yet, and nothing sent.'
+  }
   switch (inv.phase) {
     case 'idle':
       return connection === 'open' ? 'Working: waiting for the first reply.' : 'Stopped: no reply arrived.'
