@@ -26,12 +26,15 @@ export interface BenchmarkConfig {
   assessmentYears: number[]
   propertyClasses: string[]
   bootstrap: { repetitions: number; seed: number }
+  remodelSensitivity?: boolean
 }
 export type Phase = 'development' | 'assessment'
 export interface Target {
   id: string
   pid: string
   transactionDate: string
+  propertyClass?: string
+  remodelStratum?: import('./sensitivity').RemodelStratum
   observedPrice: number
   cutoff: string
   year: number
