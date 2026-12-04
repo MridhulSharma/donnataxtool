@@ -26,6 +26,7 @@ export function initialState(): InvestigationState {
     tools: [],
     evidence: [],
     question: null,
+    claimsBeingChecked: null,
     result: null,
     failure: null,
     cancellation: null,
@@ -127,7 +128,7 @@ function apply(state: InvestigationState, event: AgentEvent): InvestigationState
       return { ...state, phase: 'working', question: null, evidence: mergeEvidence(state.evidence, event.evidence) }
 
     case 'verification-started':
-      return { ...state, phase: 'verifying', question: null }
+      return { ...state, phase: 'verifying', question: null, claimsBeingChecked: event.claimCount }
 
     case 'partial-result':
       // A pending question survives a partial result: the result may be partial *because* of it.

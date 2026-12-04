@@ -2,20 +2,34 @@
  * The interactive part of #/assist, loaded only when that route is opened so
  * the manual tool's first paint never carries the contracts or this code.
  */
-import { useMemo } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import { btnSecondary } from '../components/ui'
 import { nextFilingDeadline, useToday } from '../lib/deadline'
 import { IntakeForm } from './components/IntakeForm'
+import { Progress } from './components/Progress'
 import { QuestionPanel } from './components/QuestionPanel'
 import { Transcript } from './components/Transcript'
 import { httpTransport } from './httpTransport'
 import type { AgentTransport } from './transport'
-import { isSynthetic, useInvestigation, type IntakeState } from './useInvestigation'
+import { isSynthetic, useInvestigation, type IntakeState, type StartInput } from './useInvestigation'
 import { TRANSPORT_WORDS, statements } from './words'
 
 export default function AssistBody({ transport }: { transport?: AgentTransport }) {
   const active = useMemo(() => transport ?? httpTransport(), [transport])
   const { state, start, answer, cancel } = useInvestigation(active)
+  // The details of the last check started, so a retry sends exactly the same request.
+  const lastInput = useRef<StartInput | null>(null)
+  const startCheck = useCallback(
+    (input: StartInput) => {
+      const result = start(input)
+      if (result.ok) lastInput.current = input
+      return result
+    },
+    [start],
+  )
+  const retry = useCallback(() => {
+    if (lastInput.current) start(lastInput.current)
+  }, [start])
   const today = useToday()
   // The year the next deadline belongs to, and the one before it: the homeowner picks the one on their bill.
   const fiscalYears = useMemo(() => {
@@ -35,7 +49,7 @@ export default function AssistBody({ transport }: { transport?: AgentTransport }
           Start a check
         </h2>
         <div className="mt-4">
-          <IntakeForm busy={open} fiscalYears={fiscalYears} onStart={start} />
+          <IntakeForm busy={open} fiscalYears={fiscalYears} onStart={startCheck} />
         </div>
       </section>
 
@@ -55,6 +69,9 @@ export default function AssistBody({ transport }: { transport?: AgentTransport }
             </button>
           </p>
         ) : null}
+        <div className="mt-4">
+          <Progress investigation={state.investigation} onRetry={retry} />
+        </div>
         {state.transcript.length > 0 ? (
           <div className="mt-4">
             <Transcript entries={state.transcript} />
@@ -92,7 +109,7 @@ function statusSentence(state: IntakeState): string {
     case 'complete':
       return `Finished: ${statements(inv.result?.claims.length ?? 0)} checked and confirmed. This version lists the steps; it does not yet show the statements themselves.`
     case 'failed':
-      return 'Stopped: the check could not finish. The last entry below says why.'
+      return 'Stopped: the check could not finish. The message below says why.'
     case 'cancelled':
       return 'Stopped: this check was cancelled.'
   }

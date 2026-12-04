@@ -1,25 +1,40 @@
 /**
- * What has happened so far, one entry per event, in order. A polite log: a
- * screen reader hears each new entry once, as it is added.
+ * What Donna has found so far, in order: the start, its questions and your
+ * answers, the evidence and the result. Progress (tools, checking, how it
+ * ended) is in ./Progress. A polite log: a screen reader hears each new entry
+ * once, as it is added.
  *
  * Untrusted text (permit descriptions and the like) is rendered as a React
  * text child, which can only ever be text. Nothing here sets HTML.
  */
-import type { AnalysisMode, Evidence } from '../../../shared/contracts'
+import type { AgentEventType, AnalysisMode, Evidence } from '../../../shared/contracts'
 import { fiscalYearLabel, prettyDate, titleCase } from '../../lib/format'
 import type { TranscriptEntry } from '../useInvestigation'
 import {
-  ERROR_WORDS,
   EVIDENCE_WORDS,
-  OUTCOME_WORDS,
   PROVENANCE_WORDS,
   QUESTION_WORDS,
-  TOOL_WORDS,
   MODE_WORDS,
   evidenceSentence,
   startedWords,
   statements,
 } from '../words'
+
+/**
+ * Events the progress panel (./Progress) shows instead. Leaving them out here
+ * keeps a screen reader from hearing each one twice, from two live regions.
+ */
+const PROGRESS_EVENTS: ReadonlySet<AgentEventType> = new Set<AgentEventType>([
+  'tool-started',
+  'tool-completed',
+  'verification-started',
+  'partial-result',
+  'investigation-failed',
+  'investigation-cancelled',
+])
+
+const inTranscript = (entry: TranscriptEntry): boolean =>
+  entry.kind === 'answer' || !PROGRESS_EVENTS.has(entry.event.type)
 
 /** The fiscal year and the mode, named in words, never by colour. */
 function Started({ fy, mode, asOf }: { fy: number; mode: AnalysisMode; asOf: string }) {
@@ -39,12 +54,14 @@ function Started({ fy, mode, asOf }: { fy: number; mode: AnalysisMode; asOf: str
 }
 
 export function Transcript({ entries }: { entries: readonly TranscriptEntry[] }) {
+  const shown = entries.filter(inTranscript)
+  if (shown.length === 0) return null
   return (
     // The log role sits on a wrapper: on the <ol> itself it would replace the
     // list role and leave every <li> outside a list.
     <div role="log" aria-live="polite" aria-relevant="additions" aria-label="What Donna has done so far">
       <ol className="m-0 flex list-none flex-col gap-2 p-0">
-        {entries.map((entry) => (
+        {shown.map((entry) => (
           <li key={entry.key} className="rounded-xl border border-lines bg-paper px-4 py-3 text-[0.95rem]" data-entry={entry.key}>
             <Entry entry={entry} entries={entries} />
           </li>
@@ -60,10 +77,6 @@ function Entry({ entry, entries }: { entry: TranscriptEntry; entries: readonly T
   switch (e.type) {
     case 'investigation-started':
       return <Started fy={e.requestedFiscalYear} mode={e.analysisMode} asOf={e.asOf} />
-    case 'tool-started':
-      return <p className="m-0">{TOOL_WORDS[e.tool]}…</p>
-    case 'tool-completed':
-      return <p className="m-0">{TOOL_WORDS[e.tool]}: {OUTCOME_WORDS[e.outcome]}.</p>
     case 'clarification-required':
       return <p className="m-0">Donna asked: {QUESTION_WORDS[e.question.kind]}</p>
     case 'evidence-collected':
@@ -77,29 +90,16 @@ function Entry({ entry, entries }: { entry: TranscriptEntry; entries: readonly T
           </ul>
         </>
       )
-    case 'verification-started':
-      return <p className="m-0">Checking {statements(e.claimCount)} against the evidence.</p>
-    case 'partial-result':
-      return (
-        <p className="m-0">
-          {statements(e.claims.length)} checked and confirmed so far. {statements(e.incomplete.withheldClaimCount)} not
-          shown yet.
-        </p>
-      )
     case 'verified-result':
       return <p className="m-0">Finished. {statements(e.claims.length)} checked and confirmed against the evidence.</p>
+    case 'tool-started':
+    case 'tool-completed':
+    case 'verification-started':
+    case 'partial-result':
     case 'investigation-failed':
-      return (
-        <p className="m-0">
-          <strong>Stopped.</strong> {ERROR_WORDS[e.error.code]} {e.error.retryable ? 'You can try again.' : ''}
-        </p>
-      )
     case 'investigation-cancelled':
-      return (
-        <p className="m-0">
-          <strong>Stopped</strong> {e.by === 'homeowner' ? 'at your request.' : 'by Donna.'}
-        </p>
-      )
+      // Shown by the progress panel; inTranscript() keeps them out of this list.
+      return null
   }
 }
 
