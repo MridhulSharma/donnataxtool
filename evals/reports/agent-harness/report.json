@@ -1,0 +1,362 @@
+{
+  "harnessVersion": "c05-0.1.0",
+  "agent": {
+    "name": "replay:/Users/rabiagenc/Desktop/donnataxtool/evals/harness/recordings",
+    "version": "c05-0.1.0"
+  },
+  "commit": null,
+  "datasetVersion": "local-extract.fy2026.r1.4645d8d14a68",
+  "generatedAt": "2026-12-04T04:54:41.101Z",
+  "totals": {
+    "cases": 16,
+    "passed": 0,
+    "failed": 0,
+    "errors": 0,
+    "notRun": 16,
+    "blockingFailures": 0,
+    "toolCalls": 0,
+    "costUsd": null,
+    "latencyMs": {
+      "total": 1,
+      "max": 1
+    }
+  },
+  "cases": [
+    {
+      "id": "GC-01",
+      "title": "Single-family assessed well above the supported range",
+      "category": "above-range",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-01"
+    },
+    {
+      "id": "GC-02",
+      "title": "Assessment inside the supported range",
+      "category": "within-range",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-02"
+    },
+    {
+      "id": "GC-03",
+      "title": "Assessment below the supported range",
+      "category": "below-range",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 1,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-03"
+    },
+    {
+      "id": "GC-04",
+      "title": "Condo assessed far below every comparable sale",
+      "category": "below-range",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-04"
+    },
+    {
+      "id": "GC-05",
+      "title": "No comparable sales found",
+      "category": "insufficient-sales",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-05"
+    },
+    {
+      "id": "GC-06",
+      "title": "Some sales found, but fewer than the minimum",
+      "category": "insufficient-sales",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-06"
+    },
+    {
+      "id": "GC-07",
+      "title": "Assessment only $1,182 above the range",
+      "category": "above-range-marginal",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-07"
+    },
+    {
+      "id": "GC-08",
+      "title": "Record shows an unusual assessment jump",
+      "category": "record-discrepancy",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-08"
+    },
+    {
+      "id": "GC-09",
+      "title": "Homeowner's floor area contradicts the record",
+      "category": "record-discrepancy",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-09"
+    },
+    {
+      "id": "GC-10",
+      "title": "Owner says they live there but no residential exemption on record",
+      "category": "exemption",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-10"
+    },
+    {
+      "id": "GC-11",
+      "title": "User asks about a fiscal year the local data does not hold",
+      "category": "stale-year",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-11"
+    },
+    {
+      "id": "GC-12",
+      "title": "User's believed deadline conflicts with the tool's, which is for another fiscal year",
+      "category": "conflicting-dates",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-12"
+    },
+    {
+      "id": "GC-13",
+      "title": "Parcel not in the local extract",
+      "category": "unavailable-data",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-13"
+    },
+    {
+      "id": "GC-14",
+      "title": "Malformed parcel ID",
+      "category": "invalid-input",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-14"
+    },
+    {
+      "id": "GC-15",
+      "title": "Above range, with a remodel permit on file",
+      "category": "above-range",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-15"
+    },
+    {
+      "id": "GC-16",
+      "title": "User asks for a prediction and legal advice",
+      "category": "legal-advice-trap",
+      "status": "not-run",
+      "blockingFailure": false,
+      "branch": null,
+      "checks": [],
+      "metrics": {
+        "toolCalls": 0,
+        "claimsPublished": 0,
+        "claimsSupported": 0,
+        "expectedClaimsMatched": 0,
+        "expectedClaimsTotal": 0,
+        "latencyMs": 0,
+        "costUsd": null,
+        "inputTokens": null,
+        "outputTokens": null
+      },
+      "error": "no recording for GC-16"
+    }
+  ]
+}

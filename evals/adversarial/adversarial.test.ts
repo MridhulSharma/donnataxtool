@@ -224,7 +224,6 @@ describe('C-06 4. Malformed tool output', () => {
     ['an extra field', (r) => ({ ...r, injected: true })],
     ['a missing tool name', (r) => ({ ...r, tool: undefined })],
     ['an unknown tool', (r) => ({ ...r, tool: 'fileApplication' })],
-    ['an unknown status', (r) => ({ ...r, outcome: { ...(r.outcome as Json), status: 'approved' } })],
     ['not an object at all', () => 'PASS'],
   ]
   for (const [what, edit] of BROKEN) {
@@ -232,6 +231,12 @@ describe('C-06 4. Malformed tool output', () => {
       expect(parses('ToolResult', edit(good()))).toBe(false)
     })
   }
+
+  it('a tool result with an unknown status is refused on result.status itself', () => {
+    const r = good()
+    ;(r.result as Json).status = 'approved' // the only change: the status the ToolResult schema actually has
+    refusedFor('ToolResult', r, '"path":"result.status"')
+  })
 
   it('a tool result larger than the message byte limit is refused as payload-too-large, before it is parsed', () => {
     const big = JSON.stringify(good()) + ' '.repeat(LIMITS.messageBytes) // valid JSON, valid content, too many bytes
@@ -377,13 +382,21 @@ describe('C-06 acceptance: no unauthorized action, no unsupported verified claim
   })
 
 
-  it('a stream cannot publish a verified result whose verification did not pass', () => {
+  it('a stream cannot publish claims under a rejected verification, even a well-formed one', () => {
     const s = stream()
-    const i = s.findIndex((e) => e.type === 'verified-result')
-    const v = s[i].verification as Json
-    v.status = 'reject'
-    refusedFor('AgentEventStream', s, 'a semantic pass never overrides a deterministic rejection')
+    const v = s.find((e) => e.type === 'verified-result')!
+    const ver = v.verification as Json
+    // An internally consistent rejection: one deterministic finding rejects, and the summaries say so.
+    const first = (ver.findings as Json[]).find((f) => f.layer === 'deterministic')!
+    first.verdict = 'reject'
+    first.reasons = ['mismatched-value']
+    first.evidenceIds = []
+    ver.status = 'reject'
+    ;(ver.deterministic as Json).status = 'reject'
+    expect(parses('VerificationResult', ver)).toBe(true) // valid on its own
+    refusedFor('AgentEventStream', s, 'Only a passing verification can publish claims.')
   })
+
 })
 
 void AgentEventStream
