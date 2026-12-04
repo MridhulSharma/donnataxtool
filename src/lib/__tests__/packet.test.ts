@@ -178,29 +178,57 @@ describe('how comparables are presented to an assessor', () => {
 })
 
 describe('A-03: a document never pairs one year\'s figures with another year\'s deadline', () => {
-  // subject.fy is 2026; FY2026's deadline was Monday 2026-02-02 (February 1 2026 was a
-  // Sunday). The next deadline the app works to is FY2027's, 2027-02-01.
-  it('the statement gives FY2026 its own, passed deadline and names FY2027 as another year', () => {
-    const summary = buildCaseSummary(base)
-    expect(summary).toContain('Filing deadline: Monday, February 2, 2026 — PASSED for fiscal year 2026')
-    expect(summary).toContain('is for the fiscal year 2027 assessment')
-    expect(summary).not.toMatch(/Filing deadline: Monday, February 1, 2027/)
+  // subject.fy is 2026; FY2026's ordinary deadline was Monday 2026-02-02 (February 1 2026
+  // was a Sunday). The next deadline the app works to is FY2027's, 2027-02-01.
+  const referralFor = (fy: number) =>
+    buildReferral({ subject: { ...subject, fy }, valuation: null, equity: null, filingDeadline: deadline, recordFlags: [] })
+  const current = { ...base, subject: { ...subject, fy: 2027 } }
+
+  describe('the supporting statement', () => {
+    it('gives an expired year its own ordinary deadline, conditionally passed, and names FY2027 as another year', () => {
+      const summary = buildCaseSummary(base)
+      expect(summary).toContain('Filing deadline: Monday, February 2, 2026 (ordinary deadline) — PASSED for fiscal year 2026')
+      expect(summary).toContain('presumes the actual tax bill was mailed by December 31')
+      expect(summary).toContain('a navigator can check whether that year is open')
+      expect(summary).toContain('is for the fiscal year 2027 assessment')
+      expect(summary).not.toMatch(/Filing deadline: Monday, February 1, 2027/)
+      expect(summary).not.toMatch(/can no longer be accepted|cannot be reopened/)
+    })
+    it('states the current year\'s date as the ordinary, presumed deadline', () => {
+      const summary = buildCaseSummary(current)
+      expect(summary).toContain('Filing deadline: Monday, February 1, 2027 (ordinary deadline)')
+      expect(summary).toContain('presumes the actual (third-quarter) tax bill was mailed by December 31')
+      expect(summary).not.toContain('PASSED')
+    })
   })
 
-  it('the packet and the reviewer referral say the same', () => {
-    const packet = buildEvidencePacket(base)
-    expect(packet).toContain('Monday, February 2, 2026, 5:00 PM — PASSED for FY2026')
-    const referral = buildReferral({ subject, valuation: null, equity: null, filingDeadline: deadline, recordFlags: [] })
-    expect(referral).toContain('PASSED for FY2026')
-    expect(referral).toContain("Check the owner's FY2027 bill")
+  describe('the evidence packet', () => {
+    it('expired year: passed only under the presumption, with the next year named as another year', () => {
+      const packet = buildEvidencePacket(base)
+      expect(packet).toContain('Monday, February 2, 2026, 5:00 PM (ordinary deadline) — PASSED for FY2026')
+      expect(packet).toContain('presumes the actual tax bill was mailed by December 31')
+      expect(packet).toContain('FY2027 assessment, not the figures in this packet')
+    })
+    it('current year: the in-person cut-off, the postmark rule and the presumption', () => {
+      const packet = buildEvidencePacket(current)
+      expect(packet).toContain('Monday, February 1, 2027, 5:00 PM in person')
+      expect(packet).toContain('US Postal Service postmark')
+      expect(packet).toContain('This is the ordinary deadline. It presumes')
+      expect(packet).not.toContain('PASSED')
+    })
   })
 
-  it('a current-year document states the deadline with the in-person and postmark rules', () => {
-    const current = { ...base, subject: { ...subject, fy: 2027 } }
-    expect(buildCaseSummary(current)).toContain('Filing deadline: Monday, February 1, 2027')
-    const packet = buildEvidencePacket(current)
-    expect(packet).toContain('Monday, February 1, 2027, 5:00 PM in person')
-    expect(packet).toContain('US Postal Service postmark')
-    expect(packet).not.toContain('PASSED')
+  describe('the reviewer referral', () => {
+    it('expired year: asks the reviewer when the bill was mailed instead of declaring the year closed', () => {
+      const referral = referralFor(2026)
+      expect(referral).toContain('(ordinary deadline) — PASSED for FY2026')
+      expect(referral).toContain("Ask when the owner's FY2026 actual bill was mailed")
+      expect(referral).toContain("Check the owner's FY2027 bill")
+    })
+    it('current year: the presumption travels with the date', () => {
+      const referral = referralFor(2027)
+      expect(referral).toContain('File by        Monday, February 1, 2027, 5:00 pm in person, or USPS postmark that day')
+      expect(referral).toContain('This is the ordinary deadline. It presumes')
+    })
   })
 })

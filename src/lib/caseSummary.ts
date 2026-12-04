@@ -13,7 +13,7 @@
 import type { AssessmentResult } from './assess'
 import { documentDeadline, type CalendarDay } from './deadline'
 import { longDate, money, moneyCents, prettyDate, shortDate, titleCase } from './format'
-import { EVIDENCE_GUIDANCE, GROUNDS, LATE_BILL_EXPLANATION } from './legal'
+import { EVIDENCE_GUIDANCE, GROUNDS, LATE_BILL_EXPLANATION, PASSED_PRESUMED_NOTE, PRESUMED_DEADLINE_NOTE } from './legal'
 import type { Property } from './types'
 import type { ValuationResult } from './valuation'
 
@@ -115,12 +115,14 @@ export function buildCaseSummary(input: CaseInput): string {
   lines.push(`Assessment date: January 1, ${subject.fy - 1}`)
   const due = documentDeadline(subject.fy, deadline)
   if (due.next) {
-    lines.push(`Filing deadline: ${longDate(due.own)} — PASSED for fiscal year ${subject.fy}`)
+    lines.push(`Filing deadline: ${longDate(due.own)} (ordinary deadline) — PASSED for fiscal year ${subject.fy}`)
+    lines.push(PASSED_PRESUMED_NOTE)
     lines.push(
-      `The next filing deadline, ${longDate(due.next.date)}, is for the fiscal year ${due.next.fiscalYear} assessment, not the figures in this statement.`,
+      `The next ordinary filing deadline, ${longDate(due.next.date)}, is for the fiscal year ${due.next.fiscalYear} assessment, not the figures in this statement.`,
     )
   } else {
-    lines.push(`Filing deadline: ${longDate(due.own)}`)
+    lines.push(`Filing deadline: ${longDate(due.own)} (ordinary deadline)`)
+    lines.push(PRESUMED_DEADLINE_NOTE)
   }
   lines.push('')
   lines.push(
@@ -378,6 +380,8 @@ export function buildDeadlineDetails(input: {
   filedOn: CalendarDay | null
   assessorsDecideBy: CalendarDay | null
   atbPetitionBy: CalendarDay | null
+  /** Why no petition date is given although a filing date is known (caseTrack.caseTimeline). */
+  atbWithheldBecause?: string | null
   atbFee: string
 }): string {
   const { subject, filingDeadline, filedOn, assessorsDecideBy, atbPetitionBy, atbFee } = input
@@ -391,9 +395,10 @@ export function buildDeadlineDetails(input: {
   const due = subject ? documentDeadline(subject.fy, filingDeadline) : null
   if (due?.next && subject) {
     lines.push('')
-    lines.push(`NOTE: the fiscal year ${subject.fy} deadline was ${longDate(due.own)} and has`)
-    lines.push(`passed. The deadline below is for the fiscal year ${due.next.fiscalYear}`)
-    lines.push(`assessment: check that year's value on your actual tax bill.`)
+    lines.push(`NOTE: the ordinary fiscal year ${subject.fy} deadline was ${longDate(due.own)} and`)
+    lines.push(`has passed. ${PASSED_PRESUMED_NOTE}`)
+    lines.push(`The deadline below is for the fiscal year ${due.next.fiscalYear} assessment: check`)
+    lines.push(`that year's value on your actual tax bill.`)
   }
   lines.push('')
   lines.push(`1. FILE BY ${longDate(filingDeadline)}, 5:00 PM IN PERSON`)
@@ -420,6 +425,10 @@ export function buildDeadlineDetails(input: {
       lines.push(`4. BY ${longDate(atbPetitionBy)} — Appellate Tax Board`)
       lines.push('   Three months from the denial, actual or deemed. This deadline is')
       lines.push('   jurisdictional: the Board cannot hear a late appeal.')
+      lines.push(`   Entry fee for your assessed value: ${atbFee}`)
+    } else if (input.atbWithheldBecause) {
+      lines.push('4. APPELLATE TAX BOARD — no date given yet')
+      lines.push(`   ${input.atbWithheldBecause}`)
       lines.push(`   Entry fee for your assessed value: ${atbFee}`)
     }
   } else {

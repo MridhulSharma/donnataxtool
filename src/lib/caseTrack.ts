@@ -11,23 +11,50 @@
  * is no account, no server and nothing to sign in to, so a cleared browser
  * clears the case with it, and the page says so.
  */
-import { appealTimeline, parseISO, toISO, type AppealTimeline, type CalendarDay } from './deadline'
+import {
+  appealTimeline,
+  filingWindow,
+  isFiscalYear,
+  parseISO,
+  toISO,
+  type AppealTimeline,
+  type CalendarDay,
+} from './deadline'
+import { longDate } from './format'
+import type { IcsEvent } from './ics'
 
-const KEY = 'donna.case.v1'
+/**
+ * Storage keys. Version 1 (`donna.case.v1`, before A-03) stored, under
+ * `decidedOn`, the day a decision ARRIVED. Version 2 stores the DATE OF THE
+ * DECISION printed on the notice under `decidedOn`, and any arrival date under
+ * `decisionReceivedOn`. A version 1 date is never read as a decision date: it
+ * is migrated to `decisionReceivedOn`, and the owner is asked for the date on
+ * the notice (see `migrateV1Record`). The version 1 key is left untouched.
+ */
+export const LEGACY_KEY_V1 = 'donna.case.v1'
+export const STORAGE_KEY = 'donna.case.v2'
+export const STORAGE_VERSION = 2
 
 export interface CaseRecord {
   /** The parcel the case is about. */
   pid: string
   address: string
-  fiscalYear: number
+  /** The fiscal year of the assessment the case is about. Null if a stored value was unusable. */
+  fiscalYear: number | null
   /** ISO date the application was filed. */
   filedOn: string | null
   /**
-   * ISO date of the assessors' written decision, as the notice states it
-   * (G.L. c. 59, s. 63). Not the day it arrived: the appeal runs from the
-   * decision date (s. 65). Records saved before A-03 may hold an arrival date.
+   * ISO DATE OF THE ASSESSORS' DECISION, as the notice states it (G.L. c. 59,
+   * s. 63). The appeal runs from this date (s. 65). Only ever entered by the
+   * owner as the decision date; never filled from an arrival date.
    */
   decidedOn: string | null
+  /**
+   * ISO date the decision notice ARRIVED, when known (records migrated from
+   * version 1 carry it). Kept for the owner's reference and as a check: a
+   * decision cannot be dated after it arrived. Never counted from.
+   */
+  decisionReceivedOn?: string | null
   decision: 'granted' | 'denied' | null
   /** Whether the assessors sent written notice of their inaction. */
   noticeReceived: boolean | null
@@ -39,7 +66,10 @@ export interface CaseRecord {
 
 export type CaseStage =
   | 'not-filed'
+  | 'filing-window-passed'
+  | 'filing-year-unknown'
   | 'awaiting-assessors'
+  | 'decision-details-needed'
   | 'deemed-denied'
   | 'granted'
   | 'denied'
@@ -48,6 +78,8 @@ export type CaseStage =
 export interface CaseStatus {
   stage: CaseStage
   timeline: AppealTimeline
+  /** What the timeline was counted from, and why a date may be withheld. */
+  decision: DecisionContext
   /** What to do next, in one sentence. */
   nextStep: string
   /** The date that next step is tied to. */
@@ -62,29 +94,102 @@ export interface CaseStatus {
  * Storage
  * ------------------------------------------------------------------ */
 
-export function readCases(): CaseRecord[] {
-  try {
-    const raw = localStorage.getItem(KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (entry): entry is CaseRecord =>
-        typeof entry === 'object' &&
-        entry !== null &&
-        typeof (entry as CaseRecord).pid === 'string',
-    )
-  } catch {
-    // Blocked storage or malformed JSON: start clean rather than crash.
-    return []
+const isoOrNull = (v: unknown): string | null => (typeof v === 'string' && parseISO(v) ? v : null)
+const stringOr = (v: unknown, fallback: string): string => (typeof v === 'string' ? v : fallback)
+
+/** One stored entry, checked field by field. Null when it is not a case at all. */
+function sanitize(entry: unknown): CaseRecord | null {
+  if (typeof entry !== 'object' || entry === null) return null
+  const e = entry as Record<string, unknown>
+  if (typeof e.pid !== 'string' || e.pid === '') return null
+  return {
+    pid: e.pid,
+    address: stringOr(e.address, ''),
+    fiscalYear: isFiscalYear(e.fiscalYear) ? e.fiscalYear : null,
+    filedOn: isoOrNull(e.filedOn),
+    decidedOn: isoOrNull(e.decidedOn),
+    decisionReceivedOn: isoOrNull(e.decisionReceivedOn),
+    decision: e.decision === 'granted' || e.decision === 'denied' ? e.decision : null,
+    noticeReceived: typeof e.noticeReceived === 'boolean' ? e.noticeReceived : null,
+    note: typeof e.note === 'string' ? e.note : null,
+    updated: stringOr(e.updated, ''),
   }
+}
+
+/**
+ * A version 1 record in version 2 terms. Its `decidedOn` was the day the
+ * decision ARRIVED, so it becomes `decisionReceivedOn`, and `decidedOn` is left
+ * empty for the owner to give the date printed on the notice. Everything else
+ * is kept. Applying this to an already-migrated record changes nothing.
+ */
+export function migrateV1Record(entry: unknown): CaseRecord | null {
+  const r = sanitize(entry)
+  if (!r) return null
+  return { ...r, decidedOn: null, decisionReceivedOn: r.decisionReceivedOn ?? r.decidedOn }
+}
+
+function parse(raw: string | null): unknown {
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as unknown
+  } catch {
+    return null
+  }
+}
+
+function getItem(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+/** Version 2 cases, or null when there is no usable version 2 store. */
+function readV2(): CaseRecord[] | null {
+  const parsed = parse(getItem(STORAGE_KEY))
+  if (typeof parsed !== 'object' || parsed === null) return null
+  const store = parsed as { version?: unknown; cases?: unknown }
+  if (store.version !== STORAGE_VERSION || !Array.isArray(store.cases)) return null
+  return store.cases.flatMap((c) => sanitize(c) ?? [])
+}
+
+/** Version 1 cases, migrated. */
+function readV1(): CaseRecord[] {
+  const parsed = parse(getItem(LEGACY_KEY_V1))
+  return Array.isArray(parsed) ? parsed.flatMap((c) => migrateV1Record(c) ?? []) : []
+}
+
+function store(cases: CaseRecord[]): void {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: STORAGE_VERSION, cases }))
+}
+
+/**
+ * Every case, version 2 first. Version 1 cases whose property has no version
+ * 2 case are migrated in, so a case is never lost and never migrated twice.
+ * The merged list is written back when storage allows; when it does not, the
+ * migration still applies to what is returned.
+ */
+export function readCases(): CaseRecord[] {
+  const v2 = readV2()
+  const known = new Set((v2 ?? []).map((c) => c.pid))
+  const migrated = readV1().filter((c) => !known.has(c.pid))
+  const all = [...(v2 ?? []), ...migrated]
+  if (migrated.length > 0 || (v2 === null && all.length > 0)) {
+    try {
+      store(all)
+    } catch {
+      // Blocked storage: the in-memory migration is still what the page uses.
+    }
+  }
+  return all
 }
 
 /** True when the case was written. False when storage refused it. */
 export function writeCase(record: CaseRecord): boolean {
   try {
     const others = readCases().filter((c) => c.pid !== record.pid)
-    localStorage.setItem(KEY, JSON.stringify([...others, record]))
+    store([...others, record])
     return true
   } catch {
     return false
@@ -95,12 +200,120 @@ export function readCase(pid: string): CaseRecord | null {
   return readCases().find((c) => c.pid === pid) ?? null
 }
 
+/** Forgets the case in both versions, so a legacy copy cannot bring it back. */
 export function clearCase(pid: string): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(readCases().filter((c) => c.pid !== pid)))
+    store(readCases().filter((c) => c.pid !== pid))
+    const v1 = parse(getItem(LEGACY_KEY_V1))
+    if (Array.isArray(v1)) {
+      localStorage.setItem(
+        LEGACY_KEY_V1,
+        JSON.stringify(v1.filter((c) => !(typeof c === 'object' && c !== null && (c as { pid?: unknown }).pid === pid))),
+      )
+    }
   } catch {
     // Nothing to do: the case was never stored.
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * The decision context: one source for every appeal date on the page
+ * ------------------------------------------------------------------ */
+
+/**
+ * What the appeal timeline may be counted from.
+ *
+ *   none                 no decision recorded: the deemed denial governs
+ *   decision-dated       a denial with its decision date: counted from it
+ *   decision-date-needed a decision arrived, but its date is not known
+ *                        (including every version 1 arrival date): withheld
+ *   outcome-needed       a decision date without granted/denied: withheld
+ *   inconsistent         the dates cannot be right: withheld
+ *   granted              nothing to appeal
+ */
+export type DecisionContext = 'none' | 'decision-dated' | 'decision-date-needed' | 'outcome-needed' | 'inconsistent' | 'granted'
+
+const withheld = (t: AppealTimeline, inconsistent = t.inconsistent): AppealTimeline => ({
+  ...t,
+  atbPetitionBy: null,
+  atbPetitionNominal: null,
+  atbCountedFrom: null,
+  decisionAfterDeemedDenial: false,
+  inconsistent,
+})
+
+/**
+ * The appeal timeline for a saved case, used by Track, the Deadline console,
+ * its copied details and both calendar exports, so they cannot disagree.
+ */
+export function caseTimeline(record: CaseRecord | null): { timeline: AppealTimeline; decision: DecisionContext } {
+  const filedOn = record?.filedOn ? parseISO(record.filedOn) : null
+  const decidedOn = record?.decidedOn ? parseISO(record.decidedOn) : null
+  const receivedOn = record?.decisionReceivedOn ? parseISO(record.decisionReceivedOn) : null
+  const base = appealTimeline({ filedOn })
+
+  if (record?.decision === 'granted') return { timeline: withheld(base), decision: 'granted' }
+  // A decision cannot be dated after the day it arrived.
+  if (decidedOn && receivedOn && toISO(decidedOn) > toISO(receivedOn)) {
+    return { timeline: withheld(base, true), decision: 'inconsistent' }
+  }
+  if (record?.decision === 'denied') {
+    if (!decidedOn) return { timeline: withheld(base), decision: 'decision-date-needed' }
+    const t = appealTimeline({ filedOn, deniedOn: decidedOn })
+    return { timeline: t, decision: t.inconsistent ? 'inconsistent' : 'decision-dated' }
+  }
+  // A notice is known to exist but not what it said, or not when it was dated.
+  if (decidedOn) return { timeline: withheld(base), decision: 'outcome-needed' }
+  if (receivedOn) return { timeline: withheld(base), decision: 'decision-date-needed' }
+  return { timeline: base, decision: 'none' }
+}
+
+/** Why no petition date is shown although a filing date is known, or null when one is (or none is due). */
+export function atbWithheldReason({ timeline, decision }: { timeline: AppealTimeline; decision: DecisionContext }): string | null {
+  if (!timeline.filedOn || timeline.atbPetitionBy) return null
+  switch (decision) {
+    case 'granted':
+      return 'Your abatement was granted, so there is no denial to appeal.'
+    case 'inconsistent':
+      return 'The dates entered in step 08 cannot all be right. Check them against your paperwork.'
+    case 'outcome-needed':
+      return 'Say in step 08 whether the decision granted or denied your application.'
+    case 'decision-date-needed':
+      return 'A decision has arrived, but its date is not recorded. Enter the decision date printed on the notice in step 08: the three months run from that date, not from the day it arrived.'
+    default:
+      return null
+  }
+}
+
+/**
+ * The calendar events for the dates that follow a filing, from the shared
+ * decision context. Both the Track and the Deadline consoles export these, so
+ * a calendar can never hold a date the page does not show.
+ */
+export function appealCalendarEvents(
+  { timeline, decision }: { timeline: AppealTimeline; decision: DecisionContext },
+  feeText: string,
+): IcsEvent[] {
+  const events: IcsEvent[] = []
+  // The deemed denial is only a milestone while no decision is recorded.
+  if (timeline.deemedDeniedOn && decision === 'none') {
+    events.push({
+      date: timeline.deemedDeniedOn,
+      title: 'Abatement deemed denied if the assessors have not acted',
+      remindDaysBefore: 7,
+      description:
+        'Three months from the day you filed. If the assessors have not acted, your application is deemed denied today, and you have three months from here to petition the Appellate Tax Board.',
+    })
+  }
+  if (timeline.atbPetitionBy) {
+    events.push({
+      date: timeline.atbPetitionBy,
+      title: 'Last day to petition the Appellate Tax Board',
+      remindDaysBefore: 21,
+      description: `Three months after the ${timeline.atbCountedFrom === 'written-denial' ? 'date of the decision' : 'deemed denial'}, moved past a Sunday or legal holiday. This limit is jurisdictional: the Board cannot hear a late appeal. Entry fee for your assessed value: ${feeText}.`,
+    })
+  }
+  return events
 }
 
 /* ------------------------------------------------------------------ *
@@ -113,26 +326,80 @@ const daysBetweenDays = (from: CalendarDay, to: CalendarDay): number =>
       86_400_000,
   )
 
+/** The presumed-date caveat every not-yet-filed step carries. */
+const PRESUMED =
+  'That is the ordinary deadline, which presumes your actual (third-quarter) tax bill was mailed by December 31; the due date printed on your bill governs.'
+
+/**
+ * Where a case stands.
+ *
+ * `fiscalYear` is the year of the assessment being challenged (the record's
+ * own year wins). Before filing, the step names THAT year's deadline, never a
+ * later year's: `filingDeadline` (the next deadline) is used only when no
+ * fiscal year is known at all.
+ */
 export function caseStatus(
   record: CaseRecord | null,
   today: CalendarDay,
   filingDeadline: CalendarDay,
+  fiscalYear: number | null = null,
 ): CaseStatus {
-  const filedOn = record?.filedOn ? parseISO(record.filedOn) : null
-  const decidedOn = record?.decidedOn ? parseISO(record.decidedOn) : null
-
-  const timeline = appealTimeline({
-    filedOn,
-    deniedOn: record?.decision === 'denied' ? decidedOn : null,
-  })
+  const { timeline, decision } = caseTimeline(record)
+  const filedOn = timeline.filedOn
 
   if (!filedOn) {
-    const daysUntil = daysBetweenDays(today, filingDeadline)
+    const fy = record ? record.fiscalYear : fiscalYear
+    if (record && fy === null) {
+      return {
+        stage: 'filing-year-unknown',
+        timeline,
+        decision,
+        nextStep:
+          'This saved case has no usable fiscal year, so no filing deadline is shown. Check the fiscal year on your actual tax bill and start the case again.',
+        nextDate: null,
+        daysUntil: null,
+        urgent: false,
+      }
+    }
+    if (fy === null || !isFiscalYear(fy)) {
+      const daysUntil = daysBetweenDays(today, filingDeadline)
+      return {
+        stage: 'not-filed',
+        timeline,
+        decision,
+        nextStep: `File your application by ${longDate(filingDeadline)}. ${PRESUMED} Everything after that is counted from the day you actually file.`,
+        nextDate: filingDeadline,
+        daysUntil,
+        urgent: daysUntil <= 30,
+      }
+    }
+    const window = filingWindow(fy, today)
+    if (window.deadline.status !== 'determined') throw new Error('a presumed deadline is always determined')
+    const own = window.deadline.date
+    if (window.timing === 'passed') {
+      const next = window.nextOpportunity
+      return {
+        stage: 'filing-window-passed',
+        timeline,
+        decision,
+        nextStep:
+          `The ordinary fiscal year ${fy} deadline, ${longDate(own)}, has passed. ${PRESUMED} ` +
+          `If your fiscal year ${fy} actual bill was mailed after December 31, a navigator can check whether that year is still open. ` +
+          (next
+            ? `The next filing opportunity is for the fiscal year ${next.fiscalYear} assessment, ordinarily ${longDate(next.date)}, and must use that year’s value, not fiscal year ${fy}’s.`
+            : ''),
+        nextDate: own,
+        daysUntil: daysBetweenDays(today, own),
+        urgent: false,
+      }
+    }
+    const daysUntil = window.daysLeft ?? daysBetweenDays(today, own)
     return {
       stage: 'not-filed',
       timeline,
-      nextStep: `File your application by ${filingDeadline.month}/${filingDeadline.day}, 5:00 pm. Everything after this date is counted from the day you actually file.`,
-      nextDate: filingDeadline,
+      decision,
+      nextStep: `File your fiscal year ${fy} application by ${longDate(own)}: in person by 5:00 pm, or by US Mail with a US Postal Service postmark dated that day. ${PRESUMED} Everything after that is counted from the day you actually file.`,
+      nextDate: own,
       daysUntil,
       // Missing this date forfeits the year with no cure, so it is called
       // urgent a month out rather than a fortnight.
@@ -140,10 +407,11 @@ export function caseStatus(
     }
   }
 
-  if (record?.decision === 'granted') {
+  if (decision === 'granted') {
     return {
       stage: 'granted',
       timeline,
+      decision,
       nextStep:
         'Your abatement was granted. Check that the reduction appears on your next tax bill, and keep the notice.',
       nextDate: null,
@@ -152,16 +420,36 @@ export function caseStatus(
     }
   }
 
+  if (decision === 'decision-date-needed' || decision === 'outcome-needed' || decision === 'inconsistent') {
+    const received = record?.decisionReceivedOn ? parseISO(record.decisionReceivedOn) : null
+    const nextStep =
+      decision === 'inconsistent'
+        ? 'The dates entered cannot all be right (a decision dated before the filing, or after it arrived), so no appeal deadline is shown. Check them against your paperwork.'
+        : decision === 'outcome-needed'
+          ? 'Say whether the decision granted or denied your application. Until then no appeal deadline is shown.'
+          : `Enter the decision date printed on the assessors’ notice${received ? ` (you recorded it arriving on ${longDate(received)})` : ''}. The three months to petition the Appellate Tax Board run from the decision date, which may be earlier than the day the notice arrived, so no appeal deadline is shown until you do. The clock is already running.`
+    return {
+      stage: 'decision-details-needed',
+      timeline,
+      decision,
+      nextStep,
+      nextDate: null,
+      daysUntil: null,
+      urgent: decision !== 'outcome-needed',
+    }
+  }
+
   const { deemedDeniedOn, atbPetitionBy } = timeline
 
-  if (record?.decision === 'denied' && atbPetitionBy) {
+  if (decision === 'decision-dated' && atbPetitionBy) {
     const daysUntil = daysBetweenDays(today, atbPetitionBy)
     return {
       stage: 'denied',
       timeline,
+      decision,
       nextStep:
         daysUntil >= 0
-          ? 'Your application was denied. You have three months from that denial to petition the Appellate Tax Board. This deadline is jurisdictional: the Board cannot hear a late appeal.'
+          ? 'Your application was denied. You have three months from the decision date to petition the Appellate Tax Board. This deadline is jurisdictional: the Board cannot hear a late appeal.'
           : 'The three months to petition the Appellate Tax Board have passed. A navigator can tell you whether anything remains open.',
       nextDate: atbPetitionBy,
       daysUntil,
@@ -174,8 +462,9 @@ export function caseStatus(
     return {
       stage: 'awaiting-assessors',
       timeline,
+      decision,
       nextStep:
-        'The assessors have three months from the day you filed. If they have not acted by then, your application is deemed denied on that date and your three months to appeal start running.',
+        'The assessors have three months from the day you filed. If they have not acted by then, your application is deemed denied on that date and your three months to appeal start running. If a decision arrives, enter the date printed on it.',
       nextDate: deemedDeniedOn,
       daysUntil,
       urgent: daysUntil <= 14,
@@ -188,6 +477,7 @@ export function caseStatus(
       return {
         stage: 'atb-window-closed',
         timeline,
+        decision,
         nextStep:
           'The three months to petition the Appellate Tax Board have passed. Speak to a navigator about whether anything remains open, including the extension that can apply when the assessors never sent written notice.',
         nextDate: atbPetitionBy,
@@ -198,8 +488,9 @@ export function caseStatus(
     return {
       stage: 'deemed-denied',
       timeline,
+      decision,
       nextStep:
-        'Three months have passed with no decision, so your application is deemed denied. You have three months from that date to petition the Appellate Tax Board.',
+        'Three months have passed with no decision recorded here, so your application is deemed denied. You have three months from that date to petition the Appellate Tax Board. If a decision did arrive, enter the date printed on it.',
       nextDate: atbPetitionBy,
       daysUntil,
       urgent: daysUntil <= 30,
@@ -209,6 +500,7 @@ export function caseStatus(
   return {
     stage: 'awaiting-assessors',
     timeline,
+    decision,
     nextStep: 'Waiting on the assessors.',
     nextDate: null,
     daysUntil: null,
@@ -224,6 +516,7 @@ export function newCase(pid: string, address: string, fiscalYear: number): CaseR
     fiscalYear,
     filedOn: null,
     decidedOn: null,
+    decisionReceivedOn: null,
     decision: null,
     noticeReceived: null,
     note: null,

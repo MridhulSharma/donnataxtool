@@ -15,7 +15,7 @@ import type { AssessmentResult } from './assess'
 import { buildCaseSummary, leadingGround, type CaseInput } from './caseSummary'
 import { documentDeadline, type CalendarDay } from './deadline'
 import { longDate, money, prettyDate, titleCase } from './format'
-import { ASSESSORS_OFFICE, EVIDENCE_GUIDANCE } from './legal'
+import { ASSESSORS_OFFICE, EVIDENCE_GUIDANCE, PASSED_PRESUMED_NOTE, PRESUMED_DEADLINE_NOTE } from './legal'
 import type { Property } from './types'
 import type { ValuationResult } from './valuation'
 
@@ -319,12 +319,14 @@ export function buildEvidencePacket(input: PacketInput): string {
   lines.push(rule)
   const due = documentDeadline(subject.fy, deadline)
   if (due.next) {
-    lines.push(`  Deadline:  ${longDate(due.own)}, 5:00 PM — PASSED for FY${subject.fy}`)
-    lines.push(`             The next deadline, ${longDate(due.next.date)}, is for the FY${due.next.fiscalYear}`)
-    lines.push('             assessment, not the figures in this packet.')
+    lines.push(`  Deadline:  ${longDate(due.own)}, 5:00 PM (ordinary deadline) — PASSED for FY${subject.fy}`)
+    lines.push(`             ${PASSED_PRESUMED_NOTE}`)
+    lines.push(`             The next ordinary deadline, ${longDate(due.next.date)}, is for the`)
+    lines.push(`             FY${due.next.fiscalYear} assessment, not the figures in this packet.`)
   } else {
     lines.push(`  Deadline:  ${longDate(due.own)}, 5:00 PM in person, or mailed by US Mail`)
     lines.push('             with a US Postal Service postmark dated that day or earlier.')
+    lines.push(`             ${PRESUMED_DEADLINE_NOTE}`)
   }
   lines.push(`  Where:     ${ASSESSORS_OFFICE.name}, ${ASSESSORS_OFFICE.room}`)
   lines.push(`             ${ASSESSORS_OFFICE.address}`)
