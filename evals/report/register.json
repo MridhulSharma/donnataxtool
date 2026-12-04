@@ -1,0 +1,49 @@
+{
+  "updated": "2026-12-04",
+  "defects": [
+    {
+      "id": "D-07-1",
+      "severity": "serious",
+      "status": "open",
+      "area": "Assisted-mode transcript (B-03)",
+      "owner": "Mridhul",
+      "summary": "<ol role=\"log\"> replaces the list role, so its <li> items are list items outside a list (axe listitem)",
+      "foundBy": "C-07 axe check (allowance in assist.spec.ts)"
+    },
+    {
+      "id": "D-07-2",
+      "severity": "moderate",
+      "status": "open",
+      "area": "App.tsx and lib/router.ts",
+      "owner": "Mridhul",
+      "summary": "The skip link's #main is read by the hash router as a route, so on Assisted mode, About and Review it opens the step-by-step tool",
+      "foundBy": "C-07 expected failure in assist.spec.ts"
+    },
+    {
+      "id": "D-07-3",
+      "severity": "moderate",
+      "status": "open",
+      "area": "consoles/FindProperty.tsx",
+      "owner": "Mridhul",
+      "summary": "When the bundled records fail to load, a search never finishes, although the page says searching still works",
+      "foundBy": "C-07 expected failure in manual.spec.ts"
+    },
+    {
+      "id": "D-07-4",
+      "severity": "serious",
+      "status": "open",
+      "area": "consoles/Assessment.tsx, consoles/Estimate.tsx",
+      "owner": "Mridhul",
+      "summary": "A <p> hint inside a <dl> group, where only <dt> and <dd> are allowed (axe definition-list)",
+      "foundBy": "C-07 axe check (allowance in manual.spec.ts)"
+    }
+  ],
+  "limitations": [
+    "A-05 through A-08 are merged. The agent harness runs the composed runtime offline: the actual registry, provider factory, investigation handler and publication coordinator, with only the external Messages transport mocked. No live model is called.",
+    "The demo runtime holds only the fictional FY2027 dataset (synthetic.demo.fy2027.v1); the 16 golden cases use FY2026 parcels from the real extract and do not pass on it. Integrated golden evaluation is a separate milestone from the three demo scenarios.",
+    "The browser suite runs the assisted pages against the B-02 synthetic mock backend. An offline-runtime browser suite against the merged backend is pending (B-06); until then the browser results are mocked-backend, not integrated.",
+    "Semantic (C-03) checks run with a mocked critic; golden items that need a model's judgement are reported as not assessed, never as passing.",
+    "Runtime limits are enforced by the actual runtime and tested in evals/adversarial/runtime-limits.test.ts, with the external transport mocked; live-provider behaviour is untested.",
+    "No real homeowner data is used: fixtures, synthetic cases and public records only."
+  ]
+}
