@@ -52,6 +52,13 @@ fixture was edited.
 
 - **A plain Saturday at the ATB.** 831 CMR 1.36 rolls Saturdays, but only for periods "prescribed or allowed by these Rules"; c. 4 s. 9 does not name Saturday. Donna keeps the Saturday as the last day, the earlier reading. A USPS postmark that day is timely under 1.11.
 - **Suffolk days at the ATB.** The Board sits in Boston but is a statewide tribunal. Whether Suffolk's legal holidays extend a petition period is not settled by any source read, so they are not applied to the ATB date (the earlier date).
+- **Round 3: those two dates are PROVISIONAL, and are presented that way.** When the computed last day is a plain Saturday or a Suffolk-only holiday (including a day reached by an established Sunday or holiday roll, such as Monday 2030-06-17), `appealTimeline` keeps the earlier date and lists the unresolved reading in `atbPetitionUnresolved` (`plain-saturday`, `suffolk-holiday`; `holidays.ts` `atbUnresolvedReadings`). Acting by that date is always safe, so it is still the date shown. But:
+  - every surface that shows it says it is a provisional, conservative date and why: Track's status and date tile, the Deadline console's step 3, the copied details, and the ATB event in both calendar files (`caseTrack.ts` `atbProvisionalReason`);
+  - once it passes, no surface says the appeal period has ended. Track's stage becomes `atb-provisional-date-passed` ("Provisional appeal date passed"), marked urgent: the page says it cannot tell whether the period has ended and to contact a navigator or the Board right away (the deemed-denial wording also keeps the late-notice extension). This stays qualified for good: no later date is computed to decide when a definitive statement would become safe;
+  - no later date is ever stated or used. Neither reading is adopted;
+  - C-02 refuses an `atb-petition-deadline` claim with such a date (`unsupported-conclusion`), because contract 0.2 cannot mark a milestone provisional (D-4). The deemed-denial milestone still verifies and publishes.
+
+  Examples: decision 2027-03-05 gives Saturday 2027-06-05; decision 2027-03-17 gives Thursday 2027-06-17, Bunker Hill Day. Established dates (Sunday, statewide holidays, a statewide holiday on a Saturday) are unchanged and not provisional.
 - **Thanksgiving** is named without a date; the fourth Thursday is used.
 - **The 5:00 pm cut-off** is kept only as the in-person cut-off (office hours). No source makes it a filing rule.
 - **Emergency closures** (s. 57C) cannot be known in advance.
@@ -59,7 +66,7 @@ fixture was edited.
 - **A decision dated after the deemed denial** is counted from the deemed denial, the earlier date.
 - **How late an actual bill can be.** A bill mailed after the fiscal year ends is outside the rule as implemented (`undetermined`). This is why a passed presumed deadline is never stated as a final bar.
 
-## 4. Corrections (rounds 1 and 2)
+## 4. Corrections (rounds 1 to 3)
 
 - `src/lib/holidays.ts`:
   - The c. 4 s. 7 holidays, with Suffolk County's two days counted for Boston (`bostonClosedReason`, round 2).
@@ -94,6 +101,9 @@ fixture was edited.
   - The deadline and documents adapters use the core.
   - `appealTimeline` keeps every reported denial (round 2 reverses round 1's omission).
   - C-02 (`c02-0.2.0`) recomputes with the core, and refuses **both** milestones on a timeline that carries a reported denial (round 2).
+- Round 3:
+  - **Forgotten cases no longer come back.** Version 2 is the sole authority once it exists; forgetting reports `erased`, `hidden` or `failed`, and Track keeps a case on screen when forgetting failed (`caseTrack.ts`, `Track.tsx`; section 6).
+  - **Provisional ATB dates are presented as provisional.** `atbUnresolvedReadings` (`holidays.ts`), `atbPetitionUnresolved` (`deadline.ts`), `atbProvisionalReason` and the `atb-provisional-date-passed` stage (`caseTrack.ts`); Track, Deadline, copied details and calendars qualify the date; C-02 refuses the provisional petition claim (section 3, D-4).
 
 ## 5. Methodology
 
@@ -102,28 +112,53 @@ fixture was edited.
 - **Civil days in Boston.** `CalendarDay` values; "today" and the 5 pm instant in `America/New_York`. Tests run under `TZ=UTC` and `TZ=America/New_York`.
 - **Source-backed tests.** Expected values are worked by hand from the cited section.
 
-## 6. Saved-case migration (round 2)
+## 6. Saved-case migration and forgetting (rounds 2 and 3)
 
 - **Version 1** (`donna.case.v1`, an array) stored the day a decision **arrived** as `decidedOn`.
 - **Version 2** (`donna.case.v2`, `{ version: 2, cases }`) stores:
   - the **decision date printed on the notice** in `decidedOn`;
   - the arrival date in `decisionReceivedOn`.
 
-How a read works:
-1. Version 2 is read first and is authoritative.
-2. A version 1 case whose property has no version 2 case is migrated:
-   - `decidedOn` moves to `decisionReceivedOn`;
-   - `decidedOn` becomes null;
-   - every other field is kept, after field-by-field validation. Invalid dates become null, a bad fiscal year becomes null, and entries without a parcel id are dropped.
-3. The merged list is written to version 2 when storage allows. When it does not, the migration still applies in memory.
-4. The version 1 key is never modified, except that "Forget this case" removes the property from it too.
+A version 1 case is migrated field by field: `decidedOn` moves to `decisionReceivedOn`, `decidedOn` becomes null, every other field is kept (invalid dates become null, a bad fiscal year becomes null, entries without a parcel id are dropped).
 
-Behaviour:
+### Authority (round 3)
+
+Round 2 migrated "every version 1 case whose property has no version 2 case" on every read. A case deleted from version 2 whose version 1 cleanup then failed therefore came back, private note included. Round 3 replaces that rule:
+
+1. **A version 2 store, once it exists, is the only authority. Version 1 is never read again.** Every build that has ever written version 2 (`d003c13` onwards) merged every version 1 case into it first, in `readCases`, `writeCase` and `clearCase` alike. So the existence of a version 2 store proves the migration completed, and a case it lacks was deleted. The store itself is the completed-migration marker; no separate marker is needed.
+2. **The one-time migration** runs only when no version 2 store exists. It writes version 2 first, then empties the version 1 key to `[]`. The key is emptied rather than removed, so an older build open in another tab reads no cases rather than an error. If version 2 cannot be written, the migration applies in memory only and version 1 is left as it was.
+3. **Physical cleanup is separate and retried.** If emptying version 1 fails, the stale copy is inert (rule 1), and every later read tries again.
+4. **No deletion markers.** Nothing about a forgotten case is written anywhere, not even its parcel id.
+5. **An unreadable version 2** (the browser refuses the read) means it is not known whether one exists. Version 1 cases are shown, so a pre-A-03 record is not hidden, but nothing is written: `writeCase` and `clearCase` refuse rather than overwrite a store they could not read.
+6. **An unusable version 2** (bad JSON, wrong version) holds no case, and still counts as present: version 1 is not consulted.
+
+### Forgetting
+
+"Forget this case" (`clearCase`) does the logical deletion first: version 2 is rewritten without the case. Only then does it clean up version 1. Where no version 2 exists and none can be written, version 1 is the record, so the case is removed from it directly. The result is then checked against what storage actually holds, and the page reports exactly one of three outcomes:
+
+| Outcome | Meaning | Page |
+| --- | --- | --- |
+| `erased` | Gone, and no copy in either store | Case leaves the page: "Nothing about this case is left in this browser's storage." |
+| `hidden` | Logically deleted, never shown or restored again, but the browser refused to erase an inert version 1 copy, or would not let the page check | Case leaves the page, with a warning that a copy may remain (including any note) and how to erase it: clear this site's data |
+| `failed` | Not removed: version 2 refused the write, storage silently kept the old value, or version 2 could not be read | The case **stays on the page**: "This case could not be forgotten … the case is still saved here." |
+
+A new case for the same property, made after forgetting, starts empty: the old note and dates cannot come back, because version 1 is never merged into an existing version 2.
+
+### Ambiguity, and the conservative choice
+
+A version 1 case that version 2 lacks can arise in three ways:
+- an interrupted deletion: version 2 was deleted, then version 1 cleanup failed;
+- an interrupted migration: version 2 was written, then emptying version 1 failed (the case is then in both, and the two readings agree);
+- a pre-A-03 build in another tab writing version 1 after the migration.
+
+Stored data cannot tell the first and third apart. The case is not restored: privacy wins over a stale tab's edit. That edit is lost, and the owner re-enters it in the current page.
+
+Behaviour that is unchanged:
 - **Idempotent.** A second read migrates nothing and writes nothing, and migrating a migrated record changes nothing.
 - **A migrated denial with no decision date** gives `decision-details-needed`. No appeal date is shown on any surface. Track asks for the date printed on the notice and shows the recorded arrival date. The case is marked urgent, because the clock is already running.
 - **Once the owner enters the decision date,** the appeal runs from it. A decision dated after its arrival is `inconsistent`, and no date is shown.
 
-The migration is local to the browser. Contract 0.2 is not affected.
+The storage is local to the browser. Contract 0.2 is not affected.
 
 ## 7. Tests
 
@@ -135,6 +170,9 @@ The migration is local to the browser. Contract 0.2 is not affected.
 | `src/lib/__tests__/deadline.test.ts`, `caseTrack.test.ts` | Two pre-existing assertions of 2027-07-05 (an observed holiday) corrected to 2027-07-06 |
 | `server/registry/adapters/tools.test.ts` | A late-received notice is kept; agent and core agree across eight dates |
 | `server/verification/deterministic.test.ts` | Both milestones refused with a reported denial; the ATB roll recomputed and the unadjusted holiday refused |
+| `src/lib/__tests__/caseTrack-forget.test.tsx` (19, round 3) | Interrupted deletion and migration states; receipt semantics and unrelated records kept; idempotence; both failure orders; legacy-as-record; unwritable, unreadable and silently ignoring storage; no deletion markers; a new case for the same parcel starts empty; Track's three outcomes, including a failure that keeps the case on the page |
+| `src/lib/__tests__/atb-provisional.test.ts` (17, round 3) | Which days are provisional (Saturday, both Suffolk days, both on a Saturday, a rolled day landing on Bunker Hill Day; established days not); status before, on, after and long after; deemed-denial path; established wording unchanged; reason text, calendar event, copied details (including the text the Copy button really copies), Deadline and Track HTML; no later date stated |
+| `server/integration/deadline-provisional-publication.test.ts` (3, round 3) | Real registry, C-02 and coordinator: Saturday and Bunker Hill petition dates refused, their deemed-denial dates still published; an established date still published |
 | `server/integration/deadline-publication.test.ts` (4) | Real registry, C-02 and publication coordinator: no notice publishes 2027-07-20; a notice before or after the deemed denial publishes neither milestone; round 1's 2027-07-20 is refused |
 
 ## 8. Limitations
@@ -144,6 +182,10 @@ The migration is local to the browser. Contract 0.2 is not affected.
 - **With a reported denial, the agent publishes no appeal milestone.** Contract 0.2 has no decision-date statement (D-2).
 - **Pre-A-03 records** are migrated safely, but still need the owner to supply the decision date.
 - Plain Saturdays and Suffolk days at the ATB, emergency closures, written extensions and the Thanksgiving proclamation remain as stated in section 3.
+- **A provisional petition date is not published by the agent.** Contract 0.2 cannot mark a milestone provisional. The appeal-timeline evidence still carries the conservative date, as arithmetic with no marker, and C-02 refuses the claim (D-4). The manual app shows it, qualified.
+- **Once a provisional date passes, the manual app stays qualified indefinitely.** It never computes the later reading's date, so it cannot tell when a definitive statement would become safe. A navigator confirms.
+- **Forgetting is only as thorough as the browser allows.** When it refuses to erase the inert legacy copy, the page says so (`hidden`); clearing the site's data removes it. A version 1 edit made by a pre-A-03 build in another tab after migration is ignored (section 6).
+- **While version 2 cannot be read,** version 1 cases are shown read-only. A forgotten case whose legacy cleanup also failed could reappear for that read only. Nothing is written back, and it disappears when version 2 is readable again.
 
 ## 9. Contract and frontend dependencies (proposals only; not implemented)
 
@@ -156,6 +198,7 @@ The migration is local to the browser. Contract 0.2 is not affected.
   - Add a decision-date statement (the date on the notice, s. 63), distinct from `written-denial-on` (received).
   - With it, the registry could compute the true petition date, and C-02 could verify it.
 - **D-3, late decision (C-1).** Allow a timeline to carry a written denial it does not count from.
+- **D-4, provisional milestone (round 3).** Let `appeal-timeline` evidence and its `atb-petition-deadline` claim carry an `unresolved` list (`plain-saturday`, `suffolk-holiday`) or a `provisional` flag, so the agent can state the conservative date as provisional instead of withholding it. Until then C-02 refuses that claim. Contract 0.2 was not changed.
 - **Frontend.**
   - Optional bill-date inputs for the Deadline console.
   - `ToolPage.tsx` was not changed: Track takes the fiscal year from `subject.fy`, which it already receives.
