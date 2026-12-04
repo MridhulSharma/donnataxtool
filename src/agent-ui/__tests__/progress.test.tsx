@@ -88,7 +88,34 @@ describe('progress vocabulary', () => {
     expect(Object.keys(TOOL_ACTIVITY).sort()).toEqual([...ToolName.options].sort())
     expect(Object.keys(OUTCOME_RESULT).sort()).toEqual([...OUTCOMES].sort())
     expect(Object.keys(STEP_STATE).sort()).toEqual(['running', ...OUTCOMES].sort())
+    // A present key with an empty value would still render a blank step.
+    for (const text of [...Object.values(TOOL_ACTIVITY), ...Object.values(OUTCOME_RESULT), ...Object.values(STEP_STATE)]) {
+      expect(text.trim().length).toBeGreaterThan(0)
+    }
   })
+
+  /**
+   * The tools the synthetic demo runtime actually fires, run against all five
+   * demo parcels (start, confirm, to the end) on the A-08 registry. Every
+   * contract tool is covered above; these are the ones a demo shows, so each
+   * is rendered as a step here, running and finished.
+   */
+  it.each(['lookupParcel', 'valueBySales', 'assess', 'checkRecord', 'exemptionLeads'] as const)(
+    'live tool %s renders a worded step, running and finished',
+    (tool) => {
+      const { region } = renderProgress([
+        started(0),
+        toolStarted(1, 'call_test000001', tool),
+        toolCompleted(2, 'call_test000001', tool, 'success', []),
+        toolStarted(3, 'call_test000002', tool),
+      ])
+      const sentences = within(region).getAllByRole('listitem').map((li) => li.querySelector('p')?.textContent)
+      expect(sentences).toEqual([
+        `Done: ${TOOL_ACTIVITY[tool]}. ${OUTCOME_RESULT.success}`,
+        `In progress: ${TOOL_ACTIVITY[tool]}.`,
+      ])
+    },
+  )
 })
 
 describe('progress panel', () => {
