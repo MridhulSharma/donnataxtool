@@ -55,7 +55,9 @@ export default function App() {
         <div className="mx-auto max-w-content px-4 py-8 text-[0.9rem] text-muted sm:px-6">
           <p className="m-0">
             Donna is a free, non-commercial tool for Suffolk County, Massachusetts homeowners. It
-            keeps no account and stores nothing about you.
+            keeps no account. The step-by-step tool runs in your browser and sends nothing to
+            Donna; assisted mode is a demonstration on sample records and sends nothing until you
+            agree. <a href="#about">What leaves your browser</a>.
           </p>
           <p className="m-0 mt-2">
             Assessment figures come from public records published by the City of Boston. Always

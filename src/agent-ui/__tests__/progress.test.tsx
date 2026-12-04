@@ -71,6 +71,7 @@ function harness(script: readonly ScriptItem[]) {
 
 async function startCheck(transport: AgentTransport, parcelId: string) {
   render(<AssistPage transport={transport} />)
+  fireEvent.click(await screen.findByRole('button', { name: /i agree/i }, { timeout: 10_000 }))
   await screen.findByRole('button', { name: /start the check/i }, { timeout: 10_000 })
   fireEvent.change(screen.getByLabelText(/parcel id/i), { target: { value: parcelId } })
   const select = screen.getByLabelText(/fiscal year on your tax bill/i) as HTMLSelectElement

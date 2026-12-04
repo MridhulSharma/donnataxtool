@@ -8,12 +8,10 @@
  * unmounting cancels the session.
  */
 import { useCallback, useEffect, useReducer, useRef } from 'react'
-import { LIMITS, safeParseContract, type AgentEvent, type Evidence } from '../../shared/contracts'
+import { safeParseContract, type AgentEvent, type Evidence } from '../../shared/contracts'
 import { initialState, reduce } from './state'
 import type { AgentTransport, AnswerRequest, ServerError, TransportErrorCode, TransportSession } from './transport'
 import type { InvestigationState } from './types'
-
-export const MESSAGE_LIMIT = LIMITS.homeownerMessageChars
 
 export type AnswerChoice = AnswerRequest['answer']
 
@@ -21,7 +19,15 @@ export type TranscriptEntry =
   | { key: string; kind: 'event'; event: AgentEvent }
   | { key: string; kind: 'answer'; questionKey: string; answer: AnswerChoice }
 
+/**
+ * Whether the homeowner has agreed, on this page and in this visit, to send
+ * their details to the assisted-mode server. Held in memory only: never
+ * persisted, and reset by clear().
+ */
+export type Consent = 'unasked' | 'given' | 'declined'
+
 export interface IntakeState {
+  consent: Consent
   investigation: InvestigationState
   /** One entry per event, keyed by sequence, plus one per answer the homeowner sent. */
   transcript: readonly TranscriptEntry[]
@@ -31,10 +37,12 @@ export interface IntakeState {
   transportError: { code: TransportErrorCode; server?: ServerError } | null
 }
 
-export type StartRefusal = 'message-too-long' | 'check-parcel-id' | 'no-transport'
+export type StartRefusal = 'no-consent' | 'check-parcel-id' | 'no-transport'
 export type StartResult = { ok: true } | { ok: false; reason: StartRefusal }
 
 type Action =
+  | { kind: 'consent'; consent: Exclude<Consent, 'unasked'> }
+  | { kind: 'clear' }
   | { kind: 'begin' }
   | { kind: 'event'; event: AgentEvent }
   | { kind: 'answered'; questionKey: string; answer: AnswerChoice }
@@ -43,6 +51,7 @@ type Action =
   | { kind: 'stopped' }
 
 const EMPTY: IntakeState = {
+  consent: 'unasked',
   investigation: initialState(),
   transcript: [],
   connection: 'idle',
@@ -52,8 +61,12 @@ const EMPTY: IntakeState = {
 
 function intake(state: IntakeState, action: Action): IntakeState {
   switch (action.kind) {
+    case 'consent':
+      return { ...state, consent: action.consent }
+    case 'clear':
+      return { ...EMPTY, investigation: initialState() }
     case 'begin':
-      return { ...EMPTY, investigation: initialState(), connection: 'open' }
+      return { ...EMPTY, consent: state.consent, investigation: initialState(), connection: 'open' }
     case 'event': {
       const key = `event-${action.event.sequence}`
       // The gate never delivers a sequence twice; this keeps a render from ever doing so either.
@@ -84,7 +97,6 @@ function intake(state: IntakeState, action: Action): IntakeState {
 export interface StartInput {
   parcelId: string
   fiscalYear: number
-  message: string
 }
 
 export function useInvestigation(transport: AgentTransport | null) {
@@ -102,8 +114,9 @@ export function useInvestigation(transport: AgentTransport | null) {
   }, [])
 
   const start = useCallback(
-    ({ parcelId, fiscalYear, message }: StartInput): StartResult => {
-      if (message.length > MESSAGE_LIMIT) return { ok: false, reason: 'message-too-long' }
+    ({ parcelId, fiscalYear }: StartInput): StartResult => {
+      // Nothing is sent, and no transport is touched, until the homeowner has agreed.
+      if (state.consent !== 'given') return { ok: false, reason: 'no-consent' }
       // The parcel id stays a string end to end: never Number(), or '0109990000' loses its zero.
       const parsed = safeParseContract('ClientRequest', {
         contractVersion: '0.2',
@@ -111,7 +124,9 @@ export function useInvestigation(transport: AgentTransport | null) {
         sessionId: null,
         requestedFiscalYear: fiscalYear,
         parcelQuery: { by: 'parcel-id', parcelId },
-        message: message === '' ? null : message,
+        // Always null: the server never forwards a homeowner's free text to the model,
+        // so the interface does not collect any.
+        message: null,
       })
       if (!parsed.ok || parsed.value.type !== 'start-investigation') return { ok: false, reason: 'check-parcel-id' }
       if (!transport) return { ok: false, reason: 'no-transport' }
@@ -128,7 +143,7 @@ export function useInvestigation(transport: AgentTransport | null) {
       session.current = current
       return { ok: true }
     },
-    [transport],
+    [transport, state.consent],
   )
 
   const answer = useCallback(
@@ -157,7 +172,17 @@ export function useInvestigation(transport: AgentTransport | null) {
     session.current.cancel()
   }, [state.connection])
 
-  return { state, start, answer, cancel }
+  const setConsent = useCallback((consent: Exclude<Consent, 'unasked'>) => dispatch({ kind: 'consent', consent }), [])
+
+  /** Ends any live session and forgets everything: the check, the transcript and the consent. */
+  const clear = useCallback(() => {
+    const live = session.current
+    session.current = null // first, so the closing session's callbacks are ignored
+    live?.cancel()
+    dispatch({ kind: 'clear' })
+  }, [])
+
+  return { state, start, answer, cancel, setConsent, clear }
 }
 
 /**
