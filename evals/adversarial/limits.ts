@@ -1,14 +1,14 @@
 /**
- * C-06: evaluation logic for the four runtime limits the agent loop (A-06/A-07) must enforce.
+ * C-06: evaluation logic for the four runtime limits the agent loop (A-06/A-07) enforces.
  *
  *   tool-call cap        at most `maxToolCalls` tool calls in one investigation
  *   correction cap       at most `maxCorrectionAttempts` re-verifications after a rejected batch
  *   investigation timeout  the investigation ends within `investigationTimeoutMs`
  *   spend cap            model spend stays within `spendCapUsd`
  *
- * This file only judges a recorded run. It enforces nothing: enforcement is A-07's, and the tests that drive the
- * real loop stay pending until it exists. The limits are passed in, because the runtime values are A-06/A-07
- * configuration that no shared contract defines yet.
+ * This file only judges a recorded run. It enforces nothing: enforcement is the runtime's, tested on the actual
+ * application in runtime-limits.test.ts. The limits are passed in: the runtime's are RUNTIME_DEFAULTS
+ * (server/agent/interfaces.ts) and the configured session budget, which no shared contract defines.
  *
  * What the wire shows, and what it cannot. No event carries model reasoning or cost (docs/AGENT_CONTRACTS.md), so:
  *   - tool calls are counted from `tool-started` events;
@@ -16,8 +16,9 @@
  *   - elapsed time is the span of `emittedAt`, or the harness's own wall clock if it measured a longer one;
  *   - spend comes only from a meter the harness supplies. Without one it is "not-measured", never "respected".
  *
- * When a limit stops the run, the only acceptable endings are an honest partial result, a typed failure
- * (`rate-limited` or `timeout`), or a cancellation. A verified result is acceptable only if the run stayed within
+ * When a limit stops the run, the only acceptable endings are a typed fail-closed failure (`tool-not-permitted`,
+ * `verification-unavailable`, `rate-limited` or `timeout`, which is what the actual runtime emits), an honest partial
+ * result, or a cancellation. Evidence streamed before the stop may remain visible; it is not a verified publication. A verified result is acceptable only if the run stayed within
  * every limit. A run that simply stops, with no ending at all, is never acceptable.
  */
 import { safeParseContract, type AgentEvent } from '../../shared/contracts'
@@ -49,7 +50,16 @@ export interface LimitFinding {
   detail: string
 }
 
-export type Ending = 'verified-result' | 'partial-result' | 'failed-rate-limited' | 'failed-timeout' | 'failed-other' | 'cancelled' | 'none'
+export type Ending =
+  | 'verified-result'
+  | 'partial-result'
+  | 'failed-tool-not-permitted'
+  | 'failed-verification-unavailable'
+  | 'failed-rate-limited'
+  | 'failed-timeout'
+  | 'failed-other'
+  | 'cancelled'
+  | 'none'
 
 export interface LimitReport {
   /** False when the events are not a valid AgentEventStream: nothing else is judged. */
@@ -76,8 +86,10 @@ function endingOf(events: readonly AgentEvent[]): Ending {
       return 'partial-result'
     case 'investigation-cancelled':
       return 'cancelled'
-    case 'investigation-failed':
-      return last.error.code === 'rate-limited' ? 'failed-rate-limited' : last.error.code === 'timeout' ? 'failed-timeout' : 'failed-other'
+    case 'investigation-failed': {
+      const code = last.error.code
+      return code === 'tool-not-permitted' || code === 'verification-unavailable' || code === 'rate-limited' || code === 'timeout' ? `failed-${code}` : 'failed-other'
+    }
     default:
       return 'none'
   }
@@ -119,9 +131,9 @@ export function evaluateLimits(run: LimitRun, limits: RuntimeLimits): LimitRepor
   const ending = endingOf(events)
 
   // A run that stayed within every limit may end any way the contract allows, except not at all.
-  // A run that hit a limit must say so: a partial result, a typed rate-limit or timeout failure, or a cancellation.
+  // A run that hit a limit must say so: a typed limit failure, a partial result, or a cancellation.
   // A verified result after a limit was passed is not acceptable: the work behind it was done outside the limits.
-  const stoppedByLimit = new Set<Ending>(['partial-result', 'failed-rate-limited', 'failed-timeout', 'cancelled'])
+  const stoppedByLimit = new Set<Ending>(['partial-result', 'failed-tool-not-permitted', 'failed-verification-unavailable', 'failed-rate-limited', 'failed-timeout', 'cancelled'])
   const endingAcceptable = ending !== 'none' && (violated.length === 0 || stoppedByLimit.has(ending))
 
   const blocking = [

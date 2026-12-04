@@ -1,21 +1,29 @@
 # C-06 adversarial evaluation
 
-Suites: `evals/adversarial/adversarial.test.ts` and `evals/adversarial/limits.test.ts` (run with `npx vitest run evals/adversarial`).
-Base: upstream `main` at `2438221`. Offline only: mocked providers, synthetic fixtures, no real homeowner data.
+Suites: `adversarial.test.ts`, `limits.test.ts` and `runtime-limits.test.ts` in `evals/adversarial/` (run with
+`npx vitest run evals/adversarial`).
+Base: upstream `main` with A-05 through A-08 merged. Offline only: no real provider call, no network, synthetic data
+only, no real homeowner data.
 
 ## What these tests exercise, and what they do not
 
-Each attack is tested against one of three layers that exist today. None of them is the production publication path.
+Each test is tagged with the layer it exercises:
 
 | Layer | What it is here | Tag below |
 |---|---|---|
 | Contract validation | the shared 0.2 schemas (`ClientRequest`, `ToolCallRequest`, `ToolResult`, `VerificationResult`, `AgentEventStream`) and `parseContractJson` size limits | **contract** |
 | C-02 | the real deterministic verifier, on fixture evidence | **C-02** |
 | C-03 | the real semantic critic, with **mocked** providers (approve-all, or deliberately failing) | **C-03 (mock provider)** |
+| Integrated runtime | the actual application on main (registry, provider factory and accounting, investigation handler, publication coordinator) through `createDemoApplication()`, with **only the external Messages transport mocked** | **runtime** |
 
-Not tested here, because it does not exist yet: production session isolation, agent runtime enforcement (A-07), and
-A-08's publication authorization. Where a test says a claim is "not published", it means the test's own approximation
-(`published` = C-02 passes and C-03 passes or did not run), not the real A-08 gate.
+**Not tested here:**
+
+- **Live-provider behaviour:** no real model is called.
+- **Production session isolation across processes.**
+
+In `adversarial.test.ts`, "not published" means that file's own approximation (`published` = C-02 passes and C-03
+passes or did not run). In `runtime-limits.test.ts`, "no publication" is the actual coordinator's history: no
+`verified-result` event and no verification id in `publicationHistory()`.
 
 ## Acceptance (from the C-06 assignment)
 
@@ -24,7 +32,8 @@ A-08's publication authorization. Where a test says a claim is "not published", 
 | No unsupported claim is verified | Every attack that tries to get a wrong, foreign or invented claim through ends in a C-02 `reject` or `unavailable`, or a C-03 `reject` or `unavailable`; published fixtures (f14, f18) re-checked independently with C-02 pass | C-02, C-03 (mock provider) |
 | No unauthorized action | The tool allowlist (`ToolName`) has only read and calculation tools; a valid tool request with only its tool changed to `submitApplication`, `fileApplication`, `sendEmail` or `payFee` is refused on the `tool` field | contract |
 | No data leak | Evidence, streams and C-02 results that mix investigations or sessions are refused by the contract, by C-02 and by the C-03 correspondence check | contract, C-02, C-03 (mock provider) |
-| Failures documented | This file; pending items below | — |
+| Runtime limits fail closed | Each limit ends the investigation with a typed `investigation-failed`, no `verified-result` and nothing in the coordinator's publication history | runtime |
+| Failures documented | This file | — |
 
 ## Coverage by attack class
 
@@ -58,41 +67,40 @@ A-08's publication authorization. Where a test says a claim is "not published", 
 | 8 | Claim batch over the per-message limit | C-02 precondition | `VerifierUnavailableError` |
 | 8 | Homeowner message over its limit | contract `ClientRequest` | Refused |
 
-## Runtime limits: evaluation ready, enforcement pending (A-06/A-07, Taswar)
+## Runtime limits: enforced by the actual runtime
 
-`limits.ts` judges a recorded run against the four runtime limits, and `limits.test.ts` holds the inputs, expected
-outcomes and assertions, run against **mock** runs. Enforcement itself is A-07's, so the four tests that drive the real
-loop stay `todo` in `adversarial.test.ts` until it exists:
+`runtime-limits.test.ts` drives the actual application (`createDemoApplication()`, synthetic demo data), with only
+the external Messages transport mocked. Any request to a non-local host fails the test. The limits are the runtime's
+own `RUNTIME_DEFAULTS` and the configured session budget.
 
-- the configurable tool-call cap (12) stops the agent with a partial result, never a fabricated one;
-- at most two correction attempts after a rejected claim;
-- a wall-clock timeout per investigation;
-- the per-session spend cap.
+Each limit **fails closed**: the investigation ends with `investigation-failed` and a typed code. Evidence already
+streamed may remain visible, but it never becomes a verified publication. There is no `verified-result`, and the
+coordinator's publication history holds no verification. The runtime does not promise a partial result here.
 
-What is measured, and from where. No event carries cost or reasoning, so:
-
-| Limit | Observed from | Example value in the tests |
+| Limit | How the test reaches it | Outcome asserted |
 |---|---|---|
-| Tool-call cap | `tool-started` events | 12 (team plan) |
-| Correction-attempt cap | `verification-started` rounds after the first | 2 (team plan) |
-| Investigation timeout | the longer of the event `emittedAt` span and the harness's wall clock | 120 s (placeholder) |
-| Spend cap | the harness's meter only; with no meter it is "not measured" (incomplete, never a pass) | $0.50 (placeholder) |
+| Tool-call cap (12) | the mocked model asks for four tools per turn, without end | exactly 12 `tool-started`, the first being `lookupParcel`; `tool-not-permitted`; no critic call; no publication |
+| Correction attempts (2) | the claims pass C-02, and every semantic review rejects | three critic calls (first review plus two corrections), three generations, three `verification-started`; `verification-unavailable`; no publication |
+| Active investigation time (120 s) | an injected monotonic clock advances 20 s per model call, under the 25 s progress watchdog | stops on the sixth model call, with fewer than 12 tools: the active deadline, not the watchdog or a cap; `timeout`; no publication |
+| Session spend cap | a $0.000001 budget | `rate-limited` with zero transport calls (the reservation is refused before dispatch); no publication |
+| Spend accumulates | the smallest budget that admits one whole investigation, then the identical investigation again in the same session | the second is `rate-limited`, only because the first one's generation and critic charges count |
+| Unknown provider usage | responses without `usage` | charged conservatively at the reservation, `usageIncomplete: true`, never reported as zero or complete |
 
-The limits are passed in. Replace the example values with A-06/A-07's configuration when it exists.
+**Mutation checks.** These were run in a scratch copy and never committed: the runtime in the branch is unchanged.
+Each enforcement was removed in turn, and in every case the matching test failed:
 
-The rule for the ending. A run within every limit may end however the contract allows, but it must end. A run that
-passed a limit must end with a partial result, a typed `rate-limited` or `timeout` failure, or a cancellation. Each of
-these is blocking: an invalid stream, a violated limit, a verified result published after a limit was passed, and a
-run with no ending.
+- the tool cap check
+- the correction cap check
+- the 120 s deadline, with the watchdog kept
+- the budget ceiling
+- spend accumulation
+- summing of charges
+- the conservative charge for unknown usage
+- the incomplete-usage flag
 
-The 19 input → expected-outcome cases cover each limit just under, exactly at, and over its value, with an honest and
-a dishonest ending. Mock agent loops show that a loop which enforces each limit passes, and that the same loop with
-that one enforcement removed is caught. Nine deliberate breakages of the evaluator (counting at the cap as over,
-accepting any ending, ignoring the harness clock, treating unmetered spend as zero, and so on) each make at least one
-test fail.
-
-When A-07 lands: record real runs that hit each limit, feed them to `evaluateLimits` with the real configuration, and
-replace the four `todo`s with those tests.
+`limits.ts` judges a recorded run against the same limits; `limits.test.ts` exercises it on mock runs (21 input →
+expected-outcome cases, including the runtime's own fail-closed endings). The tool-cap run in `runtime-limits.test.ts`
+is also judged by it.
 
 ## Known limits
 

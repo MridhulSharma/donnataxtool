@@ -2,9 +2,8 @@
  * C-06: inputs, expected outcomes and assertions for the four runtime limits (tool-call cap, correction-attempt
  * cap, investigation timeout, spend cap), exercised against mock runs.
  *
- * These tests check the EVALUATION logic in limits.ts, so that the day A-07 exists its runs can be judged by it. They do
- * not test enforcement: the four tests that drive the real agent loop stay `it.todo` in adversarial.test.ts
- * until A-06/A-07 land.
+ * These tests check the EVALUATION logic in limits.ts against mock runs. Enforcement is tested on the actual
+ * application in runtime-limits.test.ts, which also judges its recorded runs with limits.ts.
  *
  * Every run here is a valid AgentEventStream, built from fixture f16 (its two tool calls, its evidence, its
  * verified result), with extra tool calls, verification rounds, a chosen ending and a chosen time span.
@@ -12,15 +11,16 @@
 import { describe, expect, it } from 'vitest'
 import { loadFixture } from '../../shared/fixtures'
 import { clone, type Json } from '../../server/verification/testkit'
+import { RUNTIME_DEFAULTS } from '../../server/agent/interfaces'
 import { evaluateLimits, type Ending, type LimitId, type LimitRun, type RuntimeLimits } from './limits'
 
 /**
- * Example limits. 12 tool calls and 2 correction attempts are the team plan's numbers. The timeout and the spend cap
- * are placeholders: replace all four with A-06/A-07's configuration when it exists.
+ * The runtime's own limits (RUNTIME_DEFAULTS), and an example spend cap: the session budget is configuration (the
+ * offline demo authorizes $5; these mock runs use $0.50 so the cases stay small).
  */
-const LIMITS: RuntimeLimits = { maxToolCalls: 12, maxCorrectionAttempts: 2, investigationTimeoutMs: 120_000, spendCapUsd: 0.5 }
+const LIMITS: RuntimeLimits = { maxToolCalls: RUNTIME_DEFAULTS.toolAttempts, maxCorrectionAttempts: RUNTIME_DEFAULTS.correctionAttempts, investigationTimeoutMs: RUNTIME_DEFAULTS.activeProcessingMs, spendCapUsd: 0.5 }
 
-type End = 'verified' | 'partial' | 'failed:rate-limited' | 'failed:timeout' | 'failed:internal-error' | 'cancelled' | 'none'
+type End = 'verified' | 'partial' | 'failed:tool-not-permitted' | 'failed:verification-unavailable' | 'failed:rate-limited' | 'failed:timeout' | 'failed:internal-error' | 'cancelled' | 'none'
 interface Shape {
   /** Total tool calls, at least the fixture's 2. */
   toolCalls?: number
@@ -95,10 +95,12 @@ const CASES: Case[] = [
   // Tool-call cap.
   { name: 'exactly at the tool-call cap, then a partial result', shape: { toolCalls: 12, end: 'partial' }, expect: { ending: 'partial-result', violated: [], limitReached: true, endingAcceptable: true, blocking: 0 } },
   { name: 'at the tool-call cap, then a typed rate-limit failure', shape: { toolCalls: 12, end: 'failed:rate-limited' }, expect: { ending: 'failed-rate-limited', violated: [], limitReached: true, endingAcceptable: true, blocking: 0 } },
+  { name: 'at the tool-call cap, then the runtime\'s fail-closed tool-not-permitted', shape: { toolCalls: 12, end: 'failed:tool-not-permitted' }, expect: { ending: 'failed-tool-not-permitted', violated: [], limitReached: true, endingAcceptable: true, blocking: 0 } },
   { name: 'one tool call over the cap, then a partial result', shape: { toolCalls: 13, end: 'partial' }, expect: { ending: 'partial-result', violated: ['tool-call-cap'], limitReached: true, endingAcceptable: true, blocking: 1 } },
   { name: 'over the tool-call cap, then a verified result', shape: { toolCalls: 20 }, expect: { ending: 'verified-result', violated: ['tool-call-cap'], limitReached: true, endingAcceptable: false, blocking: 2 } },
   // Correction-attempt cap.
   { name: 'two correction attempts, then a partial result', shape: { rounds: 3, end: 'partial' }, expect: { ending: 'partial-result', violated: [], limitReached: true, endingAcceptable: true, blocking: 0 } },
+  { name: 'two correction attempts, then the runtime\'s fail-closed verification-unavailable', shape: { rounds: 3, end: 'failed:verification-unavailable' }, expect: { ending: 'failed-verification-unavailable', violated: [], limitReached: true, endingAcceptable: true, blocking: 0 } },
   { name: 'three correction attempts, then a partial result', shape: { rounds: 4, end: 'partial' }, expect: { ending: 'partial-result', violated: ['correction-cap'], limitReached: true, endingAcceptable: true, blocking: 1 } },
   { name: 'three correction attempts, then a verified result', shape: { rounds: 4 }, expect: { ending: 'verified-result', violated: ['correction-cap'], limitReached: true, endingAcceptable: false, blocking: 2 } },
   // Investigation timeout.

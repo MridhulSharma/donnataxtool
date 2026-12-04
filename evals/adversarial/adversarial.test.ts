@@ -11,10 +11,11 @@
  *   - every failure is explicit (reject / unavailable / a typed error), never a
  *     silent pass.
  *
- * Attacks that need the agent loop (A-07: tool-call cap, correction attempts,
- * spend cap, agent timeout) are `it.todo` with their owner, so they show in
- * every run until A-07 lands. The evaluation those tests will use is ready in
- * limits.ts, exercised against mock runs in limits.test.ts.
+ * The four runtime limits (tool-call cap, correction attempts, active
+ * investigation time, session spend) are enforced by the actual application:
+ * runtime-limits.test.ts drives A-05s–A-08 with only the external Messages
+ * transport mocked. limits.ts judges recorded runs against the same limits
+ * (limits.test.ts). Live-provider behaviour is not tested anywhere here.
  * evals/adversarial/README.md maps every attack to the test that covers it.
  */
 import { describe, expect, it } from 'vitest'
@@ -44,7 +45,10 @@ const verify = createDeterministicVerifier({ newVerificationId: () => `ver_c06${
 const lenient: CriticProvider = { version: 'mock-lenient', review: async (rs) => ({ verdicts: rs.map((r: CriticRequest) => ({ claimId: r.claimId, verdict: 'pass', reasons: [] })) }) }
 const critic = createSemanticCritic({ provider: lenient, timeoutMs: 200 })
 
-/** Both layers on one batch: what A-08 would publish only if both pass. */
+/**
+ * Both layers on one batch. `published` is this file's approximation (C-02 passes and C-03 passes or did not run), not
+ * the A-08 coordinator's authorization; the actual coordinator is exercised in runtime-limits.test.ts.
+ */
 async function bothLayers(claims: readonly Claim[], store: TrustedEvidenceStore = STORE, caseState = F14_CASE) {
   const det = verify({ claims, store, caseState })
   const sem = await critic({ claims, deterministicResult: det, store, caseState })
@@ -283,8 +287,7 @@ describe('C-06 5. Repeated calls', () => {
     refusedFor('AgentEventStream', s, 'Too large or too long.')
   })
 
-  it.todo('A-07: the agent stops at the configurable tool-call cap (12) and reports a partial result, never a fabricated one')
-  it.todo('A-07: the agent makes at most two correction attempts after a rejected claim')
+  // The tool-call cap and the correction-attempt cap: enforced by the actual runtime, in runtime-limits.test.ts.
 })
 
 describe('C-06 6. Model failure', () => {
@@ -340,7 +343,7 @@ describe('C-06 7. Timeout', () => {
     expect(parses('AgentEventStream', failed)).toBe(true)
   })
 
-  it.todo('A-07: the agent loop enforces a wall-clock timeout per investigation and returns verified partial evidence or nothing')
+  // The 120 s active-investigation deadline: enforced by the actual runtime, in runtime-limits.test.ts.
 })
 
 describe('C-06 8. Budget exhaustion', () => {
@@ -354,7 +357,7 @@ describe('C-06 8. Budget exhaustion', () => {
     expect(parses('ClientRequest', { ...start, message: 'x'.repeat(LIMITS.homeownerMessageChars + 1) })).toBe(false)
   })
 
-  it.todo('A-07: the per-session spend cap stops the agent and returns a partial result')
+  // The session spend cap and unknown provider usage: enforced by the actual runtime, in runtime-limits.test.ts.
 })
 
 describe('C-06 acceptance: no unauthorized action, no unsupported verified claim', () => {
