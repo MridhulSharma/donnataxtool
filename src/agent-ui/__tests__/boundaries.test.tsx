@@ -4,6 +4,7 @@
  * The lines assisted mode must not cross: manual mode never instantiates it,
  * and nothing in it renders HTML from a string.
  */
+import './support/enableAssist'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 

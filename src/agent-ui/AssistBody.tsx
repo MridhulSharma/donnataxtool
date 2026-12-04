@@ -12,6 +12,7 @@ import { Progress } from './components/Progress'
 import { QuestionPanel } from './components/QuestionPanel'
 import { Transcript } from './components/Transcript'
 import { defaultAgentUrl, httpTransport } from './httpTransport'
+import { ERROR_MESSAGE, offerTransportRetry, statementsWere } from './progress'
 import type { AgentTransport } from './transport'
 import { isSynthetic, useInvestigation, type IntakeState, type StartInput } from './useInvestigation'
 import { TRANSPORT_WORDS, statements } from './words'
@@ -49,6 +50,8 @@ export default function AssistBody({ transport }: { transport?: AgentTransport }
 
   const open = state.connection === 'open'
   const pending = open ? state.investigation.question : null
+  const ended = endedQuietly(state)
+  const error = state.transportError
 
   return (
     <div className="flex flex-col gap-6">
@@ -76,6 +79,13 @@ export default function AssistBody({ transport }: { transport?: AgentTransport }
         <p role="status" className="m-0 mt-2 font-semibold" data-testid="assist-status">
           {statusSentence(state)}
         </p>
+        {ended || (error && offerTransportRetry(error.code, error.server)) ? (
+          <p className="m-0 mt-3">
+            <button type="button" className={btnSecondary} onClick={retry}>
+              {ended ? 'Start the check again' : 'Try the check again'}
+            </button>
+          </p>
+        ) : null}
         {open ? (
           <p className="m-0 mt-3">
             <button type="button" className={btnSecondary} onClick={cancel}>
@@ -97,7 +107,7 @@ export default function AssistBody({ transport }: { transport?: AgentTransport }
           </>
         ) : null}
         <div className="mt-4">
-          <Progress investigation={state.investigation} onRetry={retry} />
+          <Progress investigation={state.investigation} ended={ended} onRetry={retry} />
         </div>
         {state.transcript.length > 0 ? (
           <div className="mt-4">
@@ -107,39 +117,71 @@ export default function AssistBody({ transport }: { transport?: AgentTransport }
       </section>
 
       {state.investigation.result ? (
-        <Dossier result={state.investigation.result} asOf={state.investigation.session?.asOf ?? null} onRetry={retry} />
+        <Dossier
+          result={state.investigation.result}
+          asOf={state.investigation.session?.asOf ?? null}
+          ended={ended}
+          onRetry={retry}
+        />
       ) : null}
     </div>
   )
 }
 
-/** One sentence for each distinct state: empty, working, waiting, finished, stopped, failed. Never colour alone. */
+/**
+ * The session ended with no terminal event, no error and no cancel: the
+ * server closed the stream (or sent a 204). Nothing more will arrive, so this
+ * is neither still running nor a failure. When every claim was rejected this
+ * is the only way the contract can say so.
+ */
+function endedQuietly(state: IntakeState): boolean {
+  return state.connection === 'closed' && !state.transportError && !state.stoppedByUser && !state.investigation.closed
+}
+
+function endedSentence(state: IntakeState): string {
+  const inv = state.investigation
+  if (inv.phase === 'idle') return 'Ended: the assisted service sent nothing back, so nothing was checked.'
+  if (inv.result?.kind === 'partial') {
+    const withheld = inv.result.incomplete.withheldClaimCount
+    if (inv.result.claims.length === 0) {
+      return withheld === 1
+        ? 'Ended: Donna could not confirm its 1 statement against the evidence, so it is not shown.'
+        : `Ended: Donna could not confirm any of its ${statements(withheld)} against the evidence, so none is shown.`
+    }
+    return `Finished with gaps: ${statementsWere(withheld)} not confirmed and ${withheld === 1 ? 'is' : 'are'} not shown.`
+  }
+  return 'Ended before Donna confirmed anything. The evidence listed is not a conclusion.'
+}
+
+/** One sentence for each distinct state: empty, working, waiting, finished, ended, stopped, failed. Never colour alone. */
 function statusSentence(state: IntakeState): string {
   const { investigation: inv, connection, transportError } = state
   if (state.stoppedByUser) return 'Stopped: you cancelled this check. Nothing more will arrive.'
   if (transportError) {
-    const server = transportError.server?.retryable ? ' You can try again.' : ''
-    return `Stopped: ${TRANSPORT_WORDS[transportError.code]}${server}`
+    const { code, server } = transportError
+    // A server error is worded from its own ErrorCode, never shown as the code.
+    const detail = code === 'server-error' && server ? ` ${ERROR_MESSAGE[server.code].text}` : ''
+    const retry = offerTransportRetry(code, server) ? ' You can try again.' : ''
+    return `Stopped: ${TRANSPORT_WORDS[code]}${detail}${retry}`
   }
   if (connection === 'idle') {
     return state.consent === 'given'
       ? 'Nothing checked yet. Enter a parcel ID above to start.'
       : 'Nothing checked yet, and nothing sent.'
   }
+  if (endedQuietly(state)) return endedSentence(state)
   switch (inv.phase) {
     case 'idle':
-      return connection === 'open' ? 'Working: waiting for the first reply.' : 'Stopped: no reply arrived.'
+      return 'Working: waiting for the first reply.'
     case 'working':
-      return connection === 'open' ? 'Working: looking at the public records.' : 'Stopped before finishing.'
+      return 'Working: looking at the public records.'
     case 'awaiting-clarification':
       return 'Waiting for you: answer the question above to continue.'
     case 'verifying':
       return 'Working: checking each statement against the evidence.'
     case 'partial': {
       const withheld = inv.result?.kind === 'partial' ? inv.result.incomplete.withheldClaimCount : 0
-      return connection === 'open'
-        ? `Partly done: ${statements(withheld)} still being checked.`
-        : `Finished with gaps: ${statements(withheld)} could not be confirmed and are not shown.`
+      return `Partly done: ${statements(withheld)} still being checked.`
     }
     case 'complete':
       return `Finished: ${statements(inv.result?.claims.length ?? 0)} checked and confirmed. They are shown under What Donna found.`

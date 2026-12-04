@@ -19,6 +19,7 @@ import {
   TOOL_ACTIVITY,
   offerRetry,
   statementsAre,
+  statementsWere,
 } from '../progress'
 import type { InvestigationState, ToolStep } from '../types'
 import { statements } from '../words'
@@ -51,7 +52,16 @@ function markOf(status: ToolStep['status']): Mark {
   return status === 'success' ? 'done' : 'other'
 }
 
-export function Progress({ investigation, onRetry }: { investigation: InvestigationState; onRetry: () => void }) {
+export function Progress({
+  investigation,
+  ended = false,
+  onRetry,
+}: {
+  investigation: InvestigationState
+  /** The stream closed with no terminal event: nothing more will arrive, so nothing is "still being checked". */
+  ended?: boolean
+  onRetry: () => void
+}) {
   const { tools, phase, claimsBeingChecked, result, failure, cancellation } = investigation
   if (tools.length === 0 && claimsBeingChecked === null && !failure && !cancellation) return null
   const checking = phase === 'verifying'
@@ -75,9 +85,7 @@ export function Progress({ investigation, onRetry }: { investigation: Investigat
 
       {result?.kind === 'partial' ? (
         <p className="m-0 rounded-xl border border-lines bg-paper px-4 py-3" data-testid="assist-partial">
-          <strong>Partly checked.</strong> Only the statements shown are verified.{' '}
-          {statementsAre(result.incomplete.withheldClaimCount)} still being checked and{' '}
-          {result.incomplete.withheldClaimCount === 1 ? 'is' : 'are'} not shown.
+          {partialWords(result.incomplete.withheldClaimCount, result.claims.length, ended)}
         </p>
       ) : null}
 
@@ -105,5 +113,31 @@ export function Progress({ investigation, onRetry }: { investigation: Investigat
         </p>
       ) : null}
     </div>
+  )
+}
+
+function partialWords(withheld: number, shown: number, ended: boolean): ReactNode {
+  const verb = withheld === 1 ? 'is' : 'are'
+  if (!ended) {
+    return (
+      <>
+        <strong>Partly checked.</strong> Only the statements shown are verified. {statementsAre(withheld)} still being
+        checked and {verb} not shown.
+      </>
+    )
+  }
+  if (shown === 0) {
+    return (
+      <>
+        <strong>Nothing confirmed.</strong> {statementsWere(withheld)} withheld because Donna could not confirm{' '}
+        {withheld === 1 ? 'it' : 'them'} against the evidence.
+      </>
+    )
+  }
+  return (
+    <>
+      <strong>Finished with gaps.</strong> Only the statements shown are verified. {statementsWere(withheld)} not
+      confirmed and {verb} not shown.
+    </>
   )
 }
