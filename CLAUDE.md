@@ -79,8 +79,18 @@ The facts that most often get stated wrongly, and the correct version:
   merely claim it. Complex cases escalate to an attorney.
 - **The homeowner makes and signs every decision.** Donna files nothing. The signature
   and the opinion of value are left blank on the form.
-- **Minimal PII, client-side only, no account, no tracking.** Nothing a user types
-  leaves their browser. Owner names are not shipped in the data payload.
+- **Minimal PII, no account, no tracking.** Owner names are not shipped in the data
+  payload. Two modes with two different truths, and the UI copy must keep them apart:
+  - **Manual mode** sends nothing to Donna. Its only outbound requests are lookups to
+    the city's open-data portal (`data.boston.gov`, `src/lib/ckan.ts`).
+  - **Assisted mode** (`#/assist`) sends the parcel id, the fiscal year and the
+    homeowner's answers to Donna's agent server, and only after explicit per-session
+    consent. It is synthetic-demo only, enforced server-side.
+  - Three things persist in the browser and are sent nowhere: the tracked case
+    (`src/lib/caseTrack.ts`), the records cache (`src/lib/ckan.ts`) and the theme
+    choice (`src/lib/theme.ts`).
+  Never write "nothing leaves your browser", "no backend", or "stores nothing about
+  you". All three are false.
 - Persistent disclaimer on every page: *"This is legal information, not legal advice …
   you must still pay your tax bill as billed to keep your right to appeal."*
 
@@ -104,9 +114,18 @@ The facts that most often get stated wrongly, and the correct version:
 
 ## Architecture
 
-Vite + React + TypeScript + Tailwind, **client-side only, no backend**. Radix UI for
-accessible primitives. Deployable as static files. Node **22.5+** (the data script uses
-the built-in `node:sqlite`).
+Vite + React + TypeScript + Tailwind. Radix UI for accessible primitives. Node
+**22.5+** (the data script uses the built-in `node:sqlite`).
+
+**Two deployables.** The manual tool (consoles 01-08) is client-side only and deploys
+as static files with no backend. **Assisted mode** (`#/assist`) additionally needs the
+agent server in `server/`, which exposes `POST /api/agent` streaming NDJSON
+`AgentEvent`s. The wire contract is `shared/contracts/` at version 0.2 — read it
+before changing anything that crosses that boundary. `npm run dev:agent:demo` starts
+an offline runtime that refuses to run without `--synthetic-demo` and makes no
+external provider calls. Assisted mode is off unless an agent server is configured
+(the Vite dev server's `/api` proxy, or `VITE_AGENT_API_URL` set at build time); a
+static build without one says it is not available. The manual tool never depends on it.
 
 ### Data
 
@@ -160,6 +179,8 @@ Mixing classes once flagged a third of a whole neighbourhood; do not undo that.
   `CalendarDay` values, never timestamps, so nothing drifts across a time zone.
 - The consoles on the Tool page are numbered **01–08** because they are a real sequence
   the user moves through. Keep the numbering if you add or reorder them.
+  Assisted mode is a separate route (`#/assist`, `src/agent-ui/`), not a ninth
+  console — do not renumber to make room for it.
 - `npm run lint`, `npm test` and `npm run build` must all pass before a pull request.
 
 ### What the UI must not claim
