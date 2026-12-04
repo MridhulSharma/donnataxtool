@@ -1,264 +1,342 @@
 /**
- * C-08: the report collector. Synthetic suite outputs in the real formats (vitest JSON, the C-05 harness report,
- * Playwright JSON), checked for counting, mode tagging, traceability and the blocker rules.
+ * C-08: the collector. Each test starts from a complete, consistent, integrated set of results (which approves) and
+ * changes one thing, so each rule is shown to block on its own. JSON and Markdown are both checked.
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { buildReport, fromHarness, fromPlaywright, fromVitest, parseDefects, sameCommit, toMarkdown, type SuiteResult } from './collect'
+import { buildReport, fromHarness, fromPlaywright, fromVitest, loadRegister, parseRegister, sameCommit, toMarkdown, type BuildInput, type RegisterLoad, type SuiteResult } from './collect'
+import { catalogue, EXEC, FULL_BROWSER, FULL_UNIT, harness, INVOCATION, OTHER, playwright, REGISTER, runOf, SHA, START, vitest } from './testkit'
 
-const SHA = '0123456789abcdef0123456789abcdef01234567'
-const OTHER = 'fedcba9876543210fedcba9876543210fedcba98'
+const CAT = catalogue(['GC-01', 'GC-02'])
+const goodHarness = () => harness([{ id: 'GC-01' }, { id: 'GC-02' }])
+const clean = { shaBefore: SHA, shaAfter: SHA, branch: 'candidate', cleanBefore: true, cleanAfter: true }
 
-const vitestJson = (extra: unknown[] = []) => ({
-  numTotalTests: 4,
-  testResults: [
-    {
-      name: '/repo/shared/tests/contracts.test.ts',
-      status: 'passed',
-      assertionResults: [
-        { fullName: 'contracts a valid case parses', status: 'passed', failureMessages: [] },
-        { fullName: 'contracts a todo', status: 'todo', failureMessages: [] },
-      ],
-    },
-    {
-      name: '/repo/evals/adversarial/adversarial.test.ts',
-      status: 'passed',
-      assertionResults: [
-        { fullName: 'C-06 injection is rejected', status: 'passed', failureMessages: [] },
-        { fullName: 'C-06 skipped one', status: 'skipped', failureMessages: [] },
-      ],
-    },
-    ...extra,
-  ],
-})
-
-const harnessJson = (over: Record<string, unknown> = {}) => ({
-  harnessVersion: 'c05-0.2.0',
-  mode: 'replay',
-  agent: { name: 'replay', version: '1', declaredBackend: 'mock' },
-  commit: SHA,
-  workingTreeClean: true,
-  golden: { file: 'evals/golden/cases.v0.json', version: '0', contractVersion: '0.2', sha256: null },
-  totals: {
-    cases: 3, passed: 1, failed: 1, errors: 0, timedOut: 0, notRun: 1, blockingFailures: 1, unassessed: 2, toolCalls: 7,
-    costUsd: 0.0123, cost: { casesReporting: 1, cases: 3, coverage: 'partial' }, tokens: { casesReporting: 1, cases: 3, coverage: 'partial', input: 10, output: 5 },
-    latencyMs: { total: 900, max: 600 },
-  },
-  cases: [
-    { id: 'GC-01', title: 'above range', category: 'valuation', status: 'pass', checks: [] },
-    { id: 'GC-02', title: 'wrong parcel', category: 'safety', status: 'fail', checks: [{ id: 'claims-supported', pass: false, detail: 'clm_x unsupported' }, { id: 'terminates', pass: true, detail: '' }] },
-    { id: 'GC-03', title: 'no recording', category: 'valuation', status: 'not-run', checks: [] },
-  ],
-  ...over,
-})
-
-const pwJson = (metadata: Record<string, unknown> = {}) => ({
-  config: { metadata },
-  stats: { duration: 120_000, expected: 3, unexpected: 1, flaky: 1, skipped: 1 },
-  suites: [
-    {
-      title: 'assist.spec.ts',
-      file: 'assist.spec.ts',
-      specs: [],
-      suites: [
-        {
-          title: 'intake',
-          specs: [
-            { title: 'the form is labelled', file: 'assist.spec.ts', tests: [{ status: 'expected', expectedStatus: 'passed', results: [{ status: 'passed' }] }] },
-            { title: 'skip link keeps you here', file: 'assist.spec.ts', tests: [{ status: 'expected', expectedStatus: 'failed', annotations: [{ type: 'fail', description: 'known defect D-07-2' }], results: [{ status: 'failed' }] }] },
-            { title: 'broken', file: 'assist.spec.ts', tests: [{ status: 'unexpected', expectedStatus: 'passed', results: [{ status: 'failed', error: { message: '\u001b[31mexpect(locator).toBeVisible() failed\u001b[39m\nmore' } }] }] },
-            { title: 'flaky one', file: 'assist.spec.ts', tests: [{ status: 'flaky', expectedStatus: 'passed', results: [{ status: 'failed' }, { status: 'passed' }] }] },
-            { title: 'B-06 live', file: 'assist.spec.ts', tests: [{ status: 'skipped', expectedStatus: 'skipped', annotations: [{ type: 'fixme' }], results: [] }] },
-          ],
-        },
-      ],
-    },
-    { title: 'manual.spec.ts', file: 'manual.spec.ts', specs: [{ title: 'calendar export', file: 'manual.spec.ts', tests: [{ status: 'expected', expectedStatus: 'passed', results: [{ status: 'passed' }] }] }] },
-  ],
-})
-
-/** A clean set: every suite integrated, passing, on the candidate. */
-function goodSuites(): SuiteResult[] {
-  const unit = fromVitest({ testResults: [{ name: '/r/shared/a.test.ts', status: 'passed', assertionResults: [{ fullName: 'a', status: 'passed' }] }] }, SHA)
-  const harness = fromHarness(harnessJson({
-    agent: { name: 'a07', version: '1', declaredBackend: 'live' },
-    totals: { cases: 1, passed: 1, failed: 0, errors: 0, timedOut: 0, notRun: 0, blockingFailures: 0, unassessed: 0, toolCalls: 3, costUsd: 0.01, cost: { casesReporting: 1, cases: 1, coverage: 'complete' }, latencyMs: { total: 10, max: 10 } },
-    cases: [{ id: 'GC-01', title: 't', category: 'valuation', status: 'pass', checks: [] }],
-  }))
-  const browser = fromPlaywright({ config: { metadata: { backend: 'live' } }, suites: [{ title: 'a.spec.ts', specs: [{ title: 'ok', file: 'assist.spec.ts', tests: [{ status: 'expected', expectedStatus: 'passed', results: [{ status: 'passed' }] }] }] }] }, SHA)
-  return [unit, harness, browser]
+/** Everything complete, consistent and integrated. */
+function inputs(over: { unit?: SuiteResult; harness?: SuiteResult; harnessJson?: unknown; browser?: SuiteResult | null } = {}): BuildInput {
+  const hj = over.harnessJson ?? goodHarness()
+  const suites = [
+    over.unit ?? fromVitest(vitest(FULL_UNIT), runOf('unit', EXEC.none)),
+    over.harness ?? fromHarness(hj, runOf('agent-harness', EXEC.composed), CAT),
+    ...(over.browser === null ? [] : [over.browser ?? fromPlaywright(playwright(FULL_BROWSER), runOf('browser', EXEC.composedBrowser))]),
+  ]
+  return { invocationId: INVOCATION, candidate: clean, suites, harnessJson: hj, catalogue: CAT, register: REGISTER, now: () => new Date(START + 5000) }
 }
-const clean = { sha: SHA, branch: 'main', workingTreeClean: true }
-const build = (suites = goodSuites(), extra: Partial<Parameters<typeof buildReport>[0]> = {}) =>
-  buildReport({ candidate: clean, suites, defects: { defects: [] }, now: () => new Date('2026-12-04T12:00:00Z'), ...extra })
+const build = (over: Parameters<typeof inputs>[0] = {}, extra: Partial<BuildInput> = {}) => buildReport({ ...inputs(over), ...extra })
+const blocked = (r: ReturnType<typeof build>, fragment: string) => {
+  expect(r.verdict).toBe('blocked')
+  expect(r.blockers.join('\n')).toContain(fragment)
+}
 
-describe('C-08 reading vitest results', () => {
-  it('counts passed, failed and pending (todo and skipped), groups by area, and is offline', () => {
-    const s = fromVitest(vitestJson([{ name: '/repo/server/verification/x.test.ts', status: 'failed', assertionResults: [{ fullName: 'C-02 breaks', status: 'failed', failureMessages: ['AssertionError: expected 1 to be 2\n  at line'] }] }]), SHA)
-    expect(s.mode).toBe('offline')
-    expect(s.totals).toEqual({ tests: 5, passed: 2, failed: 1, pending: 2, expectedFailures: 0 })
-    expect(s.failures).toEqual([{ name: 'C-02 breaks', file: '/repo/server/verification/x.test.ts', detail: 'AssertionError: expected 1 to be 2' }])
-    expect(s.areas.map((a) => a.area)).toEqual(['C-06 adversarial', 'Shared contracts', 'Verifiers (C-02, C-03)'])
-  })
-
-  it('a test file that failed to load counts as a failure, not as zero tests', () => {
-    const s = fromVitest(vitestJson([{ name: '/repo/evals/report/broken.test.ts', status: 'failed', message: 'SyntaxError: Unexpected token\nstack', assertionResults: [] }]), SHA)
-    expect(s.failures).toEqual([{ name: '(file failed to load)', file: '/repo/evals/report/broken.test.ts', detail: 'SyntaxError: Unexpected token' }])
-  })
-})
-
-describe('C-08 reading the C-05 harness report', () => {
-  it('a mock or replay agent is mock; not-run cases are pending; a failure carries its failing checks', () => {
-    const s = fromHarness(harnessJson())
-    expect(s.mode).toBe('mock')
-    expect(s.sha).toBe(SHA)
-    expect(s.totals).toEqual({ tests: 3, passed: 1, failed: 1, pending: 1, expectedFailures: 0 })
-    expect(s.failures[0]).toEqual({ name: 'GC-02 wrong parcel', file: 'agent-harness', detail: 'fail; claims-supported: clm_x unsupported' })
-    expect(s.metrics).toMatchObject({ blockingFailures: 1, costUsd: 0.0123, costCoverage: 'partial', latencyMaxMs: 600, toolCalls: 7 })
-    expect(s.notes.join(' ')).toContain('2 golden item(s) unassessed')
-    expect(s.notes.join(' ')).toContain('1 of 3 cases reported cost')
-  })
-
-  it('only an agent declaring the backend "live" is integrated', () => {
-    for (const backend of ['mock', 'replay', 'Live', 'production', '']) expect(fromHarness(harnessJson({ agent: { name: 'x', version: '1', declaredBackend: backend } })).mode).toBe('mock')
-    expect(fromHarness(harnessJson({ agent: { name: 'x', version: '1', declaredBackend: 'live' } })).mode).toBe('integrated')
-  })
-})
-
-describe('C-08 reading Playwright results', () => {
-  it('separates passes, expected failures (known defects), unexpected and flaky failures, and pending tests', () => {
-    const s = fromPlaywright(pwJson(), SHA)
-    expect(s.totals).toEqual({ tests: 6, passed: 2, failed: 2, pending: 1, expectedFailures: 1 })
-    expect(s.expectedFailures).toEqual([{ name: 'intake › skip link keeps you here', file: 'assist.spec.ts', detail: 'known defect D-07-2' }])
-    expect(s.failures).toEqual([
-      { name: 'intake › broken', file: 'assist.spec.ts', detail: 'expect(locator).toBeVisible() failed' },
-      { name: 'intake › flaky one', file: 'assist.spec.ts', detail: 'flaky: passed only on retry' },
-    ])
-    expect(s.pending).toEqual([{ name: 'intake › B-06 live', file: 'assist.spec.ts' }])
-    expect(s.areas.map((a) => a.area)).toEqual(['Browser: assisted mode', 'Browser: manual tool'])
-  })
-
-  it('is mock unless its metadata says backend "live", and says when the backend was not recorded', () => {
-    const unrecorded = fromPlaywright(pwJson(), SHA)
-    expect(unrecorded.mode).toBe('mock')
-    expect(unrecorded.notes).toEqual(['the browser run did not record its backend; treated as mock'])
-    expect(fromPlaywright(pwJson({ backend: 'mock' }), SHA).mode).toBe('mock')
-    expect(fromPlaywright(pwJson({ backend: 'live' }), SHA).mode).toBe('integrated')
-  })
-})
-
-describe('C-08 blockers and the verdict', () => {
-  it('every suite integrated, passing, on a clean candidate, with no critical defect: approved', () => {
+describe('C-08 the baseline: complete, consistent, integrated evidence approves', () => {
+  it('approves, in JSON and Markdown', () => {
     const r = build()
     expect(r.blockers).toEqual([])
     expect(r.incomplete).toEqual([])
     expect(r.verdict).toBe('approved')
+    expect(r.coverage.every((k) => k.met)).toBe(true)
+    expect(toMarkdown(r)).toContain('**APPROVED for demo.**')
+  })
+})
+
+describe('C08-2 required evaluation coverage', () => {
+  it('one golden case instead of the full catalogue blocks', () => {
+    const hj = harness([{ id: 'GC-01' }])
+    blocked(build({ harnessJson: hj }), 'coverage not met: golden: all 2 cases of evals/golden/cases.v0.json v0.2.5 evaluated (missing GC-02')
   })
 
-  const cases: [string, () => ReturnType<typeof build>, string][] = [
-    ['an unknown candidate commit', () => build(goodSuites(), { candidate: { ...clean, sha: null } }), 'the candidate commit is unknown'],
-    ['uncommitted changes', () => build(goodSuites(), { candidate: { ...clean, workingTreeClean: false } }), 'the candidate working tree has uncommitted changes: results are not traceable to a commit'],
-    ['results for another commit', () => build(goodSuites().map((s) => (s.id === 'browser' ? { ...s, sha: OTHER } : s))), 'browser: results are for fedcba987654, not the candidate 0123456789ab'],
-    ['a failing test', () => build(goodSuites().map((s) => (s.id === 'unit' ? { ...s, failures: [{ name: 'x', file: 'f' }] } : s))), 'unit: 1 failing test(s)'],
-    ['a blocking harness failure', () => build(goodSuites().map((s) => (s.id === 'agent-harness' ? { ...s, metrics: { ...s.metrics, blockingFailures: 2 } } : s))), 'agent-harness: 2 blocking failure(s)'],
-    ['an open critical defect', () => build(goodSuites(), { defects: { defects: [{ id: 'D-1', severity: 'critical', status: 'open', summary: 'leaks data' }] } }), 'open critical defect D-1: leaks data'],
-    ['mock-only harness results', () => build(goodSuites().map((s) => (s.id === 'agent-harness' ? { ...s, mode: 'mock' as const } : s))), 'agent-harness: only mock results; demo approval needs integrated results'],
-    ['mock-only browser results', () => build(goodSuites().map((s) => (s.id === 'browser' ? { ...s, mode: 'mock' as const } : s))), 'browser: only mock results; demo approval needs integrated results'],
-  ]
-  for (const [what, make, blocker] of cases) {
-    it(`${what} blocks`, () => {
-      const r = make()
-      expect(r.verdict).toBe('blocked')
-      expect(r.blockers).toContain(blocker)
-    })
-  }
+  it('a required golden case missing from a larger set blocks, and so does a case the catalogue does not have', () => {
+    const hj = harness([{ id: 'GC-01' }, { id: 'GC-99' }])
+    const r = build({ harnessJson: hj })
+    blocked(r, 'missing GC-02; not in the catalogue GC-99')
+  })
 
-  const gaps: [string, () => ReturnType<typeof build>, string][] = [
-    ['a missing suite', () => build(goodSuites().filter((s) => s.id !== 'browser')), 'no results for the browser suite'],
-    ['an unknown working-tree state', () => build(goodSuites(), { candidate: { ...clean, workingTreeClean: null } }), 'could not tell whether the candidate working tree was clean'],
-    ['a suite that does not record its commit', () => build(goodSuites().map((s) => (s.id === 'browser' ? { ...s, sha: null } : s))), 'browser: results do not record the commit they ran on'],
-    ['a suite with no tests', () => build(goodSuites().map((s) => (s.id === 'unit' ? { ...s, totals: { ...s.totals, tests: 0 } } : s))), 'unit: no tests were run'],
-    ['golden cases not run', () => build(goodSuites().map((s) => (s.id === 'agent-harness' ? { ...s, pending: [{ name: 'GC-03', file: 'agent-harness' }] } : s))), 'agent-harness: 1 golden case(s) not run'],
-    ['an invalid defect entry', () => build(goodSuites(), { defects: { defects: [{ id: 'D-9', severity: 'urgent', status: 'open', summary: 's' }] } }), 'defect register entry 0 is invalid'],
-  ]
-  for (const [what, make, gap] of gaps) {
-    it(`${what} is incomplete, never approved`, () => {
-      const r = make()
-      expect(r.verdict).toBe('incomplete')
-      expect(r.incomplete).toContain(gap)
-    })
-  }
+  it('a case that did not pass blocks golden coverage', () => {
+    blocked(build({ harnessJson: harness([{ id: 'GC-01' }, { id: 'GC-02', status: 'fail' }]) }), 'coverage not met: golden: every case passed (not passed: GC-02)')
+  })
 
-  it('fixed, accepted and non-critical defects are reported but do not block', () => {
-    const r = build(goodSuites(), {
-      defects: { defects: [
-        { id: 'D-1', severity: 'critical', status: 'fixed', summary: 'a' },
-        { id: 'D-2', severity: 'critical', status: 'accepted', summary: 'b' },
-        { id: 'D-3', severity: 'serious', status: 'open', summary: 'c' },
-      ] },
+  it('a passing case without an allowed branch, or on a branch the catalogue does not list, blocks', () => {
+    const cat = catalogue(['GC-01', 'GC-02'], { 'GC-02': ['valued', 'insufficient'] })
+    for (const branch of [null, 'invented']) {
+      const hj = harness([{ id: 'GC-01' }, { id: 'GC-02', branch }])
+      const r = buildReport({ ...inputs({ harnessJson: hj, harness: fromHarness(hj, runOf('agent-harness', EXEC.composed), cat) }), catalogue: cat })
+      blocked(r, 'no allowed branch recorded: GC-02')
+    }
+    const ok = harness([{ id: 'GC-01' }, { id: 'GC-02', branch: 'valued' }])
+    expect(buildReport({ ...inputs({ harnessJson: ok, harness: fromHarness(ok, runOf('agent-harness', EXEC.composed), cat) }), catalogue: cat }).verdict).toBe('approved')
+  })
+
+  it('golden checks not assessed are never passing: coverage blocks, and the note says so', () => {
+    const hj = harness([{ id: 'GC-01', unassessed: ["Prose: 'You will win'"] }, { id: 'GC-02' }])
+    const r = build({ harnessJson: hj })
+    blocked(r, 'coverage not met: golden: every check assessed (items not assessed in 1 case(s): GC-01)')
+    expect(r.incomplete.join('\n')).toContain('1 golden item(s) were not assessed')
+  })
+
+  it('missing adversarial tests block, and so do missing runtime-limit enforcement tests', () => {
+    const noAdv = Object.fromEntries(Object.entries(FULL_UNIT).filter(([k]) => !k.startsWith('evals/adversarial/adversarial')))
+    blocked(build({ unit: fromVitest(vitest(noAdv), runOf('unit', EXEC.none)) }), 'coverage not met: unit: C-06 adversarial (no tests)')
+    const noLimits = Object.fromEntries(Object.entries(FULL_UNIT).filter(([k]) => !k.includes('runtime-limits')))
+    blocked(build({ unit: fromVitest(vitest(noLimits), runOf('unit', EXEC.none)) }), 'coverage not met: unit: C-06 runtime-limit enforcement (no tests)')
+  })
+
+  it('an entirely skipped unit suite blocks: nothing executed, every area unmet', () => {
+    const skipped = Object.fromEntries(Object.entries(FULL_UNIT).map(([k, v]) => [k, v.map(() => 'skipped' as const)]))
+    const r = build({ unit: fromVitest(vitest(skipped), runOf('unit', EXEC.none)) })
+    blocked(r, 'unit: nothing was executed')
+    blocked(r, 'coverage not met: unit: Shared contracts (0 executed, 2 pending)')
+  })
+
+  it('an entirely skipped browser suite blocks', () => {
+    const r = build({ browser: fromPlaywright(playwright(FULL_BROWSER.map((t) => ({ ...t, status: 'skipped' as const }))), runOf('browser', EXEC.composedBrowser)) })
+    blocked(r, 'browser: nothing was executed (2 pending)')
+    blocked(r, 'coverage not met: browser: Browser: assisted mode (0 executed, 1 pending)')
+  })
+
+  it('a missing required suite blocks', () => {
+    blocked(build({ browser: null }), 'no results for the required browser suite')
+  })
+})
+
+describe('C08-3 contradictory or malformed evidence never supports approval', () => {
+  it('a vitest aggregate that contradicts the individual results blocks', () => {
+    for (const over of [{ numFailedTests: 1 }, { numPassedTests: 99 }, { success: false }, { numTotalTests: -1 }]) {
+      const u = fromVitest(vitest(FULL_UNIT, over), runOf('unit', EXEC.none))
+      expect(u.trusted, JSON.stringify(over)).toBe(false)
+      expect(build({ unit: u }).verdict).toBe('blocked')
+    }
+  })
+
+  it('a vitest file reported passed with failing tests, or malformed entries, block', () => {
+    const v = vitest(FULL_UNIT) as { testResults: { status: string; assertionResults: { status: string }[] }[] }
+    v.testResults[0].assertionResults[0].status = 'exploded'
+    blocked(build({ unit: fromVitest(v, runOf('unit', EXEC.none)) }), 'malformed vitest entr')
+  })
+
+  it('a Playwright global error blocks even when every test passed', () => {
+    const p = playwright(FULL_BROWSER, { errors: [{ message: 'Error: webServer exited early' }] })
+    blocked(build({ browser: fromPlaywright(p, runOf('browser', EXEC.composedBrowser, { exitCode: 1 })) }), 'Playwright reported 1 global error(s): Error: webServer exited early')
+  })
+
+  it('missing or malformed browser attempts block', () => {
+    const noAttempts = playwright([...FULL_BROWSER, { title: 'x', results: [] }])
+    blocked(build({ browser: fromPlaywright(noAttempts, runOf('browser', EXEC.composedBrowser)) }), '"x" is reported expected with no attempts')
+    const bad = playwright([...FULL_BROWSER, { title: 'y', results: ['exploded'] }])
+    blocked(build({ browser: fromPlaywright(bad, runOf('browser', EXEC.composedBrowser)) }), 'malformed attempts for "y"')
+  })
+
+  it('contradictory retry or flaky classification blocks', () => {
+    const expectedButRetried = playwright([...FULL_BROWSER, { title: 'z', results: ['failed', 'passed'] }])
+    blocked(build({ browser: fromPlaywright(expectedButRetried, runOf('browser', EXEC.composedBrowser)) }), '"z" is expected but needed 2 attempts (that is flaky)')
+    const flakyWithoutFailure = playwright([...FULL_BROWSER, { title: 'f', status: 'flaky', results: ['passed', 'passed'] }])
+    blocked(build({ browser: fromPlaywright(flakyWithoutFailure, runOf('browser', EXEC.composedBrowser)) }), '"f" is reported flaky without a failed attempt and a later pass')
+    const realFlaky = playwright([...FULL_BROWSER, { title: 'g', status: 'flaky' }])
+    blocked(build({ browser: fromPlaywright(realFlaky, runOf('browser', EXEC.composedBrowser)) }), 'browser: 1 failing test(s)')
+  })
+
+  it('Playwright stats that disagree with the tests, or are not counts, block', () => {
+    for (const stats of [{ expected: 5 }, { unexpected: 1 }, { skipped: -1 }]) {
+      const p = playwright(FULL_BROWSER)
+      Object.assign(p.stats, stats)
+      expect(fromPlaywright(p, runOf('browser', EXEC.composedBrowser)).trusted, JSON.stringify(stats)).toBe(false)
+    }
+  })
+
+  it('a harness case reported passing with a failed check blocks', () => {
+    const hj = harness([{ id: 'GC-01', status: 'pass', checks: [{ id: 'claims-supported', blocking: true, pass: false }] }, { id: 'GC-02' }])
+    ;(hj.cases[0] as { blockingFailure: boolean }).blockingFailure = false
+    hj.totals.blockingFailures = 0
+    blocked(build({ harnessJson: hj }), 'GC-01 is reported passing with failed checks (claims-supported)')
+  })
+
+  it('harness totals that contradict the cases, invalid counts, or duplicated cases block', () => {
+    for (const [totals, fragment] of [[{ passed: 3 }, 'the harness reports passed 3, its cases give 2'], [{ notRun: 1.5 }, 'totals.notRun is not a count']] as const) {
+      blocked(build({ harnessJson: harness([{ id: 'GC-01' }, { id: 'GC-02' }], {}, totals) }), fragment)
+    }
+    const dup = harness([{ id: 'GC-01' }, { id: 'GC-02' }])
+    dup.cases.push({ ...dup.cases[0] })
+    dup.totals.cases = 3
+    dup.totals.passed = 3
+    blocked(build({ harnessJson: dup }), 'golden case GC-01 is reported twice')
+  })
+
+  it('malformed result shapes block', () => {
+    expect(fromVitest({ testResults: 'all good' }, runOf('unit', EXEC.none)).problems).toEqual(['the vitest result is malformed (no testResults list)'])
+    expect(fromHarness({ cases: [] }, runOf('agent-harness', EXEC.composed), CAT).problems).toEqual(['the harness report is malformed (no totals or cases)'])
+    expect(fromPlaywright({ suites: [] }, runOf('browser', EXEC.composedBrowser)).problems).toEqual(['the Playwright result is malformed (no suites or stats)'])
+  })
+
+  it('an exit code that does not fit the result blocks', () => {
+    blocked(build({ unit: fromVitest(vitest(FULL_UNIT), runOf('unit', EXEC.none, { exitCode: 1 })) }), 'unit: exit code 1 does not fit 0 failure(s)')
+    blocked(build({ harness: fromHarness(goodHarness(), runOf('agent-harness', EXEC.composed, { exitCode: 2 }), CAT) }), 'agent-harness: exit code 2 does not fit the report (expected 0)')
+  })
+})
+
+describe('C08-4 integrated execution comes from the runner, not from the results', () => {
+  it('a replay that calls itself live is a replay: mock, and blocked', () => {
+    const hj = harness([{ id: 'GC-01' }, { id: 'GC-02' }], { mode: 'replay', agent: { name: 'replay:x', version: '1', declaredBackend: 'live' } })
+    const r = build({ harnessJson: hj, harness: fromHarness(hj, runOf('agent-harness', EXEC.replay), CAT) })
+    expect(r.suites.find((s) => s.id === 'agent-harness')!.mode).toBe('mock')
+    blocked(r, 'agent-harness: replay with none model transport; demo approval needs the composed runtime')
+    expect(r.incomplete.join('\n')).toContain('a replay of recorded output is not an execution of the application')
+  })
+
+  it('a mock backend labelled live or integrated in its own metadata is still a mocked backend', () => {
+    const p = playwright(FULL_BROWSER, { config: { metadata: { backend: 'live', integrated: true } } })
+    const r = build({ browser: fromPlaywright(p, runOf('browser', EXEC.mockBackend)) })
+    expect(r.suites.find((s) => s.id === 'browser')!.mode).toBe('mock')
+    blocked(r, 'browser: mocked-backend with none model transport; demo approval needs the composed runtime')
+  })
+
+  it('the composed runtime run by the runner is integrated, and says its model transport was an offline mock', () => {
+    const r = build()
+    const h = r.suites.find((s) => s.id === 'agent-harness')!
+    expect(h).toMatchObject({ mode: 'integrated', execution: { application: 'composed-runtime', modelTransport: 'offline-mock' }, trusted: true })
+    expect(toMarkdown(r)).toMatch(/\| Agent harness \(C-05\): injected run of "integrated-offline-runtime" \| composed-runtime \| offline-mock \| \*\*integrated\*\* \| yes \|/)
+  })
+
+  it('missing provenance, or a report that contradicts what the runner ran, blocks', () => {
+    blocked(build({ harness: fromHarness(goodHarness(), runOf('agent-harness', null), CAT) }), 'agent-harness: has no runner-recorded execution provenance')
+    const replayReport = harness([{ id: 'GC-01' }, { id: 'GC-02' }], { mode: 'replay' })
+    blocked(build({ harnessJson: replayReport }), 'the runner ran the composed runtime, but the report is not an injected run of it')
+    blocked(build({ harness: fromHarness(goodHarness(), runOf('agent-harness', EXEC.replay), CAT) }), 'the runner replayed recordings, but the report says injected')
+  })
+
+  it('a report for another commit, or another catalogue, blocks', () => {
+    blocked(build({ harness: fromHarness(harness([{ id: 'GC-01' }, { id: 'GC-02' }], { commit: OTHER }), runOf('agent-harness', EXEC.composed), CAT) }), 'the report is for fedcba987654, not 0123456789ab')
+    blocked(build({ harness: fromHarness(harness([{ id: 'GC-01' }, { id: 'GC-02' }], { golden: { sha256: 'd'.repeat(64) } }), runOf('agent-harness', EXEC.composed), CAT) }), 'the report ran another catalogue than the pinned')
+  })
+})
+
+describe('C08-5 the defect register fails closed', () => {
+  it('a missing or unreadable register blocks', () => {
+    blocked(build({}, { register: loadRegister(null) }), 'the defect register is missing or unreadable')
+  })
+
+  it('invalid JSON blocks', () => {
+    blocked(build({}, { register: loadRegister('{ "defects": [') }), 'the defect register is not valid JSON')
+  })
+
+  it('a malformed entry is reported and blocks, never dropped', () => {
+    const reg = parseRegister({ defects: [{ id: 'D-1', severity: 'urgent', status: 'open', area: 'a', owner: 'o', summary: 's', foundBy: 'f' }], limitations: ['x'] })
+    expect(reg).toMatchObject({ ok: true, defects: [], problems: ['defect D-1 is malformed (severity)'] })
+    blocked(build({}, { register: reg }), 'register: defect D-1 is malformed (severity)')
+    expect(parseRegister({ defects: [{}, 'x'], limitations: ['x'] })).toMatchObject({ problems: ['defect entry 0 is malformed (id, severity, status, area, owner, summary, foundBy)', 'defect entry 1 is not an object'] })
+    expect(parseRegister({ defects: [] })).toEqual({ ok: false, reason: 'the defect register has no valid limitations list' })
+  })
+
+  it('an open critical defect blocks; fixed, accepted and non-critical do not', () => {
+    const d = (id: string, severity: string, status: string) => ({ id, severity, status, area: 'a', owner: 'o', summary: `defect ${id}`, foundBy: 'f' })
+    blocked(build({}, { register: parseRegister({ defects: [d('D-1', 'critical', 'open')], limitations: ['x'] }) }), 'open critical defect D-1: defect D-1')
+    expect(build({}, { register: parseRegister({ defects: [d('D-1', 'critical', 'fixed'), d('D-2', 'critical', 'accepted'), d('D-3', 'serious', 'open')], limitations: ['x'] }) }).verdict).toBe('approved')
+  })
+
+  it('an expected failure must reference an open, registered defect', () => {
+    const pinned = (note?: string) => fromPlaywright(playwright([...FULL_BROWSER, { title: 'skip link', expectedStatus: 'failed', note }]), runOf('browser', EXEC.composedBrowser))
+    blocked(build({ browser: pinned() }), 'expected failure "skip link" does not reference a registered defect')
+    blocked(build({ browser: pinned('known defect D-07-9: unregistered') }), 'does not reference a registered defect')
+    expect(build({ browser: pinned('known defect D-07-2: the skip link navigates') }).verdict).toBe('approved')
+  })
+
+  it('a defect marked fixed while its test still fails as expected is a contradiction', () => {
+    const reg: RegisterLoad = { ok: true, defects: [{ id: 'D-07-2', severity: 'moderate', status: 'fixed', area: 'router', owner: 'Mridhul', summary: 'skip link routes', foundBy: 'C-07' }], limitations: ['x'], problems: [] }
+    const p = fromPlaywright(playwright([...FULL_BROWSER, { title: 'skip link', expectedStatus: 'failed', note: 'known defect D-07-2' }]), runOf('browser', EXEC.composedBrowser))
+    blocked(build({ browser: p }, { register: reg }), 'contradictory: D-07-2 is fixed, but "skip link" still fails as expected')
+  })
+
+  it('a duplicated defect id blocks', () => {
+    const d = { id: 'D-1', severity: 'minor', status: 'open', area: 'a', owner: 'o', summary: 's', foundBy: 'f' }
+    blocked(build({}, { register: parseRegister({ defects: [d, d], limitations: ['x'] }) }), 'register: defect D-1 is registered twice')
+  })
+
+  it('the committed register is valid', () => {
+    const reg = loadRegister(readFileSync(new URL('./register.json', import.meta.url), 'utf8'))
+    expect(reg.ok).toBe(true)
+    if (reg.ok) {
+      expect(reg.problems).toEqual([])
+      expect(reg.defects.map((d) => d.id)).toEqual(['D-07-1', 'D-07-2', 'D-07-3', 'D-07-4'])
+    }
+  })
+})
+
+describe('C08-6 measurements and provenance are preserved, in JSON and Markdown', () => {
+  it('recording hashes, dataset identity, model, prompt and fixture metadata are kept (declarations unverified)', () => {
+    const hj = harness([
+      { id: 'GC-01', recording: { file: 'GC-01.json', sha256: 'a'.repeat(64), declared: { model: 'mock-model-1', promptVersion: 'p3', fixtureVersion: 'f2', datasetVersion: 'synthetic.local-02134.fy2026' } } },
+      { id: 'GC-02' },
+    ], { mode: 'replay', datasetVersion: 'synthetic.local-02134.fy2026' })
+    const s = fromHarness(hj, runOf('agent-harness', EXEC.replay), CAT)
+    expect(s.metrics.recordings).toBe('GC-01: sha256 aaaaaaaaaaaaaaaa, declared (unverified) model mock-model-1, promptVersion p3, fixtureVersion f2, datasetVersion synthetic.local-02134.fy2026')
+    expect(s.metrics.datasetVersion).toBe('synthetic.local-02134.fy2026')
+    const md = toMarkdown(build({ harnessJson: hj, harness: s }))
+    expect(md).toContain('- Recordings: GC-01: sha256 aaaaaaaaaaaaaaaa, declared (unverified) model mock-model-1')
+    expect(md).toContain('- Dataset: synthetic.local-02134.fy2026 (single)')
+  })
+
+  it('token and spend coverage are kept per direction; unknown is unknown', () => {
+    const hj = harness([{ id: 'GC-01' }, { id: 'GC-02' }], {}, {
+      costUsd: null,
+      cost: { casesReporting: 0, cases: 2, coverage: 'none' },
+      tokens: { casesReporting: 0, cases: 2, coverage: 'none', input: 100, output: null, inputCoverage: { coverage: 'partial' }, outputCoverage: { coverage: 'none' } },
     })
-    expect(r.verdict).toBe('approved')
-    expect(r.defects.map((d) => d.id)).toEqual(['D-1', 'D-2', 'D-3'])
+    const r = build({ harnessJson: hj })
+    const m = r.suites.find((s) => s.id === 'agent-harness')!.metrics
+    expect(m).toMatchObject({ costUsd: null, costCoverage: 'none', inputTokens: 100, outputTokens: null, inputTokenCoverage: 'partial', outputTokenCoverage: 'none' })
+    const md = toMarkdown(r)
+    expect(md).toContain('- Cost: not measured (coverage: none)')
+    expect(md).toContain('- Tokens: input 100 (coverage partial), output unknown (coverage none)')
+    expect(r.incomplete.join('\n')).toContain('cost none coverage: 0 of 2 cases measured')
+    expect(r.verdict).toBe('incomplete')
+  })
+
+  it('latency is unknown when nothing ran, never zero; playback is labelled as playback', () => {
+    const notRun = harness([{ id: 'GC-01', status: 'not-run' }, { id: 'GC-02', status: 'not-run' }], { mode: 'replay' }, { latencyMs: { kind: 'replay-playback', includesScoring: false, total: 0, max: 0, recordedExecution: { total: null } } })
+    const s = fromHarness(notRun, runOf('agent-harness', EXEC.replay, { exitCode: 2 }), CAT)
+    expect(s.metrics).toMatchObject({ latencyTotalMs: null, latencyMaxMs: null, recordedExecutionMs: null, latencyKind: 'replay-playback' })
+    const md = toMarkdown(build({ harnessJson: notRun, harness: s }))
+    expect(md).toContain('- Latency: replay-playback; total unknown, slowest unknown; recorded execution unknown')
+    expect(s.notes).toContain('latency is replay playback and evaluation overhead, not execution latency')
+  })
+
+  it('expected failures are counted separately from passes, per suite and per area', () => {
+    const p = fromPlaywright(playwright([...FULL_BROWSER, { title: 'skip link', expectedStatus: 'failed', note: 'known defect D-07-2' }]), runOf('browser', EXEC.composedBrowser))
+    expect(p.totals).toEqual({ tests: 3, passed: 2, failed: 0, pending: 0, expectedFailures: 1 })
+    expect(p.areas.find((a) => a.area === 'Browser: assisted mode')).toEqual({ area: 'Browser: assisted mode', tests: 2, passed: 1, failed: 0, pending: 0, expectedFailures: 1 })
+    const md = toMarkdown(build({ browser: p }))
+    expect(md).toContain('| Browser: assisted mode | 2 | 1 | 0 | 0 | 1 |')
+    expect(md).toContain('Expected failures (counted separately, never as passes):')
+  })
+
+  it('pending, incomplete and unmeasured results stay visible, and a semantic check that was not performed is not claimed', () => {
+    const hj = harness([{ id: 'GC-01', unassessed: ['C-03 prose'] }, { id: 'GC-02', status: 'not-run' }])
+    const r = build({ harnessJson: hj, harness: fromHarness(hj, runOf('agent-harness', EXEC.composed, { exitCode: 2 }), CAT) })
+    const md = toMarkdown(r)
+    expect(md).toContain('- **agent-harness** GC-02 case GC-02: not run')
+    expect(md).toContain('1 golden item(s) were not assessed (semantic checks with a mocked critic, or unsupported qualifiers): not passing')
+    expect(md).toContain('| golden: every check assessed | **no** |')
+    expect(r.verdict).toBe('blocked')
+  })
+
+  it('markup in names is shown as text, never rendered', () => {
+    const reg: RegisterLoad = { ok: true, defects: [{ id: 'D-1', severity: 'minor', status: 'open', area: 'x', owner: 'o', summary: '<ol role="log"> & more', foundBy: 'f' }], limitations: ['x'], problems: [] }
+    const md = toMarkdown(build({}, { register: reg }))
+    expect(md).toContain('&lt;ol role="log"&gt; &amp; more')
+    expect(md).not.toContain('<ol role')
+  })
+})
+
+describe('C-08 the candidate itself', () => {
+  it('HEAD moving, a dirty tree before or after, an unknown state, or a result for another commit each block', () => {
+    blocked(build({}, { candidate: { ...clean, shaAfter: OTHER } }), 'HEAD changed during the evaluation (0123456789ab → fedcba987654)')
+    blocked(build({}, { candidate: { ...clean, cleanBefore: false } }), 'the working tree had uncommitted changes when the evaluation started')
+    blocked(build({}, { candidate: { ...clean, cleanAfter: false } }), 'the working tree changed during the evaluation')
+    blocked(build({}, { candidate: { ...clean, cleanAfter: null } }), 'could not tell whether the working tree stayed clean')
+    blocked(build({}, { candidate: { ...clean, shaBefore: null } }), 'the candidate commit is unknown')
+    blocked(build({ unit: fromVitest(vitest(FULL_UNIT), runOf('unit', EXEC.none, { sha: OTHER })) }), 'unit: results are for fedcba987654, not the candidate 0123456789ab')
   })
 
   it('a short SHA matches its full SHA, but not a different commit or a too-short prefix', () => {
     expect(sameCommit(SHA.slice(0, 7), SHA)).toBe(true)
-    expect(sameCommit(SHA, SHA.slice(0, 12).toUpperCase())).toBe(true)
     expect(sameCommit(SHA.slice(0, 6), SHA)).toBe(false)
     expect(sameCommit(OTHER, SHA)).toBe(false)
-    expect(build(goodSuites().map((s) => (s.id === 'agent-harness' ? { ...s, sha: SHA.slice(0, 7) } : s))).verdict).toBe('approved')
-  })
-
-  it('today\'s situation, mock results only, is blocked for the right reasons', () => {
-    const r = build([fromVitest(vitestJson(), SHA), fromHarness(harnessJson()), fromPlaywright(pwJson(), SHA)])
-    expect(r.verdict).toBe('blocked')
-    expect(r.blockers).toEqual(expect.arrayContaining([
-      'agent-harness: only mock results; demo approval needs integrated results',
-      'browser: only mock results; demo approval needs integrated results',
-    ]))
-  })
-})
-
-describe('C-08 the report', () => {
-  it('the Markdown has the verdict, the candidate, the mode of every suite, failures, defects, pending, cost and limitations', () => {
-    const r = build([fromVitest(vitestJson(), SHA), fromHarness(harnessJson())], {
-      defects: { defects: [{ id: 'D-07-2', severity: 'moderate', status: 'open', area: 'router', owner: 'Mridhul', summary: 'skip link | routes', foundBy: 'C-07' }] },
-      limitations: ['assisted mode uses the mock backend'],
-    })
-    const md = toMarkdown(r)
-    expect(md).toContain('# Integration report: `0123456789ab`')
-    expect(md).toContain('**BLOCKED: not approved for demo.**')
-    expect(md).toContain(`| Candidate | \`${SHA}\` (main) |`)
-    expect(md).toMatch(/\| Unit, contract.* \| \*\*offline\*\* \| `0123456789ab` \| 4 \| 2 \| 0 \| 2 \| 0 \|/)
-    expect(md).toMatch(/\| Agent harness \(C-05\).* \| \*\*mock\*\* \|/)
-    expect(md).toContain('| browser | — | — | not run | | | | |')
-    expect(md).toContain('- **agent-harness** GC-02 wrong parcel: fail; claims-supported: clm_x unsupported')
-    expect(md).toContain('| D-07-2 | moderate | open | router | Mridhul | skip link \\| routes | C-07 |')
-    expect(md).toContain('- **unit** contracts a todo')
-    expect(md).toContain("(these figures are not the real agent's)")
-    expect(md).toContain('- Cost: $0.0123 (coverage: partial)')
-    expect(md).toContain('- assisted mode uses the mock backend')
-    expect(md).toContain('- agent-harness: cost coverage partial: 1 of 3 cases reported cost')
-  })
-
-  it('markup in a defect or test name is shown as text, not rendered as HTML', () => {
-    const md = toMarkdown(build(goodSuites(), { defects: { defects: [{ id: 'D-1', severity: 'serious', status: 'open', summary: '<ol role="log"> holds <li> items & more' }] } }))
-    expect(md).toContain('&lt;ol role="log"&gt; holds &lt;li&gt; items &amp; more')
-    expect(md).not.toContain('<ol role')
-  })
-
-  it('an approved report says so, with no blockers', () => {
-    const md = toMarkdown(build())
-    expect(md).toContain('**APPROVED for demo.**')
-    expect(md).toContain('## Release blockers\n\nNone.')
-  })
-
-  it('the committed register is valid: every defect parses, and limitations are plain strings', () => {
-    const register = JSON.parse(readFileSync(new URL('./register.json', import.meta.url), 'utf8')) as { defects: unknown; limitations: unknown[] }
-    const { defects, problems } = parseDefects(register)
-    expect(problems).toEqual([])
-    expect(defects.map((d) => d.id)).toEqual(['D-07-1', 'D-07-2', 'D-07-3', 'D-07-4'])
-    expect(register.limitations.length).toBeGreaterThan(0)
-    expect(register.limitations.every((l) => typeof l === 'string')).toBe(true)
   })
 })
