@@ -1,3 +1,4 @@
+import { AssistPage } from './agent-ui/AssistPage'
 import { TopBar } from './components/TopBar'
 import { useLocation, useRouteEffects } from './lib/router'
 import { AboutPage } from './pages/AboutPage'
@@ -28,6 +29,8 @@ export default function App() {
           <AboutPage />
         ) : route === 'review' ? (
           <ReviewPage payload={payload} />
+        ) : route === 'assist' ? (
+          <AssistPage />
         ) : (
           <ToolPage />
         )}
