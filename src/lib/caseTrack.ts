@@ -211,13 +211,16 @@ function retireLegacy(): void {
  *   legacy      no version 2 store yet; version 1 cases, migrated in memory
  *               (the browser refused to write the migration)
  *   unreadable  the version 2 store could not be read, so whether one exists
- *               is unknown; version 1 cases are shown, nothing is written
+ *               is unknown. No case is returned and nothing is written:
+ *               version 1 may hold a case that version 2 records as
+ *               forgotten, so it is consulted only once version 2 is known
+ *               to be absent.
  */
 type Authority = 'current' | 'legacy' | 'unreadable'
 
 function load(): { cases: CaseRecord[]; authority: Authority } {
   const current = rawGet(STORAGE_KEY)
-  if (!current.readable) return { cases: legacyCases(), authority: 'unreadable' }
+  if (!current.readable) return { cases: [], authority: 'unreadable' }
   if (current.value !== null) {
     retireLegacy()
     return { cases: v2Cases(current.value), authority: 'current' }

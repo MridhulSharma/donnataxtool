@@ -191,6 +191,34 @@ describe('forgetting: both orders of failure', () => {
   })
 })
 
+describe('round 4: an unreadable version 2 reveals nothing', () => {
+  it('a hidden forgotten case and its note stay hidden while version 2 cannot be read, and nothing is written', () => {
+    const s = storage({ [LEGACY_KEY_V1]: v1(legacy()) })
+    s.refuse = (op, k) => k === LEGACY_KEY_V1 && op !== 'get'
+    readCases()
+    expect(clearCase(PID)).toBe<ForgetOutcome>('hidden')
+    const after = s.map.get(STORAGE_KEY)
+    s.refuse = (op, k) => (k === LEGACY_KEY_V1 && op !== 'get') || (k === STORAGE_KEY && op === 'get')
+    expect(s.map.get(LEGACY_KEY_V1)).toContain(NOTE) // still physically present, and readable
+    expect(readCase(PID)).toBeNull()
+    expect(readCases()).toEqual([])
+    expect(writeCase(newCase(PID, 'FICTIONAL EXAMPLE', 2027))).toBe(false)
+    expect(clearCase(PID)).toBe<ForgetOutcome>('failed')
+    expect(s.map.get(STORAGE_KEY)).toBe(after)
+    s.refuse = (op, k) => k === LEGACY_KEY_V1 && op !== 'get'
+    expect(readCase(PID)).toBeNull()
+  })
+
+  it('version 1 is consulted only once version 2 is known to be absent', () => {
+    const s = storage({ [LEGACY_KEY_V1]: v1(legacy()) })
+    s.refuse = (op, k) => k === STORAGE_KEY && op === 'get'
+    expect(readCases()).toEqual([])
+    expect(s.writes).toEqual([])
+    s.refuse = null
+    expect(readCase(PID)).toMatchObject({ decidedOn: null, decisionReceivedOn: '2026-03-10', note: NOTE })
+  })
+})
+
 describe('starting again for the same property', () => {
   it('an explicitly new case does not bring back the old note or dates, even with an inert legacy copy present', () => {
     const s = storage({ [LEGACY_KEY_V1]: v1(legacy()) })

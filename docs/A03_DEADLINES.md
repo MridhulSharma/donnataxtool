@@ -129,7 +129,7 @@ Round 2 migrated "every version 1 case whose property has no version 2 case" on 
 2. **The one-time migration** runs only when no version 2 store exists. It writes version 2 first, then empties the version 1 key to `[]`. The key is emptied rather than removed, so an older build open in another tab reads no cases rather than an error. If version 2 cannot be written, the migration applies in memory only and version 1 is left as it was.
 3. **Physical cleanup is separate and retried.** If emptying version 1 fails, the stale copy is inert (rule 1), and every later read tries again.
 4. **No deletion markers.** Nothing about a forgotten case is written anywhere, not even its parcel id.
-5. **An unreadable version 2** (the browser refuses the read) means it is not known whether one exists. Version 1 cases are shown, so a pre-A-03 record is not hidden, but nothing is written: `writeCase` and `clearCase` refuse rather than overwrite a store they could not read.
+5. **An unreadable version 2** (the browser refuses the read) means it is not known whether one exists, nor what it says has been forgotten. No case is returned (round 4: round 3 showed version 1 cases here, which could reveal a forgotten case and its note), and `writeCase` and `clearCase` refuse rather than overwrite a store they could not read. Version 1 is consulted only once version 2 is known to be absent.
 6. **An unusable version 2** (bad JSON, wrong version) holds no case, and still counts as present: version 1 is not consulted.
 
 ### Forgetting
@@ -185,7 +185,7 @@ The storage is local to the browser. Contract 0.2 is not affected.
 - **A provisional petition date is not published by the agent.** Contract 0.2 cannot mark a milestone provisional. The appeal-timeline evidence still carries the conservative date, as arithmetic with no marker, and C-02 refuses the claim (D-4). The manual app shows it, qualified.
 - **Once a provisional date passes, the manual app stays qualified indefinitely.** It never computes the later reading's date, so it cannot tell when a definitive statement would become safe. A navigator confirms.
 - **Forgetting is only as thorough as the browser allows.** When it refuses to erase the inert legacy copy, the page says so (`hidden`); clearing the site's data removes it. A version 1 edit made by a pre-A-03 build in another tab after migration is ignored (section 6).
-- **While version 2 cannot be read,** version 1 cases are shown read-only. A forgotten case whose legacy cleanup also failed could reappear for that read only. Nothing is written back, and it disappears when version 2 is readable again.
+- **While version 2 cannot be read, no saved case is shown,** including a pre-A-03 case that was never migrated. Nothing is written, and saved cases reappear when version 2 is readable again. A forgotten case cannot reappear this way (round 4).
 
 ## 9. Contract and frontend dependencies (proposals only; not implemented)
 
