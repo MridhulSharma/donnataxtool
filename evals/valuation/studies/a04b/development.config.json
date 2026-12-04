@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "developmentYears": [2018, 2019, 2020, 2021],
+  "assessmentYears": [2022, 2023, 2024],
+  "propertyClasses": ["R1", "R2", "R3", "CD"],
+  "bootstrap": { "repetitions": 500, "seed": 90210 },
+  "remodelSensitivity": false
+}

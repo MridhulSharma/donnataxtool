@@ -1,0 +1,4486 @@
+{
+  "candidate": {
+    "sha": "2079d5ab10900f32da60eb7471d85fffe09db1af",
+    "branch": "agent/screening-optimization",
+    "workingTreeClean": true
+  },
+  "benchmarkVersion": "a09a-2-a04a-remodel",
+  "track": "A-retrospective-sensitivity",
+  "trackB": {
+    "feasible": false,
+    "reason": "Track B is not feasible with this input: no point-in-time characteristic snapshots or predictor availability dates are supplied. Assessment history and recent permits cannot reconstruct them."
+  },
+  "phase": "assessment",
+  "config": {
+    "version": 1,
+    "remodelSensitivity": false,
+    "developmentYears": [
+      2018,
+      2019,
+      2020,
+      2021
+    ],
+    "assessmentYears": [
+      2022,
+      2023,
+      2024
+    ],
+    "propertyClasses": [
+      "CD",
+      "R1",
+      "R2",
+      "R3"
+    ],
+    "bootstrap": {
+      "repetitions": 500,
+      "seed": 90210
+    }
+  },
+  "configSha256": "234404fa26bad8bb1bc0629728625d0caf64119823b7b402c3809686ec23981b",
+  "dataset": {
+    "kind": "verified-local-extract",
+    "datasetVersion": "local-extract.fy2026.r1.4645d8d14a68",
+    "datasetSha256": "4645d8d14a68d2a3cad5addb44943b96c0ecc663beba274410f4c476d38cab04",
+    "artifactSetSha256": "34360a0e785b7145eaf024acb9ecc32c81036389e312aa5c0d1cd9b32ecd3259",
+    "manifestSha256": "5b77494d4f57e53fdc3d2445879d0b8819d0565aa56914eb771dc92f122cc253",
+    "sourceSha256": "4ec160834d4145008ae5dbbfde3d926b682c589027175489b9b194c13e384b7f",
+    "extractionRulesVersion": 1,
+    "extractionDate": "2026-12-03",
+    "characteristicsObservedOn": null,
+    "assessmentFiscalYear": 2026,
+    "assessmentValuationDate": "2025-01-01",
+    "zips": [
+      "02134"
+    ]
+  },
+  "transactionPeriod": {
+    "availableEarliest": "1972-12-18",
+    "availableLatest": "2026-09-04",
+    "selectedEarliest": "2022-01-03",
+    "selectedLatest": "2024-12-16"
+  },
+  "splits": [
+    {
+      "year": 2022,
+      "cutoff": "2022-01-01",
+      "training": "transactions strictly before 2022-01-01, excluding all target-parcel transactions",
+      "targets": [
+        "2022-01-01",
+        "2023-01-01 (exclusive)"
+      ]
+    },
+    {
+      "year": 2023,
+      "cutoff": "2023-01-01",
+      "training": "transactions strictly before 2023-01-01, excluding all target-parcel transactions",
+      "targets": [
+        "2023-01-01",
+        "2024-01-01 (exclusive)"
+      ]
+    },
+    {
+      "year": 2024,
+      "cutoff": "2024-01-01",
+      "training": "transactions strictly before 2024-01-01, excluding all target-parcel transactions",
+      "targets": [
+        "2024-01-01",
+        "2025-01-01 (exclusive)"
+      ]
+    }
+  ],
+  "classYearInventory": [
+    {
+      "year": 2022,
+      "propertyClass": "CD",
+      "targets": 82,
+      "flaggedRemodel": 11,
+      "unknownRemodel": 28
+    },
+    {
+      "year": 2022,
+      "propertyClass": "R1",
+      "targets": 11,
+      "flaggedRemodel": 2,
+      "unknownRemodel": 4
+    },
+    {
+      "year": 2022,
+      "propertyClass": "R2",
+      "targets": 14,
+      "flaggedRemodel": 2,
+      "unknownRemodel": 5
+    },
+    {
+      "year": 2022,
+      "propertyClass": "R3",
+      "targets": 8,
+      "flaggedRemodel": 2,
+      "unknownRemodel": 4
+    },
+    {
+      "year": 2023,
+      "propertyClass": "CD",
+      "targets": 97,
+      "flaggedRemodel": 12,
+      "unknownRemodel": 55
+    },
+    {
+      "year": 2023,
+      "propertyClass": "R1",
+      "targets": 12,
+      "flaggedRemodel": 2,
+      "unknownRemodel": 5
+    },
+    {
+      "year": 2023,
+      "propertyClass": "R2",
+      "targets": 6,
+      "flaggedRemodel": 0,
+      "unknownRemodel": 3
+    },
+    {
+      "year": 2023,
+      "propertyClass": "R3",
+      "targets": 7,
+      "flaggedRemodel": 1,
+      "unknownRemodel": 2
+    },
+    {
+      "year": 2024,
+      "propertyClass": "CD",
+      "targets": 74,
+      "flaggedRemodel": 14,
+      "unknownRemodel": 22
+    },
+    {
+      "year": 2024,
+      "propertyClass": "R1",
+      "targets": 5,
+      "flaggedRemodel": 0,
+      "unknownRemodel": 2
+    },
+    {
+      "year": 2024,
+      "propertyClass": "R2",
+      "targets": 12,
+      "flaggedRemodel": 1,
+      "unknownRemodel": 4
+    },
+    {
+      "year": 2024,
+      "propertyClass": "R3",
+      "targets": 7,
+      "flaggedRemodel": 0,
+      "unknownRemodel": 2
+    }
+  ],
+  "methods": [
+    {
+      "id": "production-auto",
+      "description": "Unchanged production automatic regression/time/unadjusted pipeline",
+      "parameters": {
+        "productionTuning": {
+          "annualTrend": {
+            "max": 0.25,
+            "min": -0.15
+          },
+          "areaElasticity": {
+            "max": 1.3,
+            "min": 0.2
+          },
+          "areaTolerance": 0.25,
+          "maxComps": 8,
+          "maxMiles": 1,
+          "minComps": 3,
+          "minR2": 0.35,
+          "minTraining": 30,
+          "minTrend": 15,
+          "trainingYears": 6,
+          "windows": [
+            12,
+            24,
+            36,
+            48
+          ],
+          "yearTolerance": 15
+        }
+      },
+      "elapsedMs": 11652.5355,
+      "summary": {
+        "eligibleTargets": 335,
+        "invalidTargetPrices": 0,
+        "estimated": 313,
+        "abstained": 22,
+        "coverageRate": 0.9343283582089552,
+        "abstentionRate": 0.06567164179104477,
+        "abstentionReasons": {
+          "insufficient-sales": 22
+        },
+        "accuracy": {
+          "maeDollars": 153663.35463258778,
+          "medianAbsoluteErrorDollars": 65712,
+          "mapePct": 49.67871651069687,
+          "medianAbsolutePercentageErrorPct": 10.795382395382395,
+          "rmseDollars": 267729.9375255909,
+          "signedBiasDollars": -15053.840255591069
+        },
+        "ranges": {
+          "evaluated": 313,
+          "unavailable": 0,
+          "coverageRate": 0.3003194888178914,
+          "belowRate": 0.2939297124600639,
+          "aboveRate": 0.4057507987220447,
+          "averageWidthDollars": 114523.54952076671,
+          "medianWidthDollars": 67083,
+          "averageRelativeWidth": 0.19223805064999913,
+          "medianRelativeWidth": 0.11988041237113402
+        },
+        "comparableCounts": {
+          "known": 335,
+          "unknown": 0,
+          "min": 0,
+          "median": 6,
+          "p90": 8,
+          "max": 8
+        },
+        "widening": {
+          "estimatedWithWidening": 88,
+          "abstentionsAfterWidening": 22,
+          "estimatedWideningRate": 0.28115015974440893,
+          "unknown": 0
+        }
+      },
+      "remodelCohorts": {
+        "byStratum": [
+          {
+            "stratum": "at-or-after-cutoff",
+            "summary": {
+              "eligibleTargets": 47,
+              "invalidTargetPrices": 0,
+              "estimated": 45,
+              "abstained": 2,
+              "coverageRate": 0.9574468085106383,
+              "abstentionRate": 0.0425531914893617,
+              "abstentionReasons": {
+                "insufficient-sales": 2
+              },
+              "accuracy": {
+                "maeDollars": 117092.24444444444,
+                "medianAbsoluteErrorDollars": 77937,
+                "mapePct": 17.08062011351839,
+                "medianAbsolutePercentageErrorPct": 10.87296551724138,
+                "rmseDollars": 178483.7499492134,
+                "signedBiasDollars": 54128.6888888889
+              },
+              "ranges": {
+                "evaluated": 45,
+                "unavailable": 0,
+                "coverageRate": 0.35555555555555557,
+                "belowRate": 0.4222222222222222,
+                "aboveRate": 0.2222222222222222,
+                "averageWidthDollars": 126284.26666666662,
+                "medianWidthDollars": 85657,
+                "averageRelativeWidth": 0.17907027718757546,
+                "medianRelativeWidth": 0.14425894378194207
+              },
+              "comparableCounts": {
+                "known": 47,
+                "unknown": 0,
+                "min": 1,
+                "median": 6,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 9,
+                "abstentionsAfterWidening": 2,
+                "estimatedWideningRate": 0.2,
+                "unknown": 0
+              }
+            }
+          },
+          {
+            "stratum": "before-cutoff",
+            "summary": {
+              "eligibleTargets": 152,
+              "invalidTargetPrices": 0,
+              "estimated": 143,
+              "abstained": 9,
+              "coverageRate": 0.9407894736842105,
+              "abstentionRate": 0.05921052631578947,
+              "abstentionReasons": {
+                "insufficient-sales": 9
+              },
+              "accuracy": {
+                "maeDollars": 121405.2727272728,
+                "medianAbsoluteErrorDollars": 53651,
+                "mapePct": 15.27424715030423,
+                "medianAbsolutePercentageErrorPct": 8.878266494178526,
+                "rmseDollars": 236046.2243539943,
+                "signedBiasDollars": -5068.447552447545
+              },
+              "ranges": {
+                "evaluated": 143,
+                "unavailable": 0,
+                "coverageRate": 0.35664335664335667,
+                "belowRate": 0.2727272727272727,
+                "aboveRate": 0.3706293706293706,
+                "averageWidthDollars": 117506.44755244757,
+                "medianWidthDollars": 75709,
+                "averageRelativeWidth": 0.16360686887069031,
+                "medianRelativeWidth": 0.13371714285714287
+              },
+              "comparableCounts": {
+                "known": 152,
+                "unknown": 0,
+                "min": 0,
+                "median": 7,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 30,
+                "abstentionsAfterWidening": 9,
+                "estimatedWideningRate": 0.2097902097902098,
+                "unknown": 0
+              }
+            }
+          },
+          {
+            "stratum": "unrecorded",
+            "summary": {
+              "eligibleTargets": 136,
+              "invalidTargetPrices": 0,
+              "estimated": 125,
+              "abstained": 11,
+              "coverageRate": 0.9191176470588235,
+              "abstentionRate": 0.08088235294117647,
+              "abstentionReasons": {
+                "insufficient-sales": 11
+              },
+              "accuracy": {
+                "maeDollars": 203732.19999999995,
+                "medianAbsoluteErrorDollars": 111012,
+                "mapePct": 100.77274416197027,
+                "medianAbsolutePercentageErrorPct": 14.718618552136373,
+                "rmseDollars": 322917.1846488569,
+                "signedBiasDollars": -51382.840000000004
+              },
+              "ranges": {
+                "evaluated": 125,
+                "unavailable": 0,
+                "coverageRate": 0.216,
+                "belowRate": 0.272,
+                "aboveRate": 0.512,
+                "averageWidthDollars": 106877.25599999998,
+                "medianWidthDollars": 63584,
+                "averageRelativeWidth": 0.22973252105200093,
+                "medianRelativeWidth": 0.09300810810810811
+              },
+              "comparableCounts": {
+                "known": 136,
+                "unknown": 0,
+                "min": 0,
+                "median": 4,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 49,
+                "abstentionsAfterWidening": 11,
+                "estimatedWideningRate": 0.392,
+                "unknown": 0
+              }
+            }
+          },
+          {
+            "stratum": "invalid-year",
+            "summary": {
+              "eligibleTargets": 0,
+              "invalidTargetPrices": 0,
+              "estimated": 0,
+              "abstained": 0,
+              "coverageRate": null,
+              "abstentionRate": null,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": null,
+                "medianAbsoluteErrorDollars": null,
+                "mapePct": null,
+                "medianAbsolutePercentageErrorPct": null,
+                "rmseDollars": null,
+                "signedBiasDollars": null
+              },
+              "ranges": {
+                "evaluated": 0,
+                "unavailable": 0,
+                "coverageRate": null,
+                "belowRate": null,
+                "aboveRate": null,
+                "averageWidthDollars": null,
+                "medianWidthDollars": null,
+                "averageRelativeWidth": null,
+                "medianRelativeWidth": null
+              },
+              "comparableCounts": {
+                "known": 0,
+                "unknown": 0,
+                "min": null,
+                "median": null,
+                "p90": null,
+                "max": null
+              },
+              "widening": {
+                "estimatedWithWidening": 0,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": null,
+                "unknown": 0
+              }
+            }
+          }
+        ],
+        "conservative": {
+          "rule": "exclude recorded remodel at/after cutoff and invalid years; unknown years retained explicitly",
+          "fullEligibleTargets": 335,
+          "retainedTargets": 288,
+          "excludedTargets": 47,
+          "unrecordedRetained": 136,
+          "retainedRate": 0.8597014925373134,
+          "estimatesOverFullEligibleTargets": 0.8,
+          "summary": {
+            "eligibleTargets": 288,
+            "invalidTargetPrices": 0,
+            "estimated": 268,
+            "abstained": 20,
+            "coverageRate": 0.9305555555555556,
+            "abstentionRate": 0.06944444444444445,
+            "abstentionReasons": {
+              "insufficient-sales": 20
+            },
+            "accuracy": {
+              "maeDollars": 159804.02611940305,
+              "medianAbsoluteErrorDollars": 63393,
+              "mapePct": 55.15227747290972,
+              "medianAbsolutePercentageErrorPct": 10.75777453102453,
+              "rmseDollars": 279939.27101446164,
+              "signedBiasDollars": -26670.309701492515
+            },
+            "ranges": {
+              "evaluated": 268,
+              "unavailable": 0,
+              "coverageRate": 0.291044776119403,
+              "belowRate": 0.27238805970149255,
+              "aboveRate": 0.43656716417910446,
+              "averageWidthDollars": 112548.80223880595,
+              "medianWidthDollars": 64358,
+              "averageRelativeWidth": 0.19444905738809282,
+              "medianRelativeWidth": 0.1159224653312789
+            },
+            "comparableCounts": {
+              "known": 288,
+              "unknown": 0,
+              "min": 0,
+              "median": 6,
+              "p90": 8,
+              "max": 8
+            },
+            "widening": {
+              "estimatedWithWidening": 79,
+              "abstentionsAfterWidening": 20,
+              "estimatedWideningRate": 0.2947761194029851,
+              "unknown": 0
+            }
+          }
+        }
+      },
+      "byClassYear": [
+        {
+          "year": 2022,
+          "propertyClass": "CD",
+          "targets": 82,
+          "flaggedRemodel": 11,
+          "unknownRemodel": 28,
+          "estimated": 81,
+          "abstained": 1,
+          "coverageRate": 0.9878048780487805
+        },
+        {
+          "year": 2022,
+          "propertyClass": "R1",
+          "targets": 11,
+          "flaggedRemodel": 2,
+          "unknownRemodel": 4,
+          "estimated": 9,
+          "abstained": 2,
+          "coverageRate": 0.8181818181818182
+        },
+        {
+          "year": 2022,
+          "propertyClass": "R2",
+          "targets": 14,
+          "flaggedRemodel": 2,
+          "unknownRemodel": 5,
+          "estimated": 13,
+          "abstained": 1,
+          "coverageRate": 0.9285714285714286
+        },
+        {
+          "year": 2022,
+          "propertyClass": "R3",
+          "targets": 8,
+          "flaggedRemodel": 2,
+          "unknownRemodel": 4,
+          "estimated": 7,
+          "abstained": 1,
+          "coverageRate": 0.875
+        },
+        {
+          "year": 2023,
+          "propertyClass": "CD",
+          "targets": 97,
+          "flaggedRemodel": 12,
+          "unknownRemodel": 55,
+          "estimated": 90,
+          "abstained": 7,
+          "coverageRate": 0.9278350515463918
+        },
+        {
+          "year": 2023,
+          "propertyClass": "R1",
+          "targets": 12,
+          "flaggedRemodel": 2,
+          "unknownRemodel": 5,
+          "estimated": 9,
+          "abstained": 3,
+          "coverageRate": 0.75
+        },
+        {
+          "year": 2023,
+          "propertyClass": "R2",
+          "targets": 6,
+          "flaggedRemodel": 0,
+          "unknownRemodel": 3,
+          "estimated": 6,
+          "abstained": 0,
+          "coverageRate": 1
+        },
+        {
+          "year": 2023,
+          "propertyClass": "R3",
+          "targets": 7,
+          "flaggedRemodel": 1,
+          "unknownRemodel": 2,
+          "estimated": 5,
+          "abstained": 2,
+          "coverageRate": 0.7142857142857143
+        },
+        {
+          "year": 2024,
+          "propertyClass": "CD",
+          "targets": 74,
+          "flaggedRemodel": 14,
+          "unknownRemodel": 22,
+          "estimated": 74,
+          "abstained": 0,
+          "coverageRate": 1
+        },
+        {
+          "year": 2024,
+          "propertyClass": "R1",
+          "targets": 5,
+          "flaggedRemodel": 0,
+          "unknownRemodel": 2,
+          "estimated": 5,
+          "abstained": 0,
+          "coverageRate": 1
+        },
+        {
+          "year": 2024,
+          "propertyClass": "R2",
+          "targets": 12,
+          "flaggedRemodel": 1,
+          "unknownRemodel": 4,
+          "estimated": 11,
+          "abstained": 1,
+          "coverageRate": 0.9166666666666666
+        },
+        {
+          "year": 2024,
+          "propertyClass": "R3",
+          "targets": 7,
+          "flaggedRemodel": 0,
+          "unknownRemodel": 2,
+          "estimated": 3,
+          "abstained": 4,
+          "coverageRate": 0.42857142857142855
+        }
+      ],
+      "byYear": [
+        {
+          "year": 2022,
+          "eligibleTargets": 115,
+          "invalidTargetPrices": 0,
+          "estimated": 110,
+          "abstained": 5,
+          "coverageRate": 0.9565217391304348,
+          "abstentionRate": 0.043478260869565216,
+          "abstentionReasons": {
+            "insufficient-sales": 5
+          },
+          "accuracy": {
+            "maeDollars": 113700.3818181818,
+            "medianAbsoluteErrorDollars": 41153,
+            "mapePct": 104.25969291863689,
+            "medianAbsolutePercentageErrorPct": 8.041600642711073,
+            "rmseDollars": 253810.8157153491,
+            "signedBiasDollars": 24987.127272727274
+          },
+          "ranges": {
+            "evaluated": 110,
+            "unavailable": 0,
+            "coverageRate": 0.39090909090909093,
+            "belowRate": 0.2636363636363636,
+            "aboveRate": 0.34545454545454546,
+            "averageWidthDollars": 114993.8818181818,
+            "medianWidthDollars": 65401,
+            "averageRelativeWidth": 0.2715678502984716,
+            "medianRelativeWidth": 0.12628023255813953
+          },
+          "comparableCounts": {
+            "known": 115,
+            "unknown": 0,
+            "min": 0,
+            "median": 7,
+            "p90": 8,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 15,
+            "abstentionsAfterWidening": 5,
+            "estimatedWideningRate": 0.13636363636363635,
+            "unknown": 0
+          }
+        },
+        {
+          "year": 2023,
+          "eligibleTargets": 122,
+          "invalidTargetPrices": 0,
+          "estimated": 110,
+          "abstained": 12,
+          "coverageRate": 0.9016393442622951,
+          "abstentionRate": 0.09836065573770492,
+          "abstentionReasons": {
+            "insufficient-sales": 12
+          },
+          "accuracy": {
+            "maeDollars": 194828.61818181822,
+            "medianAbsoluteErrorDollars": 89383.5,
+            "mapePct": 22.474231033338093,
+            "medianAbsolutePercentageErrorPct": 16.03513822434875,
+            "rmseDollars": 301436.75281045126,
+            "signedBiasDollars": -105697.6727272727
+          },
+          "ranges": {
+            "evaluated": 110,
+            "unavailable": 0,
+            "coverageRate": 0.19090909090909092,
+            "belowRate": 0.2636363636363636,
+            "aboveRate": 0.5454545454545454,
+            "averageWidthDollars": 95474.85454545454,
+            "medianWidthDollars": 63545,
+            "averageRelativeWidth": 0.13041381305435934,
+            "medianRelativeWidth": 0.09546589615931722
+          },
+          "comparableCounts": {
+            "known": 122,
+            "unknown": 0,
+            "min": 0,
+            "median": 4.5,
+            "p90": 8,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 50,
+            "abstentionsAfterWidening": 12,
+            "estimatedWideningRate": 0.45454545454545453,
+            "unknown": 0
+          }
+        },
+        {
+          "year": 2024,
+          "eligibleTargets": 98,
+          "invalidTargetPrices": 0,
+          "estimated": 93,
+          "abstained": 5,
+          "coverageRate": 0.9489795918367347,
+          "abstentionRate": 0.05102040816326531,
+          "abstentionReasons": {
+            "insufficient-sales": 5
+          },
+          "accuracy": {
+            "maeDollars": 152241.29032258067,
+            "medianAbsoluteErrorDollars": 74036,
+            "mapePct": 17.297920786353437,
+            "medianAbsolutePercentageErrorPct": 11.84576,
+            "rmseDollars": 239945.8252916306,
+            "signedBiasDollars": 44799.01075268818
+          },
+          "ranges": {
+            "evaluated": 93,
+            "unavailable": 0,
+            "coverageRate": 0.3225806451612903,
+            "belowRate": 0.3655913978494624,
+            "aboveRate": 0.3118279569892473,
+            "averageWidthDollars": 136497.9569892473,
+            "medianWidthDollars": 85657,
+            "averageRelativeWidth": 0.1715325471466488,
+            "medianRelativeWidth": 0.1531344262295082
+          },
+          "comparableCounts": {
+            "known": 98,
+            "unknown": 0,
+            "min": 0,
+            "median": 7,
+            "p90": 8,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 23,
+            "abstentionsAfterWidening": 5,
+            "estimatedWideningRate": 0.24731182795698925,
+            "unknown": 0
+          }
+        }
+      ],
+      "byRegime": [
+        {
+          "regime": "regression-adjusted",
+          "eligibleTargets": 245,
+          "invalidTargetPrices": 0,
+          "estimated": 245,
+          "abstained": 0,
+          "coverageRate": 1,
+          "abstentionRate": 0,
+          "abstentionReasons": {},
+          "accuracy": {
+            "maeDollars": 102156.22857142852,
+            "medianAbsoluteErrorDollars": 50570,
+            "mapePct": 14.194645251970824,
+            "medianAbsolutePercentageErrorPct": 9.825128205128205,
+            "rmseDollars": 171306.40280250672,
+            "signedBiasDollars": -31315.020408163284
+          },
+          "ranges": {
+            "evaluated": 245,
+            "unavailable": 0,
+            "coverageRate": 0.31020408163265306,
+            "belowRate": 0.2612244897959184,
+            "aboveRate": 0.42857142857142855,
+            "averageWidthDollars": 71662.15918367343,
+            "medianWidthDollars": 60956,
+            "averageRelativeWidth": 0.12283107068417394,
+            "medianRelativeWidth": 0.10800791556728233
+          },
+          "comparableCounts": {
+            "known": 245,
+            "unknown": 0,
+            "min": 3,
+            "median": 8,
+            "p90": 8,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 67,
+            "abstentionsAfterWidening": 0,
+            "estimatedWideningRate": 0.27346938775510204,
+            "unknown": 0
+          }
+        },
+        {
+          "regime": "time-adjusted",
+          "eligibleTargets": 68,
+          "invalidTargetPrices": 0,
+          "estimated": 68,
+          "abstained": 0,
+          "coverageRate": 1,
+          "abstentionRate": 0,
+          "abstentionReasons": {},
+          "accuracy": {
+            "maeDollars": 339240.4999999999,
+            "medianAbsoluteErrorDollars": 201889,
+            "mapePct": 177.52573795757738,
+            "medianAbsolutePercentageErrorPct": 21.468174833936125,
+            "rmseDollars": 473502.0574987287,
+            "signedBiasDollars": 43534.235294117665
+          },
+          "ranges": {
+            "evaluated": 68,
+            "unavailable": 0,
+            "coverageRate": 0.2647058823529412,
+            "belowRate": 0.4117647058823529,
+            "aboveRate": 0.3235294117647059,
+            "averageWidthDollars": 268950.6176470588,
+            "medianWidthDollars": 230190.5,
+            "averageRelativeWidth": 0.4423073167033401,
+            "medianRelativeWidth": 0.21529489548954894
+          },
+          "comparableCounts": {
+            "known": 68,
+            "unknown": 0,
+            "min": 3,
+            "median": 5,
+            "p90": 7,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 21,
+            "abstentionsAfterWidening": 0,
+            "estimatedWideningRate": 0.3088235294117647,
+            "unknown": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "area-pool-20pct",
+      "description": "Actual production estimator on a narrowed comparable AND regression-training property pool",
+      "parameters": {
+        "poolAreaTolerance": 0.2,
+        "productionTuning": {
+          "annualTrend": {
+            "max": 0.25,
+            "min": -0.15
+          },
+          "areaElasticity": {
+            "max": 1.3,
+            "min": 0.2
+          },
+          "areaTolerance": 0.25,
+          "maxComps": 8,
+          "maxMiles": 1,
+          "minComps": 3,
+          "minR2": 0.35,
+          "minTraining": 30,
+          "minTrend": 15,
+          "trainingYears": 6,
+          "windows": [
+            12,
+            24,
+            36,
+            48
+          ],
+          "yearTolerance": 15
+        },
+        "scope": "joint-comparable-and-training-pool"
+      },
+      "elapsedMs": 8598.599875000002,
+      "summary": {
+        "eligibleTargets": 335,
+        "invalidTargetPrices": 0,
+        "estimated": 305,
+        "abstained": 30,
+        "coverageRate": 0.9104477611940298,
+        "abstentionRate": 0.08955223880597014,
+        "abstentionReasons": {
+          "insufficient-sales": 30
+        },
+        "accuracy": {
+          "maeDollars": 154062.20327868854,
+          "medianAbsoluteErrorDollars": 68336,
+          "mapePct": 52.22744067931076,
+          "medianAbsolutePercentageErrorPct": 12.163789473684211,
+          "rmseDollars": 262088.5808233544,
+          "signedBiasDollars": -9954.222950819663
+        },
+        "ranges": {
+          "evaluated": 305,
+          "unavailable": 0,
+          "coverageRate": 0.28524590163934427,
+          "belowRate": 0.2983606557377049,
+          "aboveRate": 0.4163934426229508,
+          "averageWidthDollars": 113552.81311475413,
+          "medianWidthDollars": 73583,
+          "averageRelativeWidth": 0.190278299390956,
+          "medianRelativeWidth": 0.11997
+        },
+        "comparableCounts": {
+          "known": 335,
+          "unknown": 0,
+          "min": 0,
+          "median": 5,
+          "p90": 8,
+          "max": 8
+        },
+        "widening": {
+          "estimatedWithWidening": 91,
+          "abstentionsAfterWidening": 30,
+          "estimatedWideningRate": 0.2983606557377049,
+          "unknown": 0
+        }
+      },
+      "remodelCohorts": {
+        "byStratum": [
+          {
+            "stratum": "at-or-after-cutoff",
+            "summary": {
+              "eligibleTargets": 47,
+              "invalidTargetPrices": 0,
+              "estimated": 43,
+              "abstained": 4,
+              "coverageRate": 0.9148936170212766,
+              "abstentionRate": 0.0851063829787234,
+              "abstentionReasons": {
+                "insufficient-sales": 4
+              },
+              "accuracy": {
+                "maeDollars": 119371.95348837209,
+                "medianAbsoluteErrorDollars": 85260,
+                "mapePct": 18.034121186252612,
+                "medianAbsolutePercentageErrorPct": 13.030301640937706,
+                "rmseDollars": 172997.6138485798,
+                "signedBiasDollars": 45798.46511627907
+              },
+              "ranges": {
+                "evaluated": 43,
+                "unavailable": 0,
+                "coverageRate": 0.2558139534883721,
+                "belowRate": 0.4418604651162791,
+                "aboveRate": 0.3023255813953488,
+                "averageWidthDollars": 106454.86046511626,
+                "medianWidthDollars": 85733,
+                "averageRelativeWidth": 0.1583068338681163,
+                "medianRelativeWidth": 0.1493843137254902
+              },
+              "comparableCounts": {
+                "known": 47,
+                "unknown": 0,
+                "min": 1,
+                "median": 7,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 11,
+                "abstentionsAfterWidening": 4,
+                "estimatedWideningRate": 0.2558139534883721,
+                "unknown": 0
+              }
+            }
+          },
+          {
+            "stratum": "before-cutoff",
+            "summary": {
+              "eligibleTargets": 152,
+              "invalidTargetPrices": 0,
+              "estimated": 141,
+              "abstained": 11,
+              "coverageRate": 0.9276315789473685,
+              "abstentionRate": 0.07236842105263158,
+              "abstentionReasons": {
+                "insufficient-sales": 11
+              },
+              "accuracy": {
+                "maeDollars": 122687.97163120571,
+                "medianAbsoluteErrorDollars": 60611,
+                "mapePct": 15.952250219803028,
+                "medianAbsolutePercentageErrorPct": 11.012820512820513,
+                "rmseDollars": 226161.07101192823,
+                "signedBiasDollars": -3227.460992907801
+              },
+              "ranges": {
+                "evaluated": 141,
+                "unavailable": 0,
+                "coverageRate": 0.3191489361702128,
+                "belowRate": 0.2978723404255319,
+                "aboveRate": 0.3829787234042553,
+                "averageWidthDollars": 118996.51063829793,
+                "medianWidthDollars": 77387,
+                "averageRelativeWidth": 0.16730749447473087,
+                "medianRelativeWidth": 0.13766344827586208
+              },
+              "comparableCounts": {
+                "known": 152,
+                "unknown": 0,
+                "min": 0,
+                "median": 6,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 34,
+                "abstentionsAfterWidening": 11,
+                "estimatedWideningRate": 0.24113475177304963,
+                "unknown": 0
+              }
+            }
+          },
+          {
+            "stratum": "unrecorded",
+            "summary": {
+              "eligibleTargets": 136,
+              "invalidTargetPrices": 0,
+              "estimated": 121,
+              "abstained": 15,
+              "coverageRate": 0.8897058823529411,
+              "abstentionRate": 0.11029411764705882,
+              "abstentionReasons": {
+                "insufficient-sales": 15
+              },
+              "accuracy": {
+                "maeDollars": 202950.19834710742,
+                "medianAbsoluteErrorDollars": 104702,
+                "mapePct": 106.64987533213792,
+                "medianAbsolutePercentageErrorPct": 16.750204081632653,
+                "rmseDollars": 320790.382956568,
+                "signedBiasDollars": -37605.78512396696
+              },
+              "ranges": {
+                "evaluated": 121,
+                "unavailable": 0,
+                "coverageRate": 0.256198347107438,
+                "belowRate": 0.24793388429752067,
+                "aboveRate": 0.49586776859504134,
+                "averageWidthDollars": 109731.74380165288,
+                "medianWidthDollars": 62614,
+                "averageRelativeWidth": 0.22840769204112016,
+                "medianRelativeWidth": 0.10082540983606557
+              },
+              "comparableCounts": {
+                "known": 136,
+                "unknown": 0,
+                "min": 0,
+                "median": 4,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 46,
+                "abstentionsAfterWidening": 15,
+                "estimatedWideningRate": 0.38016528925619836,
+                "unknown": 0
+              }
+            }
+          },
+          {
+            "stratum": "invalid-year",
+            "summary": {
+              "eligibleTargets": 0,
+              "invalidTargetPrices": 0,
+              "estimated": 0,
+              "abstained": 0,
+              "coverageRate": null,
+              "abstentionRate": null,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": null,
+                "medianAbsoluteErrorDollars": null,
+                "mapePct": null,
+                "medianAbsolutePercentageErrorPct": null,
+                "rmseDollars": null,
+                "signedBiasDollars": null
+              },
+              "ranges": {
+                "evaluated": 0,
+                "unavailable": 0,
+                "coverageRate": null,
+                "belowRate": null,
+                "aboveRate": null,
+                "averageWidthDollars": null,
+                "medianWidthDollars": null,
+                "averageRelativeWidth": null,
+                "medianRelativeWidth": null
+              },
+              "comparableCounts": {
+                "known": 0,
+                "unknown": 0,
+                "min": null,
+                "median": null,
+                "p90": null,
+                "max": null
+              },
+              "widening": {
+                "estimatedWithWidening": 0,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": null,
+                "unknown": 0
+              }
+            }
+          }
+        ],
+        "conservative": {
+          "rule": "exclude recorded remodel at/after cutoff and invalid years; unknown years retained explicitly",
+          "fullEligibleTargets": 335,
+          "retainedTargets": 288,
+          "excludedTargets": 47,
+          "unrecordedRetained": 136,
+          "retainedRate": 0.8597014925373134,
+          "estimatesOverFullEligibleTargets": 0.7820895522388059,
+          "summary": {
+            "eligibleTargets": 288,
+            "invalidTargetPrices": 0,
+            "estimated": 262,
+            "abstained": 26,
+            "coverageRate": 0.9097222222222222,
+            "abstentionRate": 0.09027777777777778,
+            "abstentionReasons": {
+              "insufficient-sales": 26
+            },
+            "accuracy": {
+              "maeDollars": 159755.64122137395,
+              "medianAbsoluteErrorDollars": 65869,
+              "mapePct": 57.839321359469174,
+              "medianAbsolutePercentageErrorPct": 11.898936122357174,
+              "rmseDollars": 273956.5065587981,
+              "signedBiasDollars": -19104.473282442745
+            },
+            "ranges": {
+              "evaluated": 262,
+              "unavailable": 0,
+              "coverageRate": 0.2900763358778626,
+              "belowRate": 0.2748091603053435,
+              "aboveRate": 0.4351145038167939,
+              "averageWidthDollars": 114717.74427480921,
+              "medianWidthDollars": 69861,
+              "averageRelativeWidth": 0.19552552464852135,
+              "medianRelativeWidth": 0.11185884634536258
+            },
+            "comparableCounts": {
+              "known": 288,
+              "unknown": 0,
+              "min": 0,
+              "median": 5,
+              "p90": 8,
+              "max": 8
+            },
+            "widening": {
+              "estimatedWithWidening": 80,
+              "abstentionsAfterWidening": 26,
+              "estimatedWideningRate": 0.3053435114503817,
+              "unknown": 0
+            }
+          }
+        }
+      },
+      "byClassYear": [
+        {
+          "year": 2022,
+          "propertyClass": "CD",
+          "targets": 82,
+          "flaggedRemodel": 11,
+          "unknownRemodel": 28,
+          "estimated": 80,
+          "abstained": 2,
+          "coverageRate": 0.975609756097561
+        },
+        {
+          "year": 2022,
+          "propertyClass": "R1",
+          "targets": 11,
+          "flaggedRemodel": 2,
+          "unknownRemodel": 4,
+          "estimated": 9,
+          "abstained": 2,
+          "coverageRate": 0.8181818181818182
+        },
+        {
+          "year": 2022,
+          "propertyClass": "R2",
+          "targets": 14,
+          "flaggedRemodel": 2,
+          "unknownRemodel": 5,
+          "estimated": 13,
+          "abstained": 1,
+          "coverageRate": 0.9285714285714286
+        },
+        {
+          "year": 2022,
+          "propertyClass": "R3",
+          "targets": 8,
+          "flaggedRemodel": 2,
+          "unknownRemodel": 4,
+          "estimated": 6,
+          "abstained": 2,
+          "coverageRate": 0.75
+        },
+        {
+          "year": 2023,
+          "propertyClass": "CD",
+          "targets": 97,
+          "flaggedRemodel": 12,
+          "unknownRemodel": 55,
+          "estimated": 87,
+          "abstained": 10,
+          "coverageRate": 0.8969072164948454
+        },
+        {
+          "year": 2023,
+          "propertyClass": "R1",
+          "targets": 12,
+          "flaggedRemodel": 2,
+          "unknownRemodel": 5,
+          "estimated": 9,
+          "abstained": 3,
+          "coverageRate": 0.75
+        },
+        {
+          "year": 2023,
+          "propertyClass": "R2",
+          "targets": 6,
+          "flaggedRemodel": 0,
+          "unknownRemodel": 3,
+          "estimated": 6,
+          "abstained": 0,
+          "coverageRate": 1
+        },
+        {
+          "year": 2023,
+          "propertyClass": "R3",
+          "targets": 7,
+          "flaggedRemodel": 1,
+          "unknownRemodel": 2,
+          "estimated": 5,
+          "abstained": 2,
+          "coverageRate": 0.7142857142857143
+        },
+        {
+          "year": 2024,
+          "propertyClass": "CD",
+          "targets": 74,
+          "flaggedRemodel": 14,
+          "unknownRemodel": 22,
+          "estimated": 73,
+          "abstained": 1,
+          "coverageRate": 0.9864864864864865
+        },
+        {
+          "year": 2024,
+          "propertyClass": "R1",
+          "targets": 5,
+          "flaggedRemodel": 0,
+          "unknownRemodel": 2,
+          "estimated": 4,
+          "abstained": 1,
+          "coverageRate": 0.8
+        },
+        {
+          "year": 2024,
+          "propertyClass": "R2",
+          "targets": 12,
+          "flaggedRemodel": 1,
+          "unknownRemodel": 4,
+          "estimated": 11,
+          "abstained": 1,
+          "coverageRate": 0.9166666666666666
+        },
+        {
+          "year": 2024,
+          "propertyClass": "R3",
+          "targets": 7,
+          "flaggedRemodel": 0,
+          "unknownRemodel": 2,
+          "estimated": 2,
+          "abstained": 5,
+          "coverageRate": 0.2857142857142857
+        }
+      ],
+      "byYear": [
+        {
+          "year": 2022,
+          "eligibleTargets": 115,
+          "invalidTargetPrices": 0,
+          "estimated": 108,
+          "abstained": 7,
+          "coverageRate": 0.9391304347826087,
+          "abstentionRate": 0.06086956521739131,
+          "abstentionReasons": {
+            "insufficient-sales": 7
+          },
+          "accuracy": {
+            "maeDollars": 127053.0277777778,
+            "medianAbsoluteErrorDollars": 50011,
+            "mapePct": 111.35033243709445,
+            "medianAbsolutePercentageErrorPct": 9.40747619047619,
+            "rmseDollars": 264421.92488992045,
+            "signedBiasDollars": 32739.175925925916
+          },
+          "ranges": {
+            "evaluated": 108,
+            "unavailable": 0,
+            "coverageRate": 0.35185185185185186,
+            "belowRate": 0.2962962962962963,
+            "aboveRate": 0.35185185185185186,
+            "averageWidthDollars": 118669.60185185181,
+            "medianWidthDollars": 75826.5,
+            "averageRelativeWidth": 0.2737783504107077,
+            "medianRelativeWidth": 0.13667242181234965
+          },
+          "comparableCounts": {
+            "known": 115,
+            "unknown": 0,
+            "min": 0,
+            "median": 7,
+            "p90": 8,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 17,
+            "abstentionsAfterWidening": 7,
+            "estimatedWideningRate": 0.1574074074074074,
+            "unknown": 0
+          }
+        },
+        {
+          "year": 2023,
+          "eligibleTargets": 122,
+          "invalidTargetPrices": 0,
+          "estimated": 107,
+          "abstained": 15,
+          "coverageRate": 0.8770491803278688,
+          "abstentionRate": 0.12295081967213115,
+          "abstentionReasons": {
+            "insufficient-sales": 15
+          },
+          "accuracy": {
+            "maeDollars": 194079.97196261672,
+            "medianAbsoluteErrorDollars": 102184,
+            "mapePct": 22.569790117473175,
+            "medianAbsolutePercentageErrorPct": 16.750204081632653,
+            "rmseDollars": 294518.7069874522,
+            "signedBiasDollars": -100072.8691588785
+          },
+          "ranges": {
+            "evaluated": 107,
+            "unavailable": 0,
+            "coverageRate": 0.17757009345794392,
+            "belowRate": 0.2523364485981308,
+            "aboveRate": 0.5700934579439252,
+            "averageWidthDollars": 95166.5420560748,
+            "medianWidthDollars": 62614,
+            "averageRelativeWidth": 0.12791494056623037,
+            "medianRelativeWidth": 0.1032108695652174
+          },
+          "comparableCounts": {
+            "known": 122,
+            "unknown": 0,
+            "min": 0,
+            "median": 4,
+            "p90": 8,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 48,
+            "abstentionsAfterWidening": 15,
+            "estimatedWideningRate": 0.4485981308411215,
+            "unknown": 0
+          }
+        },
+        {
+          "year": 2024,
+          "eligibleTargets": 98,
+          "invalidTargetPrices": 0,
+          "estimated": 90,
+          "abstained": 8,
+          "coverageRate": 0.9183673469387755,
+          "abstentionRate": 0.08163265306122448,
+          "abstentionReasons": {
+            "insufficient-sales": 8
+          },
+          "accuracy": {
+            "maeDollars": 138896.5333333333,
+            "medianAbsoluteErrorDollars": 68973.5,
+            "mapePct": 16.53962179348829,
+            "medianAbsolutePercentageErrorPct": 12.204835913312694,
+            "rmseDollars": 213905.91263258195,
+            "signedBiasDollars": 45954.75555555555
+          },
+          "ranges": {
+            "evaluated": 90,
+            "unavailable": 0,
+            "coverageRate": 0.3333333333333333,
+            "belowRate": 0.35555555555555557,
+            "aboveRate": 0.3111111111111111,
+            "averageWidthDollars": 129271.89999999998,
+            "medianWidthDollars": 85620,
+            "averageRelativeWidth": 0.1642213425477612,
+            "medianRelativeWidth": 0.14459773397199704
+          },
+          "comparableCounts": {
+            "known": 98,
+            "unknown": 0,
+            "min": 0,
+            "median": 6,
+            "p90": 8,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 26,
+            "abstentionsAfterWidening": 8,
+            "estimatedWideningRate": 0.28888888888888886,
+            "unknown": 0
+          }
+        }
+      ],
+      "byRegime": [
+        {
+          "regime": "regression-adjusted",
+          "eligibleTargets": 138,
+          "invalidTargetPrices": 0,
+          "estimated": 138,
+          "abstained": 0,
+          "coverageRate": 1,
+          "abstentionRate": 0,
+          "abstentionReasons": {},
+          "accuracy": {
+            "maeDollars": 118984.89855072468,
+            "medianAbsoluteErrorDollars": 67199,
+            "mapePct": 16.214205817091603,
+            "medianAbsolutePercentageErrorPct": 11.898936122357174,
+            "rmseDollars": 175527.66921316364,
+            "signedBiasDollars": -43125.420289855116
+          },
+          "ranges": {
+            "evaluated": 138,
+            "unavailable": 0,
+            "coverageRate": 0.26811594202898553,
+            "belowRate": 0.2246376811594203,
+            "aboveRate": 0.5072463768115942,
+            "averageWidthDollars": 77877.2536231884,
+            "medianWidthDollars": 62614,
+            "averageRelativeWidth": 0.12599432848036501,
+            "medianRelativeWidth": 0.09968757517769272
+          },
+          "comparableCounts": {
+            "known": 138,
+            "unknown": 0,
+            "min": 3,
+            "median": 8,
+            "p90": 8,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 37,
+            "abstentionsAfterWidening": 0,
+            "estimatedWideningRate": 0.26811594202898553,
+            "unknown": 0
+          }
+        },
+        {
+          "regime": "time-adjusted",
+          "eligibleTargets": 159,
+          "invalidTargetPrices": 0,
+          "estimated": 159,
+          "abstained": 0,
+          "coverageRate": 1,
+          "abstentionRate": 0,
+          "abstentionReasons": {},
+          "accuracy": {
+            "maeDollars": 189343.71698113214,
+            "medianAbsoluteErrorDollars": 80612,
+            "mapePct": 85.4471635308501,
+            "medianAbsolutePercentageErrorPct": 12.473083475298125,
+            "rmseDollars": 323307.24274506303,
+            "signedBiasDollars": 20780.04402515723
+          },
+          "ranges": {
+            "evaluated": 159,
+            "unavailable": 0,
+            "coverageRate": 0.29559748427672955,
+            "belowRate": 0.37735849056603776,
+            "aboveRate": 0.3270440251572327,
+            "averageWidthDollars": 147617.79874213846,
+            "medianWidthDollars": 86554,
+            "averageRelativeWidth": 0.2486347948376173,
+            "medianRelativeWidth": 0.13568139534883722
+          },
+          "comparableCounts": {
+            "known": 159,
+            "unknown": 0,
+            "min": 3,
+            "median": 5,
+            "p90": 8,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 49,
+            "abstentionsAfterWidening": 0,
+            "estimatedWideningRate": 0.3081761006289308,
+            "unknown": 0
+          }
+        },
+        {
+          "regime": "unadjusted",
+          "eligibleTargets": 8,
+          "invalidTargetPrices": 0,
+          "estimated": 8,
+          "abstained": 0,
+          "coverageRate": 1,
+          "abstentionRate": 0,
+          "abstentionReasons": {},
+          "accuracy": {
+            "maeDollars": 57925.625,
+            "medianAbsoluteErrorDollars": 34273.5,
+            "mapePct": 13.213750378245134,
+            "medianAbsolutePercentageErrorPct": 12.055396825396826,
+            "rmseDollars": 99322.95352598513,
+            "signedBiasDollars": -48594.625
+          },
+          "ranges": {
+            "evaluated": 8,
+            "unavailable": 0,
+            "coverageRate": 0.375,
+            "belowRate": 0,
+            "aboveRate": 0.625,
+            "averageWidthDollars": 51914.625,
+            "medianWidthDollars": 47446.5,
+            "averageRelativeWidth": 0.13934145059625588,
+            "medianRelativeWidth": 0.15596508137432188
+          },
+          "comparableCounts": {
+            "known": 8,
+            "unknown": 0,
+            "min": 3,
+            "median": 3,
+            "p90": 5,
+            "max": 5
+          },
+          "widening": {
+            "estimatedWithWidening": 5,
+            "abstentionsAfterWidening": 0,
+            "estimatedWideningRate": 0.625,
+            "unknown": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "production-auto.remodel-masked",
+      "description": "Unchanged production automatic regression/time/unadjusted pipeline; remodel year at/after cutoff masked on subject and entire pool",
+      "parameters": {
+        "productionTuning": {
+          "annualTrend": {
+            "max": 0.25,
+            "min": -0.15
+          },
+          "areaElasticity": {
+            "max": 1.3,
+            "min": 0.2
+          },
+          "areaTolerance": 0.25,
+          "maxComps": 8,
+          "maxMiles": 1,
+          "minComps": 3,
+          "minR2": 0.35,
+          "minTraining": 30,
+          "minTrend": 15,
+          "trainingYears": 6,
+          "windows": [
+            12,
+            24,
+            36,
+            48
+          ],
+          "yearTolerance": 15
+        },
+        "remodelSensitivity": {
+          "resolution": "year-only, entire cutoff year masked",
+          "rule": "recorded-year >= cutoff-year -> null",
+          "scope": "subject-and-comparable-training-pool"
+        }
+      },
+      "elapsedMs": 11864.096209,
+      "summary": {
+        "eligibleTargets": 335,
+        "invalidTargetPrices": 0,
+        "estimated": 313,
+        "abstained": 22,
+        "coverageRate": 0.9343283582089552,
+        "abstentionRate": 0.06567164179104477,
+        "abstentionReasons": {
+          "insufficient-sales": 22
+        },
+        "accuracy": {
+          "maeDollars": 155081.92012779549,
+          "medianAbsoluteErrorDollars": 69644,
+          "mapePct": 49.80295863059363,
+          "medianAbsolutePercentageErrorPct": 11.487781350482315,
+          "rmseDollars": 267586.44866459456,
+          "signedBiasDollars": -22803.99680511183
+        },
+        "ranges": {
+          "evaluated": 313,
+          "unavailable": 0,
+          "coverageRate": 0.29073482428115016,
+          "belowRate": 0.26517571884984026,
+          "aboveRate": 0.4440894568690096,
+          "averageWidthDollars": 112200.73482428107,
+          "medianWidthDollars": 63486,
+          "averageRelativeWidth": 0.187314520111711,
+          "medianRelativeWidth": 0.11344417475728155
+        },
+        "comparableCounts": {
+          "known": 335,
+          "unknown": 0,
+          "min": 0,
+          "median": 6,
+          "p90": 8,
+          "max": 8
+        },
+        "widening": {
+          "estimatedWithWidening": 88,
+          "abstentionsAfterWidening": 22,
+          "estimatedWideningRate": 0.28115015974440893,
+          "unknown": 0
+        }
+      },
+      "remodelCohorts": {
+        "byStratum": [
+          {
+            "stratum": "at-or-after-cutoff",
+            "summary": {
+              "eligibleTargets": 47,
+              "invalidTargetPrices": 0,
+              "estimated": 45,
+              "abstained": 2,
+              "coverageRate": 0.9574468085106383,
+              "abstentionRate": 0.0425531914893617,
+              "abstentionReasons": {
+                "insufficient-sales": 2
+              },
+              "accuracy": {
+                "maeDollars": 124973.48888888888,
+                "medianAbsoluteErrorDollars": 109745,
+                "mapePct": 17.507960244973226,
+                "medianAbsolutePercentageErrorPct": 15.863724137931035,
+                "rmseDollars": 179382.19182361566,
+                "signedBiasDollars": -12758.555555555562
+              },
+              "ranges": {
+                "evaluated": 45,
+                "unavailable": 0,
+                "coverageRate": 0.3333333333333333,
+                "belowRate": 0.15555555555555556,
+                "aboveRate": 0.5111111111111111,
+                "averageWidthDollars": 113159.35555555554,
+                "medianWidthDollars": 69808,
+                "averageRelativeWidth": 0.1553940182151716,
+                "medianRelativeWidth": 0.1206625
+              },
+              "comparableCounts": {
+                "known": 47,
+                "unknown": 0,
+                "min": 1,
+                "median": 6,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 9,
+                "abstentionsAfterWidening": 2,
+                "estimatedWideningRate": 0.2,
+                "unknown": 0
+              }
+            }
+          },
+          {
+            "stratum": "before-cutoff",
+            "summary": {
+              "eligibleTargets": 152,
+              "invalidTargetPrices": 0,
+              "estimated": 143,
+              "abstained": 9,
+              "coverageRate": 0.9407894736842105,
+              "abstentionRate": 0.05921052631578947,
+              "abstentionReasons": {
+                "insufficient-sales": 9
+              },
+              "accuracy": {
+                "maeDollars": 122625.97902097907,
+                "medianAbsoluteErrorDollars": 54444,
+                "mapePct": 15.429548832054339,
+                "medianAbsolutePercentageErrorPct": 9.374315789473684,
+                "rmseDollars": 236809.44180771115,
+                "signedBiasDollars": -1760.7062937062924
+              },
+              "ranges": {
+                "evaluated": 143,
+                "unavailable": 0,
+                "coverageRate": 0.34965034965034963,
+                "belowRate": 0.2867132867132867,
+                "aboveRate": 0.36363636363636365,
+                "averageWidthDollars": 116169.6573426574,
+                "medianWidthDollars": 71649,
+                "averageRelativeWidth": 0.16063900095750164,
+                "medianRelativeWidth": 0.1348192
+              },
+              "comparableCounts": {
+                "known": 152,
+                "unknown": 0,
+                "min": 0,
+                "median": 7,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 30,
+                "abstentionsAfterWidening": 9,
+                "estimatedWideningRate": 0.2097902097902098,
+                "unknown": 0
+              }
+            }
+          },
+          {
+            "stratum": "unrecorded",
+            "summary": {
+              "eligibleTargets": 136,
+              "invalidTargetPrices": 0,
+              "estimated": 125,
+              "abstained": 11,
+              "coverageRate": 0.9191176470588235,
+              "abstentionRate": 0.08088235294117647,
+              "abstentionReasons": {
+                "insufficient-sales": 11
+              },
+              "accuracy": {
+                "maeDollars": 203050.552,
+                "medianAbsoluteErrorDollars": 111012,
+                "mapePct": 100.75233885894605,
+                "medianAbsolutePercentageErrorPct": 14.718618552136373,
+                "rmseDollars": 321798.9482835889,
+                "signedBiasDollars": -50493.87999999998
+              },
+              "ranges": {
+                "evaluated": 125,
+                "unavailable": 0,
+                "coverageRate": 0.208,
+                "belowRate": 0.28,
+                "aboveRate": 0.512,
+                "averageWidthDollars": 107315.18399999996,
+                "medianWidthDollars": 62795,
+                "averageRelativeWidth": 0.22932269470688074,
+                "medianRelativeWidth": 0.09640638481449526
+              },
+              "comparableCounts": {
+                "known": 136,
+                "unknown": 0,
+                "min": 0,
+                "median": 4,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 49,
+                "abstentionsAfterWidening": 11,
+                "estimatedWideningRate": 0.392,
+                "unknown": 0
+              }
+            }
+          },
+          {
+            "stratum": "invalid-year",
+            "summary": {
+              "eligibleTargets": 0,
+              "invalidTargetPrices": 0,
+              "estimated": 0,
+              "abstained": 0,
+              "coverageRate": null,
+              "abstentionRate": null,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": null,
+                "medianAbsoluteErrorDollars": null,
+                "mapePct": null,
+                "medianAbsolutePercentageErrorPct": null,
+                "rmseDollars": null,
+                "signedBiasDollars": null
+              },
+              "ranges": {
+                "evaluated": 0,
+                "unavailable": 0,
+                "coverageRate": null,
+                "belowRate": null,
+                "aboveRate": null,
+                "averageWidthDollars": null,
+                "medianWidthDollars": null,
+                "averageRelativeWidth": null,
+                "medianRelativeWidth": null
+              },
+              "comparableCounts": {
+                "known": 0,
+                "unknown": 0,
+                "min": null,
+                "median": null,
+                "p90": null,
+                "max": null
+              },
+              "widening": {
+                "estimatedWithWidening": 0,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": null,
+                "unknown": 0
+              }
+            }
+          }
+        ],
+        "conservative": {
+          "rule": "exclude recorded remodel at/after cutoff and invalid years; unknown years retained explicitly",
+          "fullEligibleTargets": 335,
+          "retainedTargets": 288,
+          "excludedTargets": 47,
+          "unrecordedRetained": 136,
+          "retainedRate": 0.8597014925373134,
+          "estimatesOverFullEligibleTargets": 0.8,
+          "summary": {
+            "eligibleTargets": 288,
+            "invalidTargetPrices": 0,
+            "estimated": 268,
+            "abstained": 20,
+            "coverageRate": 0.9305555555555556,
+            "abstentionRate": 0.06944444444444445,
+            "abstentionReasons": {
+              "insufficient-sales": 20
+            },
+            "accuracy": {
+              "maeDollars": 160137.4402985073,
+              "medianAbsoluteErrorDollars": 64440,
+              "mapePct": 55.22562626997021,
+              "medianAbsolutePercentageErrorPct": 10.952688725490198,
+              "rmseDollars": 279682.4970032983,
+              "signedBiasDollars": -24490.73134328362
+            },
+            "ranges": {
+              "evaluated": 268,
+              "unavailable": 0,
+              "coverageRate": 0.2835820895522388,
+              "belowRate": 0.2835820895522388,
+              "aboveRate": 0.43283582089552236,
+              "averageWidthDollars": 112039.77238805965,
+              "medianWidthDollars": 63448,
+              "averageRelativeWidth": 0.19267430587792103,
+              "medianRelativeWidth": 0.11165412355897134
+            },
+            "comparableCounts": {
+              "known": 288,
+              "unknown": 0,
+              "min": 0,
+              "median": 6,
+              "p90": 8,
+              "max": 8
+            },
+            "widening": {
+              "estimatedWithWidening": 79,
+              "abstentionsAfterWidening": 20,
+              "estimatedWideningRate": 0.2947761194029851,
+              "unknown": 0
+            }
+          }
+        }
+      },
+      "byClassYear": [
+        {
+          "year": 2022,
+          "propertyClass": "CD",
+          "targets": 82,
+          "flaggedRemodel": 11,
+          "unknownRemodel": 28,
+          "estimated": 81,
+          "abstained": 1,
+          "coverageRate": 0.9878048780487805
+        },
+        {
+          "year": 2022,
+          "propertyClass": "R1",
+          "targets": 11,
+          "flaggedRemodel": 2,
+          "unknownRemodel": 4,
+          "estimated": 9,
+          "abstained": 2,
+          "coverageRate": 0.8181818181818182
+        },
+        {
+          "year": 2022,
+          "propertyClass": "R2",
+          "targets": 14,
+          "flaggedRemodel": 2,
+          "unknownRemodel": 5,
+          "estimated": 13,
+          "abstained": 1,
+          "coverageRate": 0.9285714285714286
+        },
+        {
+          "year": 2022,
+          "propertyClass": "R3",
+          "targets": 8,
+          "flaggedRemodel": 2,
+          "unknownRemodel": 4,
+          "estimated": 7,
+          "abstained": 1,
+          "coverageRate": 0.875
+        },
+        {
+          "year": 2023,
+          "propertyClass": "CD",
+          "targets": 97,
+          "flaggedRemodel": 12,
+          "unknownRemodel": 55,
+          "estimated": 90,
+          "abstained": 7,
+          "coverageRate": 0.9278350515463918
+        },
+        {
+          "year": 2023,
+          "propertyClass": "R1",
+          "targets": 12,
+          "flaggedRemodel": 2,
+          "unknownRemodel": 5,
+          "estimated": 9,
+          "abstained": 3,
+          "coverageRate": 0.75
+        },
+        {
+          "year": 2023,
+          "propertyClass": "R2",
+          "targets": 6,
+          "flaggedRemodel": 0,
+          "unknownRemodel": 3,
+          "estimated": 6,
+          "abstained": 0,
+          "coverageRate": 1
+        },
+        {
+          "year": 2023,
+          "propertyClass": "R3",
+          "targets": 7,
+          "flaggedRemodel": 1,
+          "unknownRemodel": 2,
+          "estimated": 5,
+          "abstained": 2,
+          "coverageRate": 0.7142857142857143
+        },
+        {
+          "year": 2024,
+          "propertyClass": "CD",
+          "targets": 74,
+          "flaggedRemodel": 14,
+          "unknownRemodel": 22,
+          "estimated": 74,
+          "abstained": 0,
+          "coverageRate": 1
+        },
+        {
+          "year": 2024,
+          "propertyClass": "R1",
+          "targets": 5,
+          "flaggedRemodel": 0,
+          "unknownRemodel": 2,
+          "estimated": 5,
+          "abstained": 0,
+          "coverageRate": 1
+        },
+        {
+          "year": 2024,
+          "propertyClass": "R2",
+          "targets": 12,
+          "flaggedRemodel": 1,
+          "unknownRemodel": 4,
+          "estimated": 11,
+          "abstained": 1,
+          "coverageRate": 0.9166666666666666
+        },
+        {
+          "year": 2024,
+          "propertyClass": "R3",
+          "targets": 7,
+          "flaggedRemodel": 0,
+          "unknownRemodel": 2,
+          "estimated": 3,
+          "abstained": 4,
+          "coverageRate": 0.42857142857142855
+        }
+      ],
+      "byYear": [
+        {
+          "year": 2022,
+          "eligibleTargets": 115,
+          "invalidTargetPrices": 0,
+          "estimated": 110,
+          "abstained": 5,
+          "coverageRate": 0.9565217391304348,
+          "abstentionRate": 0.043478260869565216,
+          "abstentionReasons": {
+            "insufficient-sales": 5
+          },
+          "accuracy": {
+            "maeDollars": 116782.77272727269,
+            "medianAbsoluteErrorDollars": 50629.5,
+            "mapePct": 104.66950829288326,
+            "medianAbsolutePercentageErrorPct": 8.649495238095238,
+            "rmseDollars": 254731.90635041808,
+            "signedBiasDollars": 23108.827272727278
+          },
+          "ranges": {
+            "evaluated": 110,
+            "unavailable": 0,
+            "coverageRate": 0.35454545454545455,
+            "belowRate": 0.2727272727272727,
+            "aboveRate": 0.37272727272727274,
+            "averageWidthDollars": 113588.13636363634,
+            "medianWidthDollars": 54524.5,
+            "averageRelativeWidth": 0.26752759092957823,
+            "medianRelativeWidth": 0.11723049099836334
+          },
+          "comparableCounts": {
+            "known": 115,
+            "unknown": 0,
+            "min": 0,
+            "median": 7,
+            "p90": 8,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 15,
+            "abstentionsAfterWidening": 5,
+            "estimatedWideningRate": 0.13636363636363635,
+            "unknown": 0
+          }
+        },
+        {
+          "year": 2023,
+          "eligibleTargets": 122,
+          "invalidTargetPrices": 0,
+          "estimated": 110,
+          "abstained": 12,
+          "coverageRate": 0.9016393442622951,
+          "abstentionRate": 0.09836065573770492,
+          "abstentionReasons": {
+            "insufficient-sales": 12
+          },
+          "accuracy": {
+            "maeDollars": 193268.390909091,
+            "medianAbsoluteErrorDollars": 92962,
+            "mapePct": 22.090411999201237,
+            "medianAbsolutePercentageErrorPct": 16.11909193144096,
+            "rmseDollars": 300143.697136146,
+            "signedBiasDollars": -111020.7909090909
+          },
+          "ranges": {
+            "evaluated": 110,
+            "unavailable": 0,
+            "coverageRate": 0.21818181818181817,
+            "belowRate": 0.20909090909090908,
+            "aboveRate": 0.5727272727272728,
+            "averageWidthDollars": 93140.39999999998,
+            "medianWidthDollars": 62756,
+            "averageRelativeWidth": 0.1254067982211168,
+            "medianRelativeWidth": 0.09045310213528446
+          },
+          "comparableCounts": {
+            "known": 122,
+            "unknown": 0,
+            "min": 0,
+            "median": 4.5,
+            "p90": 8,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 50,
+            "abstentionsAfterWidening": 12,
+            "estimatedWideningRate": 0.45454545454545453,
+            "unknown": 0
+          }
+        },
+        {
+          "year": 2024,
+          "eligibleTargets": 98,
+          "invalidTargetPrices": 0,
+          "estimated": 93,
+          "abstained": 5,
+          "coverageRate": 0.9489795918367347,
+          "abstentionRate": 0.05102040816326531,
+          "abstentionReasons": {
+            "insufficient-sales": 5
+          },
+          "accuracy": {
+            "maeDollars": 155215.19354838706,
+            "medianAbsoluteErrorDollars": 87036,
+            "mapePct": 17.68532063705943,
+            "medianAbsolutePercentageErrorPct": 15.006206896551724,
+            "rmseDollars": 240169.75885825476,
+            "signedBiasDollars": 27232.956989247297
+          },
+          "ranges": {
+            "evaluated": 93,
+            "unavailable": 0,
+            "coverageRate": 0.3010752688172043,
+            "belowRate": 0.3225806451612903,
+            "aboveRate": 0.3763440860215054,
+            "averageWidthDollars": 133104.20430107528,
+            "medianWidthDollars": 82408,
+            "averageRelativeWidth": 0.16566303213321593,
+            "medianRelativeWidth": 0.14587692307692307
+          },
+          "comparableCounts": {
+            "known": 98,
+            "unknown": 0,
+            "min": 0,
+            "median": 7,
+            "p90": 8,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 23,
+            "abstentionsAfterWidening": 5,
+            "estimatedWideningRate": 0.24731182795698925,
+            "unknown": 0
+          }
+        }
+      ],
+      "byRegime": [
+        {
+          "regime": "regression-adjusted",
+          "eligibleTargets": 245,
+          "invalidTargetPrices": 0,
+          "estimated": 245,
+          "abstained": 0,
+          "coverageRate": 1,
+          "abstentionRate": 0,
+          "abstentionReasons": {},
+          "accuracy": {
+            "maeDollars": 103968.51836734696,
+            "medianAbsoluteErrorDollars": 52847,
+            "mapePct": 14.353370899022686,
+            "medianAbsolutePercentageErrorPct": 10.230476190476189,
+            "rmseDollars": 171019.7429266276,
+            "signedBiasDollars": -41216.24081632653
+          },
+          "ranges": {
+            "evaluated": 245,
+            "unavailable": 0,
+            "coverageRate": 0.2979591836734694,
+            "belowRate": 0.22448979591836735,
+            "aboveRate": 0.4775510204081633,
+            "averageWidthDollars": 68694.64489795912,
+            "medianWidthDollars": 59188,
+            "averageRelativeWidth": 0.11654100922097309,
+            "medianRelativeWidth": 0.0990128617363344
+          },
+          "comparableCounts": {
+            "known": 245,
+            "unknown": 0,
+            "min": 3,
+            "median": 8,
+            "p90": 8,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 67,
+            "abstentionsAfterWidening": 0,
+            "estimatedWideningRate": 0.27346938775510204,
+            "unknown": 0
+          }
+        },
+        {
+          "regime": "time-adjusted",
+          "eligibleTargets": 68,
+          "invalidTargetPrices": 0,
+          "estimated": 68,
+          "abstained": 0,
+          "coverageRate": 1,
+          "abstentionRate": 0,
+          "abstentionReasons": {},
+          "accuracy": {
+            "maeDollars": 339240.4999999999,
+            "medianAbsoluteErrorDollars": 201889,
+            "mapePct": 177.52573795757738,
+            "medianAbsolutePercentageErrorPct": 21.468174833936125,
+            "rmseDollars": 473502.0574987287,
+            "signedBiasDollars": 43534.235294117665
+          },
+          "ranges": {
+            "evaluated": 68,
+            "unavailable": 0,
+            "coverageRate": 0.2647058823529412,
+            "belowRate": 0.4117647058823529,
+            "aboveRate": 0.3235294117647059,
+            "averageWidthDollars": 268950.6176470588,
+            "medianWidthDollars": 230190.5,
+            "averageRelativeWidth": 0.4423073167033401,
+            "medianRelativeWidth": 0.21529489548954894
+          },
+          "comparableCounts": {
+            "known": 68,
+            "unknown": 0,
+            "min": 3,
+            "median": 5,
+            "p90": 7,
+            "max": 8
+          },
+          "widening": {
+            "estimatedWithWidening": 21,
+            "abstentionsAfterWidening": 0,
+            "estimatedWideningRate": 0.3088235294117647,
+            "unknown": 0
+          }
+        }
+      ]
+    }
+  ],
+  "comparisons": [
+    {
+      "leftMethod": "production-auto",
+      "rightMethod": "area-pool-20pct",
+      "commonEstimatedTargets": 305,
+      "commonParcels": 294,
+      "left": {
+        "eligibleTargets": 305,
+        "invalidTargetPrices": 0,
+        "estimated": 305,
+        "abstained": 0,
+        "coverageRate": 1,
+        "abstentionRate": 0,
+        "abstentionReasons": {},
+        "accuracy": {
+          "maeDollars": 151426.80327868852,
+          "medianAbsoluteErrorDollars": 63784,
+          "mapePct": 50.2241743755449,
+          "medianAbsolutePercentageErrorPct": 10.551927710843373,
+          "rmseDollars": 267664.0532124207,
+          "signedBiasDollars": -17679.740983606534
+        },
+        "ranges": {
+          "evaluated": 305,
+          "unavailable": 0,
+          "coverageRate": 0.3016393442622951,
+          "belowRate": 0.29180327868852457,
+          "aboveRate": 0.4065573770491803,
+          "averageWidthDollars": 112318.42622950807,
+          "medianWidthDollars": 67083,
+          "averageRelativeWidth": 0.19151011248881333,
+          "medianRelativeWidth": 0.11988041237113402
+        },
+        "comparableCounts": {
+          "known": 305,
+          "unknown": 0,
+          "min": 3,
+          "median": 7,
+          "p90": 8,
+          "max": 8
+        },
+        "widening": {
+          "estimatedWithWidening": 80,
+          "abstentionsAfterWidening": 0,
+          "estimatedWideningRate": 0.26229508196721313,
+          "unknown": 0
+        }
+      },
+      "right": {
+        "eligibleTargets": 305,
+        "invalidTargetPrices": 0,
+        "estimated": 305,
+        "abstained": 0,
+        "coverageRate": 1,
+        "abstentionRate": 0,
+        "abstentionReasons": {},
+        "accuracy": {
+          "maeDollars": 154062.20327868854,
+          "medianAbsoluteErrorDollars": 68336,
+          "mapePct": 52.22744067931076,
+          "medianAbsolutePercentageErrorPct": 12.163789473684211,
+          "rmseDollars": 262088.5808233544,
+          "signedBiasDollars": -9954.222950819663
+        },
+        "ranges": {
+          "evaluated": 305,
+          "unavailable": 0,
+          "coverageRate": 0.28524590163934427,
+          "belowRate": 0.2983606557377049,
+          "aboveRate": 0.4163934426229508,
+          "averageWidthDollars": 113552.81311475413,
+          "medianWidthDollars": 73583,
+          "averageRelativeWidth": 0.190278299390956,
+          "medianRelativeWidth": 0.11997
+        },
+        "comparableCounts": {
+          "known": 305,
+          "unknown": 0,
+          "min": 3,
+          "median": 6,
+          "p90": 8,
+          "max": 8
+        },
+        "widening": {
+          "estimatedWithWidening": 91,
+          "abstentionsAfterWidening": 0,
+          "estimatedWideningRate": 0.2983606557377049,
+          "unknown": 0
+        }
+      },
+      "deltaRightMinusLeft": {
+        "maeDollars": 2635.4000000000233,
+        "mapePct": 2.0032663037658622,
+        "signedBiasDollars": 7725.518032786871,
+        "rangeCoverageRate": -0.016393442622950838,
+        "averageWidthDollars": 1234.3868852460582
+      },
+      "ownPopulationCoverageDelta": -0.023880597014925398,
+      "bootstrap": {
+        "repetitions": 500,
+        "seed": 90210,
+        "performed": 500,
+        "unit": "parcel cluster (all common transactions of the sampled parcel)",
+        "percentile": [
+          2.5,
+          97.5
+        ],
+        "intervals": {
+          "maeDollars": {
+            "low": -5162.311242483167,
+            "high": 10410.219602266392
+          },
+          "mapePct": {
+            "low": 0.0630699387510371,
+            "high": 5.147380649166157
+          },
+          "signedBiasDollars": {
+            "low": -1270.2924488557896,
+            "high": 17129.357826005966
+          }
+        },
+        "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+      },
+      "remodelCohorts": {
+        "byStratum": [
+          {
+            "stratum": "at-or-after-cutoff",
+            "commonEstimatedTargets": 43,
+            "commonParcels": 43,
+            "left": {
+              "eligibleTargets": 43,
+              "invalidTargetPrices": 0,
+              "estimated": 43,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 110980.04651162786,
+                "medianAbsoluteErrorDollars": 76490,
+                "mapePct": 16.19417468481263,
+                "medianAbsolutePercentageErrorPct": 10.617206132879046,
+                "rmseDollars": 174284.43419080574,
+                "signedBiasDollars": 45087.95348837209
+              },
+              "ranges": {
+                "evaluated": 43,
+                "unavailable": 0,
+                "coverageRate": 0.3488372093023256,
+                "belowRate": 0.4186046511627907,
+                "aboveRate": 0.23255813953488372,
+                "averageWidthDollars": 114292.69767441857,
+                "medianWidthDollars": 84680,
+                "averageRelativeWidth": 0.1674037239493306,
+                "medianRelativeWidth": 0.1415327868852459
+              },
+              "comparableCounts": {
+                "known": 43,
+                "unknown": 0,
+                "min": 3,
+                "median": 7,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 7,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.16279069767441862,
+                "unknown": 0
+              }
+            },
+            "right": {
+              "eligibleTargets": 43,
+              "invalidTargetPrices": 0,
+              "estimated": 43,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 119371.95348837209,
+                "medianAbsoluteErrorDollars": 85260,
+                "mapePct": 18.034121186252612,
+                "medianAbsolutePercentageErrorPct": 13.030301640937706,
+                "rmseDollars": 172997.6138485798,
+                "signedBiasDollars": 45798.46511627907
+              },
+              "ranges": {
+                "evaluated": 43,
+                "unavailable": 0,
+                "coverageRate": 0.2558139534883721,
+                "belowRate": 0.4418604651162791,
+                "aboveRate": 0.3023255813953488,
+                "averageWidthDollars": 106454.86046511626,
+                "medianWidthDollars": 85733,
+                "averageRelativeWidth": 0.1583068338681163,
+                "medianRelativeWidth": 0.1493843137254902
+              },
+              "comparableCounts": {
+                "known": 43,
+                "unknown": 0,
+                "min": 3,
+                "median": 7,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 11,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.2558139534883721,
+                "unknown": 0
+              }
+            },
+            "deltaRightMinusLeft": {
+              "maeDollars": 8391.906976744227,
+              "mapePct": 1.8399465014399823,
+              "signedBiasDollars": 710.5116279069771,
+              "rangeCoverageRate": -0.09302325581395349,
+              "averageWidthDollars": -7837.837209302306
+            },
+            "ownPopulationCoverageDelta": -0.042553191489361764,
+            "bootstrap": {
+              "repetitions": 500,
+              "seed": 90210,
+              "performed": 500,
+              "unit": "parcel cluster (all common transactions of the sampled parcel)",
+              "percentile": [
+                2.5,
+                97.5
+              ],
+              "intervals": {
+                "maeDollars": {
+                  "low": -14497.40697674418,
+                  "high": 28339.59999999999
+                },
+                "mapePct": {
+                  "low": -0.8370694631042517,
+                  "high": 4.838518955049906
+                },
+                "signedBiasDollars": {
+                  "low": -22742.382558139525,
+                  "high": 22446.552325581393
+                }
+              },
+              "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+            }
+          },
+          {
+            "stratum": "before-cutoff",
+            "commonEstimatedTargets": 141,
+            "commonParcels": 134,
+            "left": {
+              "eligibleTargets": 141,
+              "invalidTargetPrices": 0,
+              "estimated": 141,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 119521.88652482272,
+                "medianAbsoluteErrorDollars": 53651,
+                "mapePct": 15.258362937788656,
+                "medianAbsolutePercentageErrorPct": 8.878266494178526,
+                "rmseDollars": 234103.40701066278,
+                "signedBiasDollars": -8482.08510638298
+              },
+              "ranges": {
+                "evaluated": 141,
+                "unavailable": 0,
+                "coverageRate": 0.3546099290780142,
+                "belowRate": 0.2695035460992908,
+                "aboveRate": 0.375886524822695,
+                "averageWidthDollars": 116857.16312056738,
+                "medianWidthDollars": 75709,
+                "averageRelativeWidth": 0.16433343643444223,
+                "medianRelativeWidth": 0.13371714285714287
+              },
+              "comparableCounts": {
+                "known": 141,
+                "unknown": 0,
+                "min": 3,
+                "median": 8,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 28,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.19858156028368795,
+                "unknown": 0
+              }
+            },
+            "right": {
+              "eligibleTargets": 141,
+              "invalidTargetPrices": 0,
+              "estimated": 141,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 122687.97163120571,
+                "medianAbsoluteErrorDollars": 60611,
+                "mapePct": 15.952250219803028,
+                "medianAbsolutePercentageErrorPct": 11.012820512820513,
+                "rmseDollars": 226161.07101192823,
+                "signedBiasDollars": -3227.460992907801
+              },
+              "ranges": {
+                "evaluated": 141,
+                "unavailable": 0,
+                "coverageRate": 0.3191489361702128,
+                "belowRate": 0.2978723404255319,
+                "aboveRate": 0.3829787234042553,
+                "averageWidthDollars": 118996.51063829793,
+                "medianWidthDollars": 77387,
+                "averageRelativeWidth": 0.16730749447473087,
+                "medianRelativeWidth": 0.13766344827586208
+              },
+              "comparableCounts": {
+                "known": 141,
+                "unknown": 0,
+                "min": 3,
+                "median": 7,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 34,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.24113475177304963,
+                "unknown": 0
+              }
+            },
+            "deltaRightMinusLeft": {
+              "maeDollars": 3166.0851063829905,
+              "mapePct": 0.6938872820143729,
+              "signedBiasDollars": 5254.624113475178,
+              "rangeCoverageRate": -0.035460992907801414,
+              "averageWidthDollars": 2139.3475177305518
+            },
+            "ownPopulationCoverageDelta": -0.013157894736842035,
+            "bootstrap": {
+              "repetitions": 500,
+              "seed": 90210,
+              "performed": 500,
+              "unit": "parcel cluster (all common transactions of the sampled parcel)",
+              "percentile": [
+                2.5,
+                97.5
+              ],
+              "intervals": {
+                "maeDollars": {
+                  "low": -9614.119794129718,
+                  "high": 15121.359081263534
+                },
+                "mapePct": {
+                  "low": -0.6535047221651141,
+                  "high": 1.9822283634154476
+                },
+                "signedBiasDollars": {
+                  "low": -8368.68020962733,
+                  "high": 20462.387348313427
+                }
+              },
+              "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+            }
+          },
+          {
+            "stratum": "unrecorded",
+            "commonEstimatedTargets": 121,
+            "commonParcels": 118,
+            "left": {
+              "eligibleTargets": 121,
+              "invalidTargetPrices": 0,
+              "estimated": 121,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 202978.90082644625,
+                "medianAbsoluteErrorDollars": 103461,
+                "mapePct": 103.06276445343835,
+                "medianAbsolutePercentageErrorPct": 13.990060606060606,
+                "rmseDollars": 325473.399148605,
+                "signedBiasDollars": -50703.54545454546
+              },
+              "ranges": {
+                "evaluated": 121,
+                "unavailable": 0,
+                "coverageRate": 0.2231404958677686,
+                "belowRate": 0.2727272727272727,
+                "aboveRate": 0.5041322314049587,
+                "averageWidthDollars": 106327.8842975207,
+                "medianWidthDollars": 63584,
+                "averageRelativeWidth": 0.23174553423149113,
+                "medianRelativeWidth": 0.09869145728643217
+              },
+              "comparableCounts": {
+                "known": 121,
+                "unknown": 0,
+                "min": 3,
+                "median": 5,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 45,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.371900826446281,
+                "unknown": 0
+              }
+            },
+            "right": {
+              "eligibleTargets": 121,
+              "invalidTargetPrices": 0,
+              "estimated": 121,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 202950.19834710742,
+                "medianAbsoluteErrorDollars": 104702,
+                "mapePct": 106.64987533213792,
+                "medianAbsolutePercentageErrorPct": 16.750204081632653,
+                "rmseDollars": 320790.382956568,
+                "signedBiasDollars": -37605.78512396696
+              },
+              "ranges": {
+                "evaluated": 121,
+                "unavailable": 0,
+                "coverageRate": 0.256198347107438,
+                "belowRate": 0.24793388429752067,
+                "aboveRate": 0.49586776859504134,
+                "averageWidthDollars": 109731.74380165288,
+                "medianWidthDollars": 62614,
+                "averageRelativeWidth": 0.22840769204112016,
+                "medianRelativeWidth": 0.10082540983606557
+              },
+              "comparableCounts": {
+                "known": 121,
+                "unknown": 0,
+                "min": 3,
+                "median": 5,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 46,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.38016528925619836,
+                "unknown": 0
+              }
+            },
+            "deltaRightMinusLeft": {
+              "maeDollars": -28.70247933882638,
+              "mapePct": 3.5871108786995762,
+              "signedBiasDollars": 13097.760330578501,
+              "rangeCoverageRate": 0.033057851239669395,
+              "averageWidthDollars": 3403.8595041321823
+            },
+            "ownPopulationCoverageDelta": -0.02941176470588236,
+            "bootstrap": {
+              "repetitions": 500,
+              "seed": 90210,
+              "performed": 500,
+              "unit": "parcel cluster (all common transactions of the sampled parcel)",
+              "percentile": [
+                2.5,
+                97.5
+              ],
+              "intervals": {
+                "maeDollars": {
+                  "low": -12246.527217742023,
+                  "high": 9813.165087853264
+                },
+                "mapePct": {
+                  "low": -0.5915792540966377,
+                  "high": 11.180604760613349
+                },
+                "signedBiasDollars": {
+                  "low": 1640.025998760131,
+                  "high": 25058.858404471554
+                }
+              },
+              "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+            }
+          },
+          {
+            "stratum": "invalid-year",
+            "commonEstimatedTargets": 0,
+            "commonParcels": 0,
+            "left": {
+              "eligibleTargets": 0,
+              "invalidTargetPrices": 0,
+              "estimated": 0,
+              "abstained": 0,
+              "coverageRate": null,
+              "abstentionRate": null,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": null,
+                "medianAbsoluteErrorDollars": null,
+                "mapePct": null,
+                "medianAbsolutePercentageErrorPct": null,
+                "rmseDollars": null,
+                "signedBiasDollars": null
+              },
+              "ranges": {
+                "evaluated": 0,
+                "unavailable": 0,
+                "coverageRate": null,
+                "belowRate": null,
+                "aboveRate": null,
+                "averageWidthDollars": null,
+                "medianWidthDollars": null,
+                "averageRelativeWidth": null,
+                "medianRelativeWidth": null
+              },
+              "comparableCounts": {
+                "known": 0,
+                "unknown": 0,
+                "min": null,
+                "median": null,
+                "p90": null,
+                "max": null
+              },
+              "widening": {
+                "estimatedWithWidening": 0,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": null,
+                "unknown": 0
+              }
+            },
+            "right": {
+              "eligibleTargets": 0,
+              "invalidTargetPrices": 0,
+              "estimated": 0,
+              "abstained": 0,
+              "coverageRate": null,
+              "abstentionRate": null,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": null,
+                "medianAbsoluteErrorDollars": null,
+                "mapePct": null,
+                "medianAbsolutePercentageErrorPct": null,
+                "rmseDollars": null,
+                "signedBiasDollars": null
+              },
+              "ranges": {
+                "evaluated": 0,
+                "unavailable": 0,
+                "coverageRate": null,
+                "belowRate": null,
+                "aboveRate": null,
+                "averageWidthDollars": null,
+                "medianWidthDollars": null,
+                "averageRelativeWidth": null,
+                "medianRelativeWidth": null
+              },
+              "comparableCounts": {
+                "known": 0,
+                "unknown": 0,
+                "min": null,
+                "median": null,
+                "p90": null,
+                "max": null
+              },
+              "widening": {
+                "estimatedWithWidening": 0,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": null,
+                "unknown": 0
+              }
+            },
+            "deltaRightMinusLeft": {
+              "maeDollars": null,
+              "mapePct": null,
+              "signedBiasDollars": null,
+              "rangeCoverageRate": null,
+              "averageWidthDollars": null
+            },
+            "ownPopulationCoverageDelta": null,
+            "bootstrap": {
+              "repetitions": 500,
+              "seed": 90210,
+              "performed": 0,
+              "unit": "parcel cluster (all common transactions of the sampled parcel)",
+              "percentile": [
+                2.5,
+                97.5
+              ],
+              "intervals": {
+                "maeDollars": null,
+                "mapePct": null,
+                "signedBiasDollars": null
+              },
+              "limitation": "Unavailable: fewer than two paired parcels or bootstrap disabled."
+            }
+          }
+        ],
+        "conservative": {
+          "commonEstimatedTargets": 262,
+          "commonParcels": 252,
+          "left": {
+            "eligibleTargets": 262,
+            "invalidTargetPrices": 0,
+            "estimated": 262,
+            "abstained": 0,
+            "coverageRate": 1,
+            "abstentionRate": 0,
+            "abstentionReasons": {},
+            "accuracy": {
+              "maeDollars": 158065.01145038157,
+              "medianAbsoluteErrorDollars": 62099.5,
+              "mapePct": 55.80925066066502,
+              "medianAbsolutePercentageErrorPct": 10.424704729233031,
+              "rmseDollars": 280030.7104851957,
+              "signedBiasDollars": -27981.309160305344
+            },
+            "ranges": {
+              "evaluated": 262,
+              "unavailable": 0,
+              "coverageRate": 0.29389312977099236,
+              "belowRate": 0.27099236641221375,
+              "aboveRate": 0.4351145038167939,
+              "averageWidthDollars": 111994.40458015265,
+              "medianWidthDollars": 64576.5,
+              "averageRelativeWidth": 0.19546650450101816,
+              "medianRelativeWidth": 0.11634482517482517
+            },
+            "comparableCounts": {
+              "known": 262,
+              "unknown": 0,
+              "min": 3,
+              "median": 7,
+              "p90": 8,
+              "max": 8
+            },
+            "widening": {
+              "estimatedWithWidening": 73,
+              "abstentionsAfterWidening": 0,
+              "estimatedWideningRate": 0.2786259541984733,
+              "unknown": 0
+            }
+          },
+          "right": {
+            "eligibleTargets": 262,
+            "invalidTargetPrices": 0,
+            "estimated": 262,
+            "abstained": 0,
+            "coverageRate": 1,
+            "abstentionRate": 0,
+            "abstentionReasons": {},
+            "accuracy": {
+              "maeDollars": 159755.64122137395,
+              "medianAbsoluteErrorDollars": 65869,
+              "mapePct": 57.839321359469174,
+              "medianAbsolutePercentageErrorPct": 11.898936122357174,
+              "rmseDollars": 273956.5065587981,
+              "signedBiasDollars": -19104.473282442745
+            },
+            "ranges": {
+              "evaluated": 262,
+              "unavailable": 0,
+              "coverageRate": 0.2900763358778626,
+              "belowRate": 0.2748091603053435,
+              "aboveRate": 0.4351145038167939,
+              "averageWidthDollars": 114717.74427480921,
+              "medianWidthDollars": 69861,
+              "averageRelativeWidth": 0.19552552464852135,
+              "medianRelativeWidth": 0.11185884634536258
+            },
+            "comparableCounts": {
+              "known": 262,
+              "unknown": 0,
+              "min": 3,
+              "median": 6,
+              "p90": 8,
+              "max": 8
+            },
+            "widening": {
+              "estimatedWithWidening": 80,
+              "abstentionsAfterWidening": 0,
+              "estimatedWideningRate": 0.3053435114503817,
+              "unknown": 0
+            }
+          },
+          "deltaRightMinusLeft": {
+            "maeDollars": 1690.629770992382,
+            "mapePct": 2.0300706988041526,
+            "signedBiasDollars": 8876.835877862599,
+            "rangeCoverageRate": -0.0038167938931297773,
+            "averageWidthDollars": 2723.3396946565626
+          },
+          "ownPopulationCoverageDelta": -0.02083333333333337,
+          "bootstrap": {
+            "repetitions": 500,
+            "seed": 90210,
+            "performed": 500,
+            "unit": "parcel cluster (all common transactions of the sampled parcel)",
+            "percentile": [
+              2.5,
+              97.5
+            ],
+            "intervals": {
+              "maeDollars": {
+                "low": -8315.742772689046,
+                "high": 9773.80481134828
+              },
+              "mapePct": {
+                "low": -0.2731582880351833,
+                "high": 5.47399991292319
+              },
+              "signedBiasDollars": {
+                "low": -447.6346247725564,
+                "high": 19541.39618564801
+              }
+            },
+            "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+          }
+        }
+      }
+    },
+    {
+      "leftMethod": "production-auto",
+      "rightMethod": "production-auto.remodel-masked",
+      "commonEstimatedTargets": 313,
+      "commonParcels": 301,
+      "left": {
+        "eligibleTargets": 313,
+        "invalidTargetPrices": 0,
+        "estimated": 313,
+        "abstained": 0,
+        "coverageRate": 1,
+        "abstentionRate": 0,
+        "abstentionReasons": {},
+        "accuracy": {
+          "maeDollars": 153663.35463258778,
+          "medianAbsoluteErrorDollars": 65712,
+          "mapePct": 49.67871651069687,
+          "medianAbsolutePercentageErrorPct": 10.795382395382395,
+          "rmseDollars": 267729.9375255909,
+          "signedBiasDollars": -15053.840255591069
+        },
+        "ranges": {
+          "evaluated": 313,
+          "unavailable": 0,
+          "coverageRate": 0.3003194888178914,
+          "belowRate": 0.2939297124600639,
+          "aboveRate": 0.4057507987220447,
+          "averageWidthDollars": 114523.54952076671,
+          "medianWidthDollars": 67083,
+          "averageRelativeWidth": 0.19223805064999913,
+          "medianRelativeWidth": 0.11988041237113402
+        },
+        "comparableCounts": {
+          "known": 313,
+          "unknown": 0,
+          "min": 3,
+          "median": 7,
+          "p90": 8,
+          "max": 8
+        },
+        "widening": {
+          "estimatedWithWidening": 88,
+          "abstentionsAfterWidening": 0,
+          "estimatedWideningRate": 0.28115015974440893,
+          "unknown": 0
+        }
+      },
+      "right": {
+        "eligibleTargets": 313,
+        "invalidTargetPrices": 0,
+        "estimated": 313,
+        "abstained": 0,
+        "coverageRate": 1,
+        "abstentionRate": 0,
+        "abstentionReasons": {},
+        "accuracy": {
+          "maeDollars": 155081.92012779549,
+          "medianAbsoluteErrorDollars": 69644,
+          "mapePct": 49.80295863059363,
+          "medianAbsolutePercentageErrorPct": 11.487781350482315,
+          "rmseDollars": 267586.44866459456,
+          "signedBiasDollars": -22803.99680511183
+        },
+        "ranges": {
+          "evaluated": 313,
+          "unavailable": 0,
+          "coverageRate": 0.29073482428115016,
+          "belowRate": 0.26517571884984026,
+          "aboveRate": 0.4440894568690096,
+          "averageWidthDollars": 112200.73482428107,
+          "medianWidthDollars": 63486,
+          "averageRelativeWidth": 0.187314520111711,
+          "medianRelativeWidth": 0.11344417475728155
+        },
+        "comparableCounts": {
+          "known": 313,
+          "unknown": 0,
+          "min": 3,
+          "median": 7,
+          "p90": 8,
+          "max": 8
+        },
+        "widening": {
+          "estimatedWithWidening": 88,
+          "abstentionsAfterWidening": 0,
+          "estimatedWideningRate": 0.28115015974440893,
+          "unknown": 0
+        }
+      },
+      "deltaRightMinusLeft": {
+        "maeDollars": 1418.565495207702,
+        "mapePct": 0.12424211989675626,
+        "signedBiasDollars": -7750.1565495207615,
+        "rangeCoverageRate": -0.009584664536741228,
+        "averageWidthDollars": -2322.8146964856423
+      },
+      "ownPopulationCoverageDelta": 0,
+      "bootstrap": {
+        "repetitions": 500,
+        "seed": 90210,
+        "performed": 500,
+        "unit": "parcel cluster (all common transactions of the sampled parcel)",
+        "percentile": [
+          2.5,
+          97.5
+        ],
+        "intervals": {
+          "maeDollars": {
+            "low": -1661.6128709753266,
+            "high": 4740.111439824113
+          },
+          "mapePct": {
+            "low": -0.4737523769655899,
+            "high": 0.7172870682031762
+          },
+          "signedBiasDollars": {
+            "low": -11606.873521574635,
+            "high": -4022.7924841772224
+          }
+        },
+        "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+      },
+      "remodelCohorts": {
+        "byStratum": [
+          {
+            "stratum": "at-or-after-cutoff",
+            "commonEstimatedTargets": 45,
+            "commonParcels": 45,
+            "left": {
+              "eligibleTargets": 45,
+              "invalidTargetPrices": 0,
+              "estimated": 45,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 117092.24444444444,
+                "medianAbsoluteErrorDollars": 77937,
+                "mapePct": 17.08062011351839,
+                "medianAbsolutePercentageErrorPct": 10.87296551724138,
+                "rmseDollars": 178483.7499492134,
+                "signedBiasDollars": 54128.6888888889
+              },
+              "ranges": {
+                "evaluated": 45,
+                "unavailable": 0,
+                "coverageRate": 0.35555555555555557,
+                "belowRate": 0.4222222222222222,
+                "aboveRate": 0.2222222222222222,
+                "averageWidthDollars": 126284.26666666662,
+                "medianWidthDollars": 85657,
+                "averageRelativeWidth": 0.17907027718757546,
+                "medianRelativeWidth": 0.14425894378194207
+              },
+              "comparableCounts": {
+                "known": 45,
+                "unknown": 0,
+                "min": 3,
+                "median": 7,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 9,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.2,
+                "unknown": 0
+              }
+            },
+            "right": {
+              "eligibleTargets": 45,
+              "invalidTargetPrices": 0,
+              "estimated": 45,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 124973.48888888888,
+                "medianAbsoluteErrorDollars": 109745,
+                "mapePct": 17.507960244973226,
+                "medianAbsolutePercentageErrorPct": 15.863724137931035,
+                "rmseDollars": 179382.19182361566,
+                "signedBiasDollars": -12758.555555555562
+              },
+              "ranges": {
+                "evaluated": 45,
+                "unavailable": 0,
+                "coverageRate": 0.3333333333333333,
+                "belowRate": 0.15555555555555556,
+                "aboveRate": 0.5111111111111111,
+                "averageWidthDollars": 113159.35555555554,
+                "medianWidthDollars": 69808,
+                "averageRelativeWidth": 0.1553940182151716,
+                "medianRelativeWidth": 0.1206625
+              },
+              "comparableCounts": {
+                "known": 45,
+                "unknown": 0,
+                "min": 3,
+                "median": 7,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 9,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.2,
+                "unknown": 0
+              }
+            },
+            "deltaRightMinusLeft": {
+              "maeDollars": 7881.244444444441,
+              "mapePct": 0.4273401314548373,
+              "signedBiasDollars": -66887.24444444446,
+              "rangeCoverageRate": -0.022222222222222254,
+              "averageWidthDollars": -13124.911111111083
+            },
+            "ownPopulationCoverageDelta": 0,
+            "bootstrap": {
+              "repetitions": 500,
+              "seed": 90210,
+              "performed": 500,
+              "unit": "parcel cluster (all common transactions of the sampled parcel)",
+              "percentile": [
+                2.5,
+                97.5
+              ],
+              "intervals": {
+                "maeDollars": {
+                  "low": -13362.329444444382,
+                  "high": 28408.88944444446
+                },
+                "mapePct": {
+                  "low": -3.8108595279688684,
+                  "high": 4.4315861598669315
+                },
+                "signedBiasDollars": {
+                  "low": -83413,
+                  "high": -52046.401666666694
+                }
+              },
+              "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+            }
+          },
+          {
+            "stratum": "before-cutoff",
+            "commonEstimatedTargets": 143,
+            "commonParcels": 136,
+            "left": {
+              "eligibleTargets": 143,
+              "invalidTargetPrices": 0,
+              "estimated": 143,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 121405.2727272728,
+                "medianAbsoluteErrorDollars": 53651,
+                "mapePct": 15.27424715030423,
+                "medianAbsolutePercentageErrorPct": 8.878266494178526,
+                "rmseDollars": 236046.2243539943,
+                "signedBiasDollars": -5068.447552447545
+              },
+              "ranges": {
+                "evaluated": 143,
+                "unavailable": 0,
+                "coverageRate": 0.35664335664335667,
+                "belowRate": 0.2727272727272727,
+                "aboveRate": 0.3706293706293706,
+                "averageWidthDollars": 117506.44755244757,
+                "medianWidthDollars": 75709,
+                "averageRelativeWidth": 0.16360686887069031,
+                "medianRelativeWidth": 0.13371714285714287
+              },
+              "comparableCounts": {
+                "known": 143,
+                "unknown": 0,
+                "min": 3,
+                "median": 7,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 30,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.2097902097902098,
+                "unknown": 0
+              }
+            },
+            "right": {
+              "eligibleTargets": 143,
+              "invalidTargetPrices": 0,
+              "estimated": 143,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 122625.97902097907,
+                "medianAbsoluteErrorDollars": 54444,
+                "mapePct": 15.429548832054339,
+                "medianAbsolutePercentageErrorPct": 9.374315789473684,
+                "rmseDollars": 236809.44180771115,
+                "signedBiasDollars": -1760.7062937062924
+              },
+              "ranges": {
+                "evaluated": 143,
+                "unavailable": 0,
+                "coverageRate": 0.34965034965034963,
+                "belowRate": 0.2867132867132867,
+                "aboveRate": 0.36363636363636365,
+                "averageWidthDollars": 116169.6573426574,
+                "medianWidthDollars": 71649,
+                "averageRelativeWidth": 0.16063900095750164,
+                "medianRelativeWidth": 0.1348192
+              },
+              "comparableCounts": {
+                "known": 143,
+                "unknown": 0,
+                "min": 3,
+                "median": 7,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 30,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.2097902097902098,
+                "unknown": 0
+              }
+            },
+            "deltaRightMinusLeft": {
+              "maeDollars": 1220.7062937062728,
+              "mapePct": 0.1553016817501085,
+              "signedBiasDollars": 3307.7412587412523,
+              "rangeCoverageRate": -0.006993006993007034,
+              "averageWidthDollars": -1336.7902097901679
+            },
+            "ownPopulationCoverageDelta": 0,
+            "bootstrap": {
+              "repetitions": 500,
+              "seed": 90210,
+              "performed": 500,
+              "unit": "parcel cluster (all common transactions of the sampled parcel)",
+              "percentile": [
+                2.5,
+                97.5
+              ],
+              "intervals": {
+                "maeDollars": {
+                  "low": -597.0131315725514,
+                  "high": 4358.745845588226
+                },
+                "mapePct": {
+                  "low": -0.09578590875070407,
+                  "high": 0.5441520117311693
+                },
+                "signedBiasDollars": {
+                  "low": 1208.526002914034,
+                  "high": 6867.582234088927
+                }
+              },
+              "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+            }
+          },
+          {
+            "stratum": "unrecorded",
+            "commonEstimatedTargets": 125,
+            "commonParcels": 121,
+            "left": {
+              "eligibleTargets": 125,
+              "invalidTargetPrices": 0,
+              "estimated": 125,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 203732.19999999995,
+                "medianAbsoluteErrorDollars": 111012,
+                "mapePct": 100.77274416197027,
+                "medianAbsolutePercentageErrorPct": 14.718618552136373,
+                "rmseDollars": 322917.1846488569,
+                "signedBiasDollars": -51382.840000000004
+              },
+              "ranges": {
+                "evaluated": 125,
+                "unavailable": 0,
+                "coverageRate": 0.216,
+                "belowRate": 0.272,
+                "aboveRate": 0.512,
+                "averageWidthDollars": 106877.25599999998,
+                "medianWidthDollars": 63584,
+                "averageRelativeWidth": 0.22973252105200093,
+                "medianRelativeWidth": 0.09300810810810811
+              },
+              "comparableCounts": {
+                "known": 125,
+                "unknown": 0,
+                "min": 3,
+                "median": 5,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 49,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.392,
+                "unknown": 0
+              }
+            },
+            "right": {
+              "eligibleTargets": 125,
+              "invalidTargetPrices": 0,
+              "estimated": 125,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 203050.552,
+                "medianAbsoluteErrorDollars": 111012,
+                "mapePct": 100.75233885894605,
+                "medianAbsolutePercentageErrorPct": 14.718618552136373,
+                "rmseDollars": 321798.9482835889,
+                "signedBiasDollars": -50493.87999999998
+              },
+              "ranges": {
+                "evaluated": 125,
+                "unavailable": 0,
+                "coverageRate": 0.208,
+                "belowRate": 0.28,
+                "aboveRate": 0.512,
+                "averageWidthDollars": 107315.18399999996,
+                "medianWidthDollars": 62795,
+                "averageRelativeWidth": 0.22932269470688074,
+                "medianRelativeWidth": 0.09640638481449526
+              },
+              "comparableCounts": {
+                "known": 125,
+                "unknown": 0,
+                "min": 3,
+                "median": 5,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 49,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.392,
+                "unknown": 0
+              }
+            },
+            "deltaRightMinusLeft": {
+              "maeDollars": -681.6479999999574,
+              "mapePct": -0.02040530302421928,
+              "signedBiasDollars": 888.960000000021,
+              "rangeCoverageRate": -0.008000000000000007,
+              "averageWidthDollars": 437.92799999998533
+            },
+            "ownPopulationCoverageDelta": 0,
+            "bootstrap": {
+              "repetitions": 500,
+              "seed": 90210,
+              "performed": 500,
+              "unit": "parcel cluster (all common transactions of the sampled parcel)",
+              "percentile": [
+                2.5,
+                97.5
+              ],
+              "intervals": {
+                "maeDollars": {
+                  "low": -1323.2578680767415,
+                  "high": 73.78665364586914
+                },
+                "mapePct": {
+                  "low": -0.12276527224262504,
+                  "high": 0.12745633647506063
+                },
+                "signedBiasDollars": {
+                  "low": 134.67897135416698,
+                  "high": 1541.117162903224
+                }
+              },
+              "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+            }
+          },
+          {
+            "stratum": "invalid-year",
+            "commonEstimatedTargets": 0,
+            "commonParcels": 0,
+            "left": {
+              "eligibleTargets": 0,
+              "invalidTargetPrices": 0,
+              "estimated": 0,
+              "abstained": 0,
+              "coverageRate": null,
+              "abstentionRate": null,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": null,
+                "medianAbsoluteErrorDollars": null,
+                "mapePct": null,
+                "medianAbsolutePercentageErrorPct": null,
+                "rmseDollars": null,
+                "signedBiasDollars": null
+              },
+              "ranges": {
+                "evaluated": 0,
+                "unavailable": 0,
+                "coverageRate": null,
+                "belowRate": null,
+                "aboveRate": null,
+                "averageWidthDollars": null,
+                "medianWidthDollars": null,
+                "averageRelativeWidth": null,
+                "medianRelativeWidth": null
+              },
+              "comparableCounts": {
+                "known": 0,
+                "unknown": 0,
+                "min": null,
+                "median": null,
+                "p90": null,
+                "max": null
+              },
+              "widening": {
+                "estimatedWithWidening": 0,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": null,
+                "unknown": 0
+              }
+            },
+            "right": {
+              "eligibleTargets": 0,
+              "invalidTargetPrices": 0,
+              "estimated": 0,
+              "abstained": 0,
+              "coverageRate": null,
+              "abstentionRate": null,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": null,
+                "medianAbsoluteErrorDollars": null,
+                "mapePct": null,
+                "medianAbsolutePercentageErrorPct": null,
+                "rmseDollars": null,
+                "signedBiasDollars": null
+              },
+              "ranges": {
+                "evaluated": 0,
+                "unavailable": 0,
+                "coverageRate": null,
+                "belowRate": null,
+                "aboveRate": null,
+                "averageWidthDollars": null,
+                "medianWidthDollars": null,
+                "averageRelativeWidth": null,
+                "medianRelativeWidth": null
+              },
+              "comparableCounts": {
+                "known": 0,
+                "unknown": 0,
+                "min": null,
+                "median": null,
+                "p90": null,
+                "max": null
+              },
+              "widening": {
+                "estimatedWithWidening": 0,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": null,
+                "unknown": 0
+              }
+            },
+            "deltaRightMinusLeft": {
+              "maeDollars": null,
+              "mapePct": null,
+              "signedBiasDollars": null,
+              "rangeCoverageRate": null,
+              "averageWidthDollars": null
+            },
+            "ownPopulationCoverageDelta": null,
+            "bootstrap": {
+              "repetitions": 500,
+              "seed": 90210,
+              "performed": 0,
+              "unit": "parcel cluster (all common transactions of the sampled parcel)",
+              "percentile": [
+                2.5,
+                97.5
+              ],
+              "intervals": {
+                "maeDollars": null,
+                "mapePct": null,
+                "signedBiasDollars": null
+              },
+              "limitation": "Unavailable: fewer than two paired parcels or bootstrap disabled."
+            }
+          }
+        ],
+        "conservative": {
+          "commonEstimatedTargets": 268,
+          "commonParcels": 257,
+          "left": {
+            "eligibleTargets": 268,
+            "invalidTargetPrices": 0,
+            "estimated": 268,
+            "abstained": 0,
+            "coverageRate": 1,
+            "abstentionRate": 0,
+            "abstentionReasons": {},
+            "accuracy": {
+              "maeDollars": 159804.02611940305,
+              "medianAbsoluteErrorDollars": 63393,
+              "mapePct": 55.15227747290972,
+              "medianAbsolutePercentageErrorPct": 10.75777453102453,
+              "rmseDollars": 279939.27101446164,
+              "signedBiasDollars": -26670.309701492515
+            },
+            "ranges": {
+              "evaluated": 268,
+              "unavailable": 0,
+              "coverageRate": 0.291044776119403,
+              "belowRate": 0.27238805970149255,
+              "aboveRate": 0.43656716417910446,
+              "averageWidthDollars": 112548.80223880595,
+              "medianWidthDollars": 64358,
+              "averageRelativeWidth": 0.19444905738809282,
+              "medianRelativeWidth": 0.1159224653312789
+            },
+            "comparableCounts": {
+              "known": 268,
+              "unknown": 0,
+              "min": 3,
+              "median": 7,
+              "p90": 8,
+              "max": 8
+            },
+            "widening": {
+              "estimatedWithWidening": 79,
+              "abstentionsAfterWidening": 0,
+              "estimatedWideningRate": 0.2947761194029851,
+              "unknown": 0
+            }
+          },
+          "right": {
+            "eligibleTargets": 268,
+            "invalidTargetPrices": 0,
+            "estimated": 268,
+            "abstained": 0,
+            "coverageRate": 1,
+            "abstentionRate": 0,
+            "abstentionReasons": {},
+            "accuracy": {
+              "maeDollars": 160137.4402985073,
+              "medianAbsoluteErrorDollars": 64440,
+              "mapePct": 55.22562626997021,
+              "medianAbsolutePercentageErrorPct": 10.952688725490198,
+              "rmseDollars": 279682.4970032983,
+              "signedBiasDollars": -24490.73134328362
+            },
+            "ranges": {
+              "evaluated": 268,
+              "unavailable": 0,
+              "coverageRate": 0.2835820895522388,
+              "belowRate": 0.2835820895522388,
+              "aboveRate": 0.43283582089552236,
+              "averageWidthDollars": 112039.77238805965,
+              "medianWidthDollars": 63448,
+              "averageRelativeWidth": 0.19267430587792103,
+              "medianRelativeWidth": 0.11165412355897134
+            },
+            "comparableCounts": {
+              "known": 268,
+              "unknown": 0,
+              "min": 3,
+              "median": 7,
+              "p90": 8,
+              "max": 8
+            },
+            "widening": {
+              "estimatedWithWidening": 79,
+              "abstentionsAfterWidening": 0,
+              "estimatedWideningRate": 0.2947761194029851,
+              "unknown": 0
+            }
+          },
+          "deltaRightMinusLeft": {
+            "maeDollars": 333.4141791042639,
+            "mapePct": 0.0733487970604969,
+            "signedBiasDollars": 2179.578358208895,
+            "rangeCoverageRate": -0.007462686567164201,
+            "averageWidthDollars": -509.02985074630124
+          },
+          "ownPopulationCoverageDelta": 0,
+          "bootstrap": {
+            "repetitions": 500,
+            "seed": 90210,
+            "performed": 500,
+            "unit": "parcel cluster (all common transactions of the sampled parcel)",
+            "percentile": [
+              2.5,
+              97.5
+            ],
+            "intervals": {
+              "maeDollars": {
+                "low": -717.5123574969867,
+                "high": 2072.237126095711
+              },
+              "mapePct": {
+                "low": -0.07850811292541175,
+                "high": 0.29086280062021197
+              },
+              "signedBiasDollars": {
+                "low": 1033.4788254265447,
+                "high": 3936.417964703353
+              }
+            },
+            "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+          }
+        }
+      }
+    },
+    {
+      "leftMethod": "area-pool-20pct",
+      "rightMethod": "production-auto.remodel-masked",
+      "commonEstimatedTargets": 305,
+      "commonParcels": 294,
+      "left": {
+        "eligibleTargets": 305,
+        "invalidTargetPrices": 0,
+        "estimated": 305,
+        "abstained": 0,
+        "coverageRate": 1,
+        "abstentionRate": 0,
+        "abstentionReasons": {},
+        "accuracy": {
+          "maeDollars": 154062.20327868854,
+          "medianAbsoluteErrorDollars": 68336,
+          "mapePct": 52.22744067931076,
+          "medianAbsolutePercentageErrorPct": 12.163789473684211,
+          "rmseDollars": 262088.5808233544,
+          "signedBiasDollars": -9954.222950819663
+        },
+        "ranges": {
+          "evaluated": 305,
+          "unavailable": 0,
+          "coverageRate": 0.28524590163934427,
+          "belowRate": 0.2983606557377049,
+          "aboveRate": 0.4163934426229508,
+          "averageWidthDollars": 113552.81311475413,
+          "medianWidthDollars": 73583,
+          "averageRelativeWidth": 0.190278299390956,
+          "medianRelativeWidth": 0.11997
+        },
+        "comparableCounts": {
+          "known": 305,
+          "unknown": 0,
+          "min": 3,
+          "median": 6,
+          "p90": 8,
+          "max": 8
+        },
+        "widening": {
+          "estimatedWithWidening": 91,
+          "abstentionsAfterWidening": 0,
+          "estimatedWideningRate": 0.2983606557377049,
+          "unknown": 0
+        }
+      },
+      "right": {
+        "eligibleTargets": 305,
+        "invalidTargetPrices": 0,
+        "estimated": 305,
+        "abstained": 0,
+        "coverageRate": 1,
+        "abstentionRate": 0,
+        "abstentionReasons": {},
+        "accuracy": {
+          "maeDollars": 153625.4885245901,
+          "medianAbsoluteErrorDollars": 67150,
+          "mapePct": 50.48564747732612,
+          "medianAbsolutePercentageErrorPct": 11.258068965517241,
+          "rmseDollars": 268028.92606706155,
+          "signedBiasDollars": -24981.89508196721
+        },
+        "ranges": {
+          "evaluated": 305,
+          "unavailable": 0,
+          "coverageRate": 0.28852459016393445,
+          "belowRate": 0.26557377049180325,
+          "aboveRate": 0.4459016393442623,
+          "averageWidthDollars": 110091.80327868857,
+          "medianWidthDollars": 63486,
+          "averageRelativeWidth": 0.1867441790276779,
+          "medianRelativeWidth": 0.11344417475728155
+        },
+        "comparableCounts": {
+          "known": 305,
+          "unknown": 0,
+          "min": 3,
+          "median": 7,
+          "p90": 8,
+          "max": 8
+        },
+        "widening": {
+          "estimatedWithWidening": 80,
+          "abstentionsAfterWidening": 0,
+          "estimatedWideningRate": 0.26229508196721313,
+          "unknown": 0
+        }
+      },
+      "deltaRightMinusLeft": {
+        "maeDollars": -436.71475409844425,
+        "mapePct": -1.7417932019846418,
+        "signedBiasDollars": -15027.672131147547,
+        "rangeCoverageRate": 0.0032786885245901787,
+        "averageWidthDollars": -3461.009836065554
+      },
+      "ownPopulationCoverageDelta": 0.023880597014925398,
+      "bootstrap": {
+        "repetitions": 500,
+        "seed": 90210,
+        "performed": 500,
+        "unit": "parcel cluster (all common transactions of the sampled parcel)",
+        "percentile": [
+          2.5,
+          97.5
+        ],
+        "intervals": {
+          "maeDollars": {
+            "low": -8148.98918625705,
+            "high": 7415.4834134615385
+          },
+          "mapePct": {
+            "low": -4.89445897109556,
+            "high": 0.24941184776921785
+          },
+          "signedBiasDollars": {
+            "low": -25174.6766337571,
+            "high": -6525.9312261904915
+          }
+        },
+        "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+      },
+      "remodelCohorts": {
+        "byStratum": [
+          {
+            "stratum": "at-or-after-cutoff",
+            "commonEstimatedTargets": 43,
+            "commonParcels": 43,
+            "left": {
+              "eligibleTargets": 43,
+              "invalidTargetPrices": 0,
+              "estimated": 43,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 119371.95348837209,
+                "medianAbsoluteErrorDollars": 85260,
+                "mapePct": 18.034121186252612,
+                "medianAbsolutePercentageErrorPct": 13.030301640937706,
+                "rmseDollars": 172997.6138485798,
+                "signedBiasDollars": 45798.46511627907
+              },
+              "ranges": {
+                "evaluated": 43,
+                "unavailable": 0,
+                "coverageRate": 0.2558139534883721,
+                "belowRate": 0.4418604651162791,
+                "aboveRate": 0.3023255813953488,
+                "averageWidthDollars": 106454.86046511626,
+                "medianWidthDollars": 85733,
+                "averageRelativeWidth": 0.1583068338681163,
+                "medianRelativeWidth": 0.1493843137254902
+              },
+              "comparableCounts": {
+                "known": 43,
+                "unknown": 0,
+                "min": 3,
+                "median": 7,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 11,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.2558139534883721,
+                "unknown": 0
+              }
+            },
+            "right": {
+              "eligibleTargets": 43,
+              "invalidTargetPrices": 0,
+              "estimated": 43,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 124172.39534883724,
+                "medianAbsoluteErrorDollars": 109745,
+                "mapePct": 17.548645208556174,
+                "medianAbsolutePercentageErrorPct": 15.863724137931035,
+                "rmseDollars": 180428.99038415783,
+                "signedBiasDollars": -19965.790697674427
+              },
+              "ranges": {
+                "evaluated": 43,
+                "unavailable": 0,
+                "coverageRate": 0.3023255813953488,
+                "belowRate": 0.16279069767441862,
+                "aboveRate": 0.5348837209302325,
+                "averageWidthDollars": 101656.11627906974,
+                "medianWidthDollars": 68552,
+                "averageRelativeWidth": 0.14464237334987654,
+                "medianRelativeWidth": 0.11837704918032788
+              },
+              "comparableCounts": {
+                "known": 43,
+                "unknown": 0,
+                "min": 3,
+                "median": 7,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 7,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.16279069767441862,
+                "unknown": 0
+              }
+            },
+            "deltaRightMinusLeft": {
+              "maeDollars": 4800.441860465144,
+              "mapePct": -0.4854759776964386,
+              "signedBiasDollars": -65764.2558139535,
+              "rangeCoverageRate": 0.046511627906976716,
+              "averageWidthDollars": -4798.744186046519
+            },
+            "ownPopulationCoverageDelta": 0.042553191489361764,
+            "bootstrap": {
+              "repetitions": 500,
+              "seed": 90210,
+              "performed": 500,
+              "unit": "parcel cluster (all common transactions of the sampled parcel)",
+              "percentile": [
+                2.5,
+                97.5
+              ],
+              "intervals": {
+                "maeDollars": {
+                  "low": -21474.728488372068,
+                  "high": 30746.840697674415
+                },
+                "mapePct": {
+                  "low": -5.015615898488222,
+                  "high": 3.2318834281336692
+                },
+                "signedBiasDollars": {
+                  "low": -92233.38430232558,
+                  "high": -36509.13023255814
+                }
+              },
+              "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+            }
+          },
+          {
+            "stratum": "before-cutoff",
+            "commonEstimatedTargets": 141,
+            "commonParcels": 134,
+            "left": {
+              "eligibleTargets": 141,
+              "invalidTargetPrices": 0,
+              "estimated": 141,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 122687.97163120571,
+                "medianAbsoluteErrorDollars": 60611,
+                "mapePct": 15.952250219803028,
+                "medianAbsolutePercentageErrorPct": 11.012820512820513,
+                "rmseDollars": 226161.07101192823,
+                "signedBiasDollars": -3227.460992907801
+              },
+              "ranges": {
+                "evaluated": 141,
+                "unavailable": 0,
+                "coverageRate": 0.3191489361702128,
+                "belowRate": 0.2978723404255319,
+                "aboveRate": 0.3829787234042553,
+                "averageWidthDollars": 118996.51063829793,
+                "medianWidthDollars": 77387,
+                "averageRelativeWidth": 0.16730749447473087,
+                "medianRelativeWidth": 0.13766344827586208
+              },
+              "comparableCounts": {
+                "known": 141,
+                "unknown": 0,
+                "min": 3,
+                "median": 7,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 34,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.24113475177304963,
+                "unknown": 0
+              }
+            },
+            "right": {
+              "eligibleTargets": 141,
+              "invalidTargetPrices": 0,
+              "estimated": 141,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 120781.65957446808,
+                "medianAbsoluteErrorDollars": 54444,
+                "mapePct": 15.418075782105253,
+                "medianAbsolutePercentageErrorPct": 9.374315789473684,
+                "rmseDollars": 234885.41454166835,
+                "signedBiasDollars": -5149.177304964539
+              },
+              "ranges": {
+                "evaluated": 141,
+                "unavailable": 0,
+                "coverageRate": 0.3475177304964539,
+                "belowRate": 0.28368794326241137,
+                "aboveRate": 0.36879432624113473,
+                "averageWidthDollars": 115504.77304964536,
+                "medianWidthDollars": 71649,
+                "averageRelativeWidth": 0.16132688399960607,
+                "medianRelativeWidth": 0.1348192
+              },
+              "comparableCounts": {
+                "known": 141,
+                "unknown": 0,
+                "min": 3,
+                "median": 8,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 28,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.19858156028368795,
+                "unknown": 0
+              }
+            },
+            "deltaRightMinusLeft": {
+              "maeDollars": -1906.3120567376318,
+              "mapePct": -0.5341744376977751,
+              "signedBiasDollars": -1921.716312056738,
+              "rangeCoverageRate": 0.02836879432624112,
+              "averageWidthDollars": -3491.7375886525697
+            },
+            "ownPopulationCoverageDelta": 0.013157894736842035,
+            "bootstrap": {
+              "repetitions": 500,
+              "seed": 90210,
+              "performed": 500,
+              "unit": "parcel cluster (all common transactions of the sampled parcel)",
+              "percentile": [
+                2.5,
+                97.5
+              ],
+              "intervals": {
+                "maeDollars": {
+                  "low": -13149.698797572715,
+                  "high": 10503.818825987837
+                },
+                "mapePct": {
+                  "low": -1.7484684920358997,
+                  "high": 0.7967778162695178
+                },
+                "signedBiasDollars": {
+                  "low": -16642.60367905965,
+                  "high": 11824.878623188388
+                }
+              },
+              "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+            }
+          },
+          {
+            "stratum": "unrecorded",
+            "commonEstimatedTargets": 121,
+            "commonParcels": 118,
+            "left": {
+              "eligibleTargets": 121,
+              "invalidTargetPrices": 0,
+              "estimated": 121,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 202950.19834710742,
+                "medianAbsoluteErrorDollars": 104702,
+                "mapePct": 106.64987533213792,
+                "medianAbsolutePercentageErrorPct": 16.750204081632653,
+                "rmseDollars": 320790.382956568,
+                "signedBiasDollars": -37605.78512396696
+              },
+              "ranges": {
+                "evaluated": 121,
+                "unavailable": 0,
+                "coverageRate": 0.256198347107438,
+                "belowRate": 0.24793388429752067,
+                "aboveRate": 0.49586776859504134,
+                "averageWidthDollars": 109731.74380165288,
+                "medianWidthDollars": 62614,
+                "averageRelativeWidth": 0.22840769204112016,
+                "medianRelativeWidth": 0.10082540983606557
+              },
+              "comparableCounts": {
+                "known": 121,
+                "unknown": 0,
+                "min": 3,
+                "median": 5,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 46,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.38016528925619836,
+                "unknown": 0
+              }
+            },
+            "right": {
+              "eligibleTargets": 121,
+              "invalidTargetPrices": 0,
+              "estimated": 121,
+              "abstained": 0,
+              "coverageRate": 1,
+              "abstentionRate": 0,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": 202364.85123966943,
+                "medianAbsoluteErrorDollars": 91916,
+                "mapePct": 103.0543971185099,
+                "medianAbsolutePercentageErrorPct": 13.990060606060606,
+                "rmseDollars": 324382.0206151822,
+                "signedBiasDollars": -49875.33057851237
+              },
+              "ranges": {
+                "evaluated": 121,
+                "unavailable": 0,
+                "coverageRate": 0.21487603305785125,
+                "belowRate": 0.2809917355371901,
+                "aboveRate": 0.5041322314049587,
+                "averageWidthDollars": 106781.93388429753,
+                "medianWidthDollars": 62795,
+                "averageRelativeWidth": 0.2313244785574595,
+                "medianRelativeWidth": 0.09645729076790337
+              },
+              "comparableCounts": {
+                "known": 121,
+                "unknown": 0,
+                "min": 3,
+                "median": 5,
+                "p90": 8,
+                "max": 8
+              },
+              "widening": {
+                "estimatedWithWidening": 45,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": 0.371900826446281,
+                "unknown": 0
+              }
+            },
+            "deltaRightMinusLeft": {
+              "maeDollars": -585.3471074379922,
+              "mapePct": -3.595478213628027,
+              "signedBiasDollars": -12269.545454545405,
+              "rangeCoverageRate": -0.04132231404958675,
+              "averageWidthDollars": -2949.809917355349
+            },
+            "ownPopulationCoverageDelta": 0.02941176470588236,
+            "bootstrap": {
+              "repetitions": 500,
+              "seed": 90210,
+              "performed": 500,
+              "unit": "parcel cluster (all common transactions of the sampled parcel)",
+              "percentile": [
+                2.5,
+                97.5
+              ],
+              "intervals": {
+                "maeDollars": {
+                  "low": -10356.674369747954,
+                  "high": 11769.208403361368
+                },
+                "mapePct": {
+                  "low": -11.229453759189536,
+                  "high": 0.5902562090678192
+                },
+                "signedBiasDollars": {
+                  "low": -24099.50643242704,
+                  "high": -886.6418699187352
+                }
+              },
+              "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+            }
+          },
+          {
+            "stratum": "invalid-year",
+            "commonEstimatedTargets": 0,
+            "commonParcels": 0,
+            "left": {
+              "eligibleTargets": 0,
+              "invalidTargetPrices": 0,
+              "estimated": 0,
+              "abstained": 0,
+              "coverageRate": null,
+              "abstentionRate": null,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": null,
+                "medianAbsoluteErrorDollars": null,
+                "mapePct": null,
+                "medianAbsolutePercentageErrorPct": null,
+                "rmseDollars": null,
+                "signedBiasDollars": null
+              },
+              "ranges": {
+                "evaluated": 0,
+                "unavailable": 0,
+                "coverageRate": null,
+                "belowRate": null,
+                "aboveRate": null,
+                "averageWidthDollars": null,
+                "medianWidthDollars": null,
+                "averageRelativeWidth": null,
+                "medianRelativeWidth": null
+              },
+              "comparableCounts": {
+                "known": 0,
+                "unknown": 0,
+                "min": null,
+                "median": null,
+                "p90": null,
+                "max": null
+              },
+              "widening": {
+                "estimatedWithWidening": 0,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": null,
+                "unknown": 0
+              }
+            },
+            "right": {
+              "eligibleTargets": 0,
+              "invalidTargetPrices": 0,
+              "estimated": 0,
+              "abstained": 0,
+              "coverageRate": null,
+              "abstentionRate": null,
+              "abstentionReasons": {},
+              "accuracy": {
+                "maeDollars": null,
+                "medianAbsoluteErrorDollars": null,
+                "mapePct": null,
+                "medianAbsolutePercentageErrorPct": null,
+                "rmseDollars": null,
+                "signedBiasDollars": null
+              },
+              "ranges": {
+                "evaluated": 0,
+                "unavailable": 0,
+                "coverageRate": null,
+                "belowRate": null,
+                "aboveRate": null,
+                "averageWidthDollars": null,
+                "medianWidthDollars": null,
+                "averageRelativeWidth": null,
+                "medianRelativeWidth": null
+              },
+              "comparableCounts": {
+                "known": 0,
+                "unknown": 0,
+                "min": null,
+                "median": null,
+                "p90": null,
+                "max": null
+              },
+              "widening": {
+                "estimatedWithWidening": 0,
+                "abstentionsAfterWidening": 0,
+                "estimatedWideningRate": null,
+                "unknown": 0
+              }
+            },
+            "deltaRightMinusLeft": {
+              "maeDollars": null,
+              "mapePct": null,
+              "signedBiasDollars": null,
+              "rangeCoverageRate": null,
+              "averageWidthDollars": null
+            },
+            "ownPopulationCoverageDelta": null,
+            "bootstrap": {
+              "repetitions": 500,
+              "seed": 90210,
+              "performed": 0,
+              "unit": "parcel cluster (all common transactions of the sampled parcel)",
+              "percentile": [
+                2.5,
+                97.5
+              ],
+              "intervals": {
+                "maeDollars": null,
+                "mapePct": null,
+                "signedBiasDollars": null
+              },
+              "limitation": "Unavailable: fewer than two paired parcels or bootstrap disabled."
+            }
+          }
+        ],
+        "conservative": {
+          "commonEstimatedTargets": 262,
+          "commonParcels": 252,
+          "left": {
+            "eligibleTargets": 262,
+            "invalidTargetPrices": 0,
+            "estimated": 262,
+            "abstained": 0,
+            "coverageRate": 1,
+            "abstentionRate": 0,
+            "abstentionReasons": {},
+            "accuracy": {
+              "maeDollars": 159755.64122137395,
+              "medianAbsoluteErrorDollars": 65869,
+              "mapePct": 57.839321359469174,
+              "medianAbsolutePercentageErrorPct": 11.898936122357174,
+              "rmseDollars": 273956.5065587981,
+              "signedBiasDollars": -19104.473282442745
+            },
+            "ranges": {
+              "evaluated": 262,
+              "unavailable": 0,
+              "coverageRate": 0.2900763358778626,
+              "belowRate": 0.2748091603053435,
+              "aboveRate": 0.4351145038167939,
+              "averageWidthDollars": 114717.74427480921,
+              "medianWidthDollars": 69861,
+              "averageRelativeWidth": 0.19552552464852135,
+              "medianRelativeWidth": 0.11185884634536258
+            },
+            "comparableCounts": {
+              "known": 262,
+              "unknown": 0,
+              "min": 3,
+              "median": 6,
+              "p90": 8,
+              "max": 8
+            },
+            "widening": {
+              "estimatedWithWidening": 80,
+              "abstentionsAfterWidening": 0,
+              "estimatedWideningRate": 0.3053435114503817,
+              "unknown": 0
+            }
+          },
+          "right": {
+            "eligibleTargets": 262,
+            "invalidTargetPrices": 0,
+            "estimated": 262,
+            "abstained": 0,
+            "coverageRate": 1,
+            "abstentionRate": 0,
+            "abstentionReasons": {},
+            "accuracy": {
+              "maeDollars": 158459.39312977105,
+              "medianAbsoluteErrorDollars": 63412,
+              "mapePct": 55.891338689376134,
+              "medianAbsolutePercentageErrorPct": 10.880531182653824,
+              "rmseDollars": 279798.18520333583,
+              "signedBiasDollars": -25805.148854961837
+            },
+            "ranges": {
+              "evaluated": 262,
+              "unavailable": 0,
+              "coverageRate": 0.2862595419847328,
+              "belowRate": 0.2824427480916031,
+              "aboveRate": 0.4312977099236641,
+              "averageWidthDollars": 111476.28625954193,
+              "medianWidthDollars": 63467,
+              "averageRelativeWidth": 0.19365401736411092,
+              "medianRelativeWidth": 0.11274824120603015
+            },
+            "comparableCounts": {
+              "known": 262,
+              "unknown": 0,
+              "min": 3,
+              "median": 7,
+              "p90": 8,
+              "max": 8
+            },
+            "widening": {
+              "estimatedWithWidening": 73,
+              "abstentionsAfterWidening": 0,
+              "estimatedWideningRate": 0.2786259541984733,
+              "unknown": 0
+            }
+          },
+          "deltaRightMinusLeft": {
+            "maeDollars": -1296.2480916029017,
+            "mapePct": -1.9479826700930403,
+            "signedBiasDollars": -6700.675572519092,
+            "rangeCoverageRate": -0.0038167938931297773,
+            "averageWidthDollars": -3241.458015267286
+          },
+          "ownPopulationCoverageDelta": 0.02083333333333337,
+          "bootstrap": {
+            "repetitions": 500,
+            "seed": 90210,
+            "performed": 500,
+            "unit": "parcel cluster (all common transactions of the sampled parcel)",
+            "percentile": [
+              2.5,
+              97.5
+            ],
+            "intervals": {
+              "maeDollars": {
+                "low": -9163.820971157716,
+                "high": 8634.618609022522
+              },
+              "mapePct": {
+                "low": -5.451064213008436,
+                "high": 0.3634557914518135
+              },
+              "signedBiasDollars": {
+                "low": -17198.52320165352,
+                "high": 2345.206062909958
+              }
+            },
+            "limitation": "Exploratory percentile intervals; no allowance for snapshot bias, model selection or temporal dependence across parcels."
+          }
+        }
+      }
+    }
+  ],
+  "elapsedMs": 37398.998208000005,
+  "limitations": [
+    "Track A is retrospective sensitivity analysis using available snapshot characteristics, not unbiased historical forecasting or appraisal/legal validation.",
+    "January 1 values are scored against transactions later in that calendar year. Within-year market movement and sale-date lag are not removed from the observed outcome.",
+    "Characteristics may postdate transactions: condition, area and remodel dates can leak retrospective information. Extraction and assessment dates are not characteristic observation timestamps.",
+    "Track B is not feasible with this input: no point-in-time characteristic snapshots or predictor availability dates are supplied. Assessment history and recent permits cannot reconstruct them.",
+    "The benchmark does not implement A-04a screening independently; it calls accepted production integrity rules without changing source artifacts or screening thresholds.",
+    "Coverage applies only to extracted parcels with eligible sales and required characteristics; ZIP-limited, selection/survivorship and transaction-screen biases remain.",
+    "Production ranges are adjusted-comp interquartile ranges, not calibrated confidence or prediction intervals.",
+    "Remodel masking is a sensitivity analysis only: no pre-remodel characteristics are invented, missing years do not establish absence of remodeling, and other characteristic leakage remains.",
+    "The conservative cohort excludes flagged/invalid remodel years but retains unknown years explicitly; it is not a certified leakage-free population.",
+    "Method errors are explicit abstentions; coverage and paired populations must accompany accuracy. No automatic winner or threshold selection is performed."
+  ],
+  "identities": {
+    "codeSha256": "19330ea039fe9396802aca1b73700dcbe75e380bfc78c7396047e3bbe13954de",
+    "dependencySha256": "cfae87c2422b004b71eaa6ce3b23c81e8cf1bfcdf85e5ba63fd0c8ae64dd2265",
+    "datasetSha256": "0e47f9fbf421459c9ee448476980d31c5e351cb7139be2491681df6ad08ae218",
+    "configSha256": "234404fa26bad8bb1bc0629728625d0caf64119823b7b402c3809686ec23981b",
+    "methodsSha256": "fe0e8d3475efe4335877064d03cda4c945779e8c5adcaa577aa3637fd81a8f3b"
+  },
+  "runtime": {
+    "node": "26.9.0",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "generatedAt": "2026-12-04T15:07:58.571Z",
+  "assessmentLockSignature": "c64eafde4707bf24017a8b30bd1cb931710c395984be2e9f14a358383de3b899",
+  "assessmentInvocation": {
+    "invocationId": "ee24b2f3-e9f8-48ea-89af-95ce5a0aba51",
+    "journal": "/Users/taswarmahbub/Donna-A04b/evals/valuation/results/a09b-assessment-invocations.jsonl"
+  },
+  "sourceCoverage": "all versioned/unignored project files plus literal runner imports and external static module closure; installed dependencies identified by package-lock.json",
+  "selection": {
+    "exclusions": {
+      "not-arms-length": 3151,
+      "ineligible-characteristics-or-class": 379,
+      "outside-selected-phase": 1473
+    },
+    "screeningReasons": {
+      "screened-out": 3151
+    },
+    "rawTransactions": 5338,
+    "eligibleTargets": 335,
+    "uniqueParcels": 320
+  },
+  "frozenDecision": {
+    "selected": "production-auto",
+    "productionThresholdsChanged": false,
+    "challenger": "area-pool-20pct",
+    "challengerRole": "exploratory only; ineligible to replace selected methodology based on assessment",
+    "developmentTargets": 486,
+    "developmentSelectionRecord": "../a04b/development-summary.json",
+    "predeclaredCriteria": "../a04b/PREDECLARATION.md"
+  },
+  "aggregationPolicy": "No raw property-level rows, parcel/target IDs or individual prices; nonempty outcome cells below five estimates suppressed to null. Counts retained.",
+  "audit": {
+    "invocations": 1,
+    "failures": 0,
+    "completed": 1,
+    "events": [
+      "started",
+      "configuration",
+      "prepared",
+      "report-written",
+      "completed"
+    ],
+    "invocationId": "ee24b2f3-e9f8-48ea-89af-95ce5a0aba51",
+    "startedAt": "2026-12-04T15:07:20.783Z",
+    "completedAt": "2026-12-04T15:07:58.578Z",
+    "artifactSha256": {
+      "a09b-assessment/report.json": "9cd891a806cc6c8f40c268ecb3ae289c3619372183904c15703f624ea64569b8",
+      "a09b-assessment/report.md": "befe9b078c2c074f6a9c63e6dc595a0b66b2eb31e65e61716281fa45ba815d6c",
+      "a09b-assessment-invocations.jsonl": "a0886d17146c7955b1a9a9fc974cca39164d88571e09b1cb2a0db531d6cc70e2",
+      "a04b-handoff/assessment-lock.json": "a96546312d253af734a41de597c96d14157a3ccaea270b6263c933f546776ce5"
+    }
+  }
+}
