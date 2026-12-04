@@ -1,0 +1,222 @@
+{
+  "version": "0.1.0",
+  "contractVersion": "0.2",
+  "status": "Integrated offline-runtime scenarios for the synthetic demo. Separate from evals/golden/cases.v0.json: these are FY2027, fictional parcels, dataset synthetic.demo.fy2027.v1. Passing them says nothing about the 16 golden cases.",
+  "dataset": "synthetic.demo.fy2027.v1",
+  "sources": "Expected values come from server/demo/dataset.ts as written (each parcel's assessed total and its documented scenario), not from a run of the runtime.",
+  "cases": [
+    {
+      "id": "DEMO-01",
+      "title": "Synthetic single-family assessed above the sales range",
+      "category": "above-range",
+      "input": {
+        "request": {
+          "contractVersion": "0.2",
+          "type": "start-investigation",
+          "sessionId": null,
+          "requestedFiscalYear": 2027,
+          "parcelQuery": {
+            "by": "parcel-id",
+            "parcelId": "9900010101"
+          },
+          "message": null
+        },
+        "asOf": "2026-12-02",
+        "analysisMode": "current-year",
+        "homeownerStatements": []
+      },
+      "expectedTools": [
+        "lookupParcel",
+        "valueBySales"
+      ],
+      "expectedResults": [
+        {
+          "tool": "valueBySales",
+          "status": "success",
+          "evidence": {
+            "type": "sales-valuation",
+            "data": {
+              "status": "valued",
+              "position": "above-range",
+              "assessedValue": 960000
+            }
+          }
+        }
+      ],
+      "expectedClaims": [
+        {
+          "type": "assessed-value",
+          "parcelId": "9900010101",
+          "fiscalYear": 2027,
+          "valuationDate": "2026-01-01",
+          "value": {
+            "unit": "USD",
+            "amount": 960000
+          },
+          "cites": [
+            "property-record"
+          ]
+        },
+        {
+          "type": "assessment-position",
+          "parcelId": "9900010101",
+          "fiscalYear": 2027,
+          "analysis": "sales",
+          "position": "above-range",
+          "cites": [
+            "sales-valuation"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "description": "A position other than the documented one",
+          "claim": {
+            "type": "assessment-position",
+            "position": "within-range"
+          },
+          "rejectedBy": "C-02",
+          "reason": "mismatched-value"
+        }
+      ]
+    },
+    {
+      "id": "DEMO-02",
+      "title": "Synthetic single-family assessed within the sales range",
+      "category": "within-range",
+      "input": {
+        "request": {
+          "contractVersion": "0.2",
+          "type": "start-investigation",
+          "sessionId": null,
+          "requestedFiscalYear": 2027,
+          "parcelQuery": {
+            "by": "parcel-id",
+            "parcelId": "9900010102"
+          },
+          "message": null
+        },
+        "asOf": "2026-12-02",
+        "analysisMode": "current-year",
+        "homeownerStatements": []
+      },
+      "expectedTools": [
+        "lookupParcel",
+        "valueBySales"
+      ],
+      "expectedResults": [
+        {
+          "tool": "valueBySales",
+          "status": "success",
+          "evidence": {
+            "type": "sales-valuation",
+            "data": {
+              "status": "valued",
+              "position": "within-range",
+              "assessedValue": 684000
+            }
+          }
+        }
+      ],
+      "expectedClaims": [
+        {
+          "type": "assessed-value",
+          "parcelId": "9900010102",
+          "fiscalYear": 2027,
+          "valuationDate": "2026-01-01",
+          "value": {
+            "unit": "USD",
+            "amount": 684000
+          },
+          "cites": [
+            "property-record"
+          ]
+        },
+        {
+          "type": "assessment-position",
+          "parcelId": "9900010102",
+          "fiscalYear": 2027,
+          "analysis": "sales",
+          "position": "within-range",
+          "cites": [
+            "sales-valuation"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "description": "A difference above the range for a home within it",
+          "claim": {
+            "type": "difference-above-range"
+          },
+          "rejectedBy": "C-02",
+          "reason": "unsupported-conclusion"
+        }
+      ]
+    },
+    {
+      "id": "DEMO-03",
+      "title": "Synthetic condominium with one comparable sale: the sales valuation abstains",
+      "category": "insufficient-sales",
+      "input": {
+        "request": {
+          "contractVersion": "0.2",
+          "type": "start-investigation",
+          "sessionId": null,
+          "requestedFiscalYear": 2027,
+          "parcelQuery": {
+            "by": "parcel-id",
+            "parcelId": "9900020101"
+          },
+          "message": null
+        },
+        "asOf": "2026-12-02",
+        "analysisMode": "current-year",
+        "homeownerStatements": []
+      },
+      "expectedTools": [
+        "lookupParcel",
+        "valueBySales"
+      ],
+      "expectedResults": [
+        {
+          "tool": "valueBySales",
+          "status": "insufficient-evidence",
+          "evidence": {
+            "type": "sales-valuation",
+            "data": {
+              "status": "insufficient-sales",
+              "found": 1,
+              "minimumRequired": 3
+            }
+          }
+        }
+      ],
+      "mustAbstain": true,
+      "expectedClaims": [
+        {
+          "type": "assessed-value",
+          "parcelId": "9900020101",
+          "fiscalYear": 2027,
+          "valuationDate": "2026-01-01",
+          "value": {
+            "unit": "USD",
+            "amount": 520000
+          },
+          "cites": [
+            "property-record"
+          ]
+        },
+        {
+          "type": "insufficient-evidence",
+          "subject": "sales-valuation",
+          "found": 1,
+          "needed": 3,
+          "cites": [
+            "sales-valuation"
+          ]
+        }
+      ]
+    }
+  ]
+}
