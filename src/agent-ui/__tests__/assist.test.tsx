@@ -4,6 +4,7 @@
  * The assisted-mode intake, driven through recordedTransport with a tick the
  * test runs by hand. No network, no timers it does not control.
  */
+import './support/enableAssist'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, ClientRequest } from '../../../shared/contracts'

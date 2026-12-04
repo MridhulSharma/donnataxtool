@@ -4,6 +4,7 @@
  * The progress panel: vocabulary coverage, retry only when it can help, the
  * partial-result count, the cancelled state, and no internal id in the DOM.
  */
+import './support/enableAssist'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ErrorCode, ToolName, type AgentEvent, type ClientRequest } from '../../../shared/contracts'
