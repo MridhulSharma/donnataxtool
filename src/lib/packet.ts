@@ -19,8 +19,15 @@ import { ASSESSORS_OFFICE, EVIDENCE_GUIDANCE } from './legal'
 import type { Property } from './types'
 import type { ValuationResult } from './valuation'
 
-/** Where the blank form is served from. */
-export const FORM_128_PATH = `${import.meta.env.BASE_URL}forms/form128.pdf`
+/**
+ * Where the blank form is served from. Read when the form is needed, not when
+ * this module loads: the agent backend imports this module to build the text
+ * packet, outside Vite, where `import.meta.env` does not exist.
+ */
+export function form128Path(): string {
+  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/'
+  return `${base}forms/form128.pdf`
+}
 
 export interface PacketInput extends CaseInput {
   /** What the owner wants the value reduced to, when they have decided. */
@@ -129,7 +136,7 @@ export function formExplanation(input: PacketInput): string {
 export async function fillForm128(input: PacketInput): Promise<Uint8Array> {
   const { PDFDocument } = await import('pdf-lib')
 
-  const response = await fetch(FORM_128_PATH)
+  const response = await fetch(form128Path())
   if (!response.ok) {
     throw new Error('Could not load the blank State Tax Form 128.')
   }
@@ -213,7 +220,11 @@ export function buildEvidencePacket(input: PacketInput): string {
   lines.push(rule)
   lines.push('')
   lines.push('WHAT IS IN THIS PACKET')
-  lines.push('  1. State Tax Form 128, filled in and signed by me')
+  lines.push(
+    input.draft
+      ? '  1. State Tax Form 128 (not included: the homeowner completes and signs it)'
+      : '  1. State Tax Form 128, filled in and signed by me',
+  )
   lines.push('  2. This statement of my case')
   lines.push('  3. The comparable properties and the arithmetic')
   lines.push('  4. The record the city holds for my property')
@@ -284,7 +295,11 @@ export function buildEvidencePacket(input: PacketInput): string {
     lines.push('COMPARABLE ASSESSMENTS')
     lines.push(rule)
     lines.push(
-      `  ${equity.compCount} properties of the same type, within 25% of my floor area.`,
+      input.draft && equity.criteria.widened
+        ? `  ${equity.compCount} properties within 25% of my floor area, of more than one property type: too few of my property’s own type${
+            equity.criteria.landUseLabel ? ` (${equity.criteria.landUseLabel.toLowerCase()})` : ''
+          } were available.`
+        : `  ${equity.compCount} properties of the same type, within 25% of my floor area.`,
     )
     lines.push('')
     lines.push(`  ${'Address'.padEnd(34)}${'Assessed'.padStart(12)}${'Sq ft'.padStart(9)}${'Per sq ft'.padStart(11)}`)

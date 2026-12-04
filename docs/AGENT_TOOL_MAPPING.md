@@ -1,8 +1,10 @@
 # Agent tool mapping (A-01)
 
-> **Implementation status of every tool below: contract only.** The request and
-> result shapes are fixed in `shared/contracts/tools.ts`. No tool executes. The
-> adapters described here are A-05's work.
+> **Implementation status: all eleven tools are implemented (A-05).** The request
+> and result shapes are fixed in `shared/contracts/tools.ts`; the registry and the
+> adapters are in `server/registry/` and documented in `docs/AGENT_REGISTRY.md`,
+> including where an adapter departs from this mapping because contract 0.2 has
+> no variant for a case.
 
 The agent-facing names are a closed allowlist (`ToolName`). Arguments name the
 **subject** (a parcel, a fiscal year) and never the **facts**: assessed values, floor
@@ -258,8 +260,9 @@ that `findComps` is absent from `valuation.ts`.
   three. The homeowner adds them in the browser.
 - **Not a tool:** `fillForm128` (PDF fill) stays a homeowner action in the browser.
   Nothing is ever filed.
-- **Runtime note:** `packet.ts` reads `import.meta.env.BASE_URL` at module load, so a
-  Node backend outside Vite needs a shim or a split module before importing it.
+- **Runtime note:** `packet.ts` used to read `import.meta.env.BASE_URL` at module
+  load. It now reads it only inside `fillForm128` (`form128Path()`), so the backend
+  imports the module in plain Node; `server/registry/standalone.test.ts` proves it.
 
 ## Data requirements
 

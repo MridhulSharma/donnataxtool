@@ -13,6 +13,7 @@
  */
 import {
   datastoreSearch,
+  datastoreSearchStrict,
   datastoreSearchAll,
   resolveAssessmentResource,
   type AssessmentResource,
@@ -197,6 +198,9 @@ function mapRows(records: DatastoreRecord[], fiscalYear: number): Property[] {
 interface ColumnMap {
   zip: string | null
   landUse: string | null
+  /** The parcel-id column, and whether it holds text (a numeric column would drop leading zeros). */
+  parcelId: string | null
+  parcelIdIsText: boolean
   /**
    * The real ids of the columns actually read, for the projection. Empty
    * means "ask for everything", the safe answer when a total-value column
@@ -239,9 +243,13 @@ function resolveColumns(fields: DatastoreField[]): ColumnMap {
     )
   })
 
+  const parcelId = find(ALIASES.parcelId)
+  const parcelIdType = fields.find((field) => field.id === parcelId)?.type ?? ''
   return {
     zip: find(ALIASES.zip),
     landUse: find(ALIASES.landUse),
+    parcelId,
+    parcelIdIsText: /^(text|varchar|character)/i.test(parcelIdType),
     projection: hasTotalValue ? projection : [],
   }
 }
@@ -262,7 +270,15 @@ async function columnsFor(
   // One-record probe, so a filtered query can name its column correctly.
   const probe = await datastoreSearch({ resourceId: resource.resourceId, limit: 1 }, signal)
   noteSchema(resource, probe)
-  return columnMaps.get(resource.resourceId) ?? { zip: null, landUse: null, projection: [] }
+  return (
+    columnMaps.get(resource.resourceId) ?? {
+      zip: null,
+      landUse: null,
+      parcelId: null,
+      parcelIdIsText: false,
+      projection: [],
+    }
+  )
 }
 
 /* ------------------------------------------------------------------ *
@@ -278,16 +294,76 @@ export interface LiveSearch {
 
 /** Free-text address search across the citywide table. */
 export async function searchLive(query: string, signal?: AbortSignal): Promise<LiveSearch> {
-  const trimmed = query.trim()
   const resource = await resolveAssessmentResource(signal)
-  if (trimmed.length < 2) return { resource, properties: [] }
+  const { properties } = await searchLiveIn(resource, query, signal)
+  return { resource, properties }
+}
+
+/**
+ * Free-text address search in one named fiscal-year table. `complete` is
+ * false when more rows matched than were returned.
+ */
+export async function searchLiveIn(
+  resource: AssessmentResource,
+  query: string,
+  signal?: AbortSignal,
+): Promise<{ properties: Property[]; complete: boolean }> {
+  const trimmed = query.trim()
+  if (trimmed.length < 2) return { properties: [], complete: true }
 
   const result = await datastoreSearch(
     { resourceId: resource.resourceId, q: trimmed, limit: SEARCH_LIMIT },
     signal,
   )
   noteSchema(resource, result)
-  return { resource, properties: mapRows(result.records, resource.fiscalYear) }
+  return {
+    properties: mapRows(result.records, resource.fiscalYear),
+    complete: result.records.length >= result.total,
+  }
+}
+
+/**
+ * What one fiscal-year table says about one parcel id.
+ *
+ *   found        a usable record with exactly this id
+ *   absent       the exact-match query completed and matched nothing
+ *   truncated    more rows matched than came back, so nothing is established
+ *   unsupported  the table cannot answer the question: no parcel-id column, a
+ *                non-text one (it would lose leading zeros), or a matching row
+ *                that cannot be read as a property (a condo main record with
+ *                no value, for instance). Absence is NOT established.
+ */
+export type LiveParcelLookup =
+  | { status: 'found'; property: Property }
+  | { status: 'absent' }
+  | { status: 'truncated' }
+  | { status: 'unsupported'; why: 'no-parcel-column' | 'non-text-column' | 'unusable-record' }
+
+export async function lookupLiveByParcelId(
+  resource: AssessmentResource,
+  pid: string,
+  signal?: AbortSignal,
+): Promise<LiveParcelLookup> {
+  const columns = await columnsFor(resource, signal)
+  if (!columns.parcelId) return { status: 'unsupported', why: 'no-parcel-column' }
+  if (!columns.parcelIdIsText) return { status: 'unsupported', why: 'non-text-column' }
+
+  // Strict: only a response that explicitly states an empty, complete result
+  // can establish absence. A malformed one throws, and is reported as the
+  // source failing, never as the parcel missing.
+  const result = await datastoreSearchStrict(
+    { resourceId: resource.resourceId, filters: { [columns.parcelId]: pid }, limit: 10 },
+    signal,
+  )
+  noteSchema(resource, result)
+  if (result.records.length < result.total) return { status: 'truncated' }
+  if (result.total === 0 && result.records.length === 0) return { status: 'absent' }
+
+  for (const record of result.records) {
+    const property = mapRow(record, resource.fiscalYear)
+    if (property && property.pid === pid) return { status: 'found', property }
+  }
+  return { status: 'unsupported', why: 'unusable-record' }
 }
 
 /**
@@ -318,8 +394,19 @@ export async function fetchLiveCohort(
   signal?: AbortSignal,
 ): Promise<Cohort> {
   if (!subject.zip) return { pool: [], scope: 'zip-wide', complete: true }
-
   const resource = await resolveAssessmentResource(signal)
+  return fetchLiveCohortIn(resource, subject, options, signal)
+}
+
+/** The cohort from one named fiscal-year table, so it is the subject's own year. */
+export async function fetchLiveCohortIn(
+  resource: AssessmentResource,
+  subject: Property,
+  options: { widen?: boolean } = {},
+  signal?: AbortSignal,
+): Promise<Cohort> {
+  if (!subject.zip) return { pool: [], scope: 'zip-wide', complete: true }
+
   const columns = await columnsFor(resource, signal)
   if (!columns.zip) return { pool: [], scope: 'zip-wide', complete: true }
 
