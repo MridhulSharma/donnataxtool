@@ -44,17 +44,19 @@ export function FindProperty({ selected, onSelect, isExample, onLoadExample }: P
     setStatus('Searching public records…')
 
     // Records held in the page match instantly; the citywide search fills in
-    // behind them.
-    const fast = await immediateResults(q)
-    if (runId.current !== id) return
-    if (fast.length > 0) {
-      setResults(fast)
-      setStatus(
-        `${fast.length} ${fast.length === 1 ? 'record' : 'records'} found. Choose your property below:`,
-      )
-    }
-
+    // behind them. Both run inside the try, so a failure in either still
+    // reaches the finally that ends the search.
+    let fast: Property[] | null = null
     try {
+      fast = await immediateResults(q)
+      if (runId.current !== id) return
+      if (fast.length > 0) {
+        setResults(fast)
+        setStatus(
+          `${fast.length} ${fast.length === 1 ? 'record' : 'records'} found. Choose your property below:`,
+        )
+      }
+
       const outcome = await appendLiveResults(q, fast)
       if (runId.current !== id) return
       setResults(outcome.results)
@@ -67,6 +69,11 @@ export function FindProperty({ selected, onSelect, isExample, onLoadExample }: P
       )
     } catch {
       if (runId.current !== id) return
+      if (fast === null) {
+        setResults([])
+        setStatus('Donna could not load the property records, so the search stopped. Reload the page to try again.')
+        return
+      }
       setStatus(
         fast.length > 0
           ? `${fast.length} ${fast.length === 1 ? 'record' : 'records'} found. Choose your property below:`

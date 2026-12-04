@@ -184,6 +184,12 @@ export function ToolPage() {
         />
       </div>
 
+      {/* The one way into assisted mode. It sits after the eight consoles, so it never comes between the user and them. */}
+      <p className="m-0 text-[0.94rem] text-muted">
+        Everything above works on its own. A guided, question-by-question mode is being planned;
+        it is not available yet. <a href="#assist">Read about assisted mode</a>.
+      </p>
+
       <Disclaimer />
     </div>
   )

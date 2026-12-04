@@ -58,7 +58,8 @@ export function Fact({
       >
         {value}
       </dd>
-      {hint ? <p className="m-0 mt-0.5 text-[0.82rem] text-muted">{hint}</p> : null}
+      {/* A <dl> group may hold only <dt> and <dd>, so the hint is a second <dd>. */}
+      {hint ? <dd className="m-0 mt-0.5 text-[0.82rem] text-muted">{hint}</dd> : null}
     </div>
   )
 }

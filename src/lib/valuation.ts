@@ -23,6 +23,7 @@
  */
 import { leastSquares, median, milesBetween, quantile, type Regression } from './stats'
 import { CONDITION_RANK, type Property, type Sale } from './types'
+import { calendarTime, inSaleWindow, screenParcelSales, usableSalesProperty } from './salesIntegrity'
 
 /** A sale paired with the property it transferred. */
 export interface SaleObservation {
@@ -150,7 +151,9 @@ export type ValuationResult = SalesValuation | NoValuation
 const MS_PER_MONTH = 30.436875 * 86_400_000
 
 function monthsBetween(saleDate: string, valuationDate: string): number {
-  return (Date.parse(valuationDate) - Date.parse(saleDate)) / MS_PER_MONTH
+  const start = calendarTime(saleDate)
+  const end = calendarTime(valuationDate)
+  return start === null || end === null ? NaN : (end - start) / MS_PER_MONTH
 }
 
 /** The year the record says the building was last substantially worked on. */
@@ -163,6 +166,13 @@ export const effectiveYear = (property: Property): number | null => {
 
 const conditionRank = (property: Property): number | null =>
   property.cond ? CONDITION_RANK[property.cond] : null
+
+/** Fixed field order: differing snapshots of one parcel must not be chosen by pool order. */
+const propertySignature = (p: Property): string => JSON.stringify([
+  p.pid, p.addr, p.zip, p.la, p.areaSrc, p.yr, p.lv, p.bv, p.tv, p.gt, p.ex,
+  p.lu, p.luDesc, p.fy, p.src, p.lot, p.cond, p.remodel, p.beds, p.baths,
+  p.units, p.lat, p.lon, p.ownerOcc,
+])
 
 /**
  * Every open-market sale of a given class, paired with its property.
@@ -179,18 +189,31 @@ export function buildObservations(
 ): SaleObservation[] {
   const out: SaleObservation[] = []
   for (const property of pool) {
-    if (landUse && property.lu !== landUse) continue
-    if (!property.la || property.la <= 200) continue
+    if (!usableSalesProperty(property) || !landUse || property.lu !== landUse) continue
     const sales = salesByPid.get(property.pid)
     if (!sales) continue
-    for (const sale of sales) {
-      if (!sale.armsLength) continue
+    for (const sale of screenParcelSales(sales, valuationDate).eligible) {
       const monthsBefore = monthsBetween(sale.date, valuationDate)
       if (monthsBefore < 0) continue
       out.push({ property, sale, monthsBefore })
     }
   }
-  return out
+  // Duplicate property rows must not multiply training observations. Conflicting
+  // property snapshots cannot be resolved by choosing whichever row comes first.
+  const signatures = new Map<string, Set<string>>()
+  for (const p of pool) {
+    const signature = propertySignature(p)
+    const set = signatures.get(p.pid) ?? new Set<string>()
+    set.add(signature)
+    signatures.set(p.pid, set)
+  }
+  const seen = new Set<string>()
+  return out.filter(o => {
+    const key = JSON.stringify([o.property.pid, o.sale.date])
+    if (signatures.get(o.property.pid)?.size !== 1 || seen.has(key)) return false
+    seen.add(key)
+    return true
+  }).sort((a, b) => a.property.pid.localeCompare(b.property.pid) || a.sale.date.localeCompare(b.sale.date))
 }
 
 /**
@@ -216,9 +239,10 @@ export function buildObservations(
  */
 function fitTimeTrend(
   observations: readonly SaleObservation[],
+  valuationDate?: string,
 ): { monthly: number; annual: number; n: number } | null {
   const usable = observations.filter(
-    (o) => o.monthsBefore <= TUNING.trainingYears * 12 && o.sale.price > 0 && o.property.la,
+    (o) => inTrainingWindow(o, TUNING.trainingYears * 12, valuationDate),
   )
   if (usable.length < TUNING.minTrend) return null
 
@@ -234,12 +258,38 @@ function fitTimeTrend(
   return { monthly, annual, n: usable.length }
 }
 
-export function fitMarketModel(observations: readonly SaleObservation[]): MarketModel {
+function inTrainingWindow(o: SaleObservation, months: number, valuationDate?: string): boolean {
+  return o.sale.armsLength === true && usableSalesProperty(o.property) && Number.isSafeInteger(o.sale.price) && o.sale.price > 0
+    && calendarTime(o.sale.date) !== null && Number.isFinite(o.monthsBefore) && o.monthsBefore >= 0
+    && (valuationDate ? inSaleWindow(o.sale.date, valuationDate, months) : o.monthsBefore <= months)
+}
+
+/** A direct model caller cannot inflate training coverage by repeating observations. */
+function distinctObservations(observations: readonly SaleObservation[]): SaleObservation[] {
+  const groups = new Map<string, { signature: string; observation: SaleObservation; conflict: boolean }>()
+  for (const observation of observations) {
+    const { property: p, sale, monthsBefore } = observation
+    // Invalid numbers serialize as null in JSON: discard unusable rows before
+    // comparing signatures so an invalid row cannot shadow a valid one by order.
+    if (!usableSalesProperty(p) || calendarTime(sale.date) === null
+      || !Number.isSafeInteger(sale.price) || sale.price <= 0 || !Number.isFinite(monthsBefore)) continue
+    const key = JSON.stringify([p.pid, sale.date])
+    const signature = JSON.stringify([propertySignature(p), sale.price, sale.docType, sale.armsLength, sale.note, monthsBefore])
+    const held = groups.get(key)
+    if (!held) groups.set(key, { signature, observation, conflict: false })
+    else if (held.signature !== signature) held.conflict = true
+  }
+  return [...groups.values()].filter(g => !g.conflict).map(g => g.observation)
+    .sort((a, b) => a.property.pid.localeCompare(b.property.pid) || a.sale.date.localeCompare(b.sale.date))
+}
+
+export function fitMarketModel(input: readonly SaleObservation[], valuationDate?: string): MarketModel {
+  const observations = distinctObservations(input)
   const trainingWindow = TUNING.trainingYears * 12
   const usable = observations.filter(
-    (o) => o.monthsBefore <= trainingWindow && o.sale.price > 0 && o.property.la,
+    (o) => inTrainingWindow(o, trainingWindow, valuationDate),
   )
-  const trend = fitTimeTrend(observations)
+  const trend = fitTimeTrend(observations, valuationDate)
 
   if (usable.length < TUNING.minTraining) {
     return {
@@ -488,8 +538,10 @@ export interface ValuationInput {
 export function valueBySales(input: ValuationInput): ValuationResult {
   const { subject, pool, salesByPid, valuationDate, fiscalYear } = input
 
-  const observations = buildObservations(pool, salesByPid, valuationDate, subject.lu)
-  const model = fitMarketModel(observations)
+  const observations = subject.fy === fiscalYear && usableSalesProperty(subject)
+    ? buildObservations(pool.filter(p => p.fy === fiscalYear), salesByPid, valuationDate, subject.lu)
+    : []
+  const model = fitMarketModel(observations, valuationDate)
 
   const inBand = (candidate: Property): boolean => {
     if (!subject.la || !candidate.la) return false
@@ -523,7 +575,7 @@ export function valueBySales(input: ValuationInput): ValuationResult {
       const held = best.get(comp.property.pid)
       if (!held || comp.monthsBefore < held.monthsBefore) best.set(comp.property.pid, comp)
     }
-    return [...best.values()].sort((a, b) => similarity(subject, a) - similarity(subject, b))
+    return [...best.values()].sort((a, b) => similarity(subject, a) - similarity(subject, b) || a.property.pid.localeCompare(b.property.pid))
   }
 
   // Widen the window only as far as it takes to find enough sales, counting
@@ -534,7 +586,7 @@ export function valueBySales(input: ValuationInput): ValuationResult {
     windowMonths = months
     unique = oneEach(
       observations
-        .filter((o) => o.monthsBefore <= months && inBand(o.property))
+        .filter((o) => inSaleWindow(o.sale.date, valuationDate, months) && inBand(o.property))
         .map((o) => adjustComp(subject, o, model)),
     )
     if (unique.length >= TUNING.minComps) break
@@ -573,12 +625,16 @@ export function valueBySales(input: ValuationInput): ValuationResult {
       : null
 
   const excluded: SalesValuation['excluded'] = []
-  for (const property of pool) {
-    if (!inBand(property)) continue
-    for (const sale of salesByPid.get(property.pid) ?? []) {
-      if (sale.armsLength || !sale.note) continue
+  const seenExcluded = new Set<string>()
+  for (const property of [...pool].sort((a, b) => a.pid.localeCompare(b.pid))) {
+    if (!usableSalesProperty(property) || property.fy !== fiscalYear || !inBand(property)) continue
+    for (const { sale, reason } of screenParcelSales(salesByPid.get(property.pid) ?? [], valuationDate).excluded) {
+      if (reason !== 'screened-out' || !sale.note) continue
+      const key = JSON.stringify([property.pid, sale.date, sale.price, sale.note])
+      if (seenExcluded.has(key)) continue
+      seenExcluded.add(key)
       const monthsBefore = monthsBetween(sale.date, valuationDate)
-      if (monthsBefore < 0 || monthsBefore > windowMonths) continue
+      if (!Number.isFinite(monthsBefore) || !inSaleWindow(sale.date, valuationDate, windowMonths)) continue
       excluded.push({
         address: property.addr,
         date: sale.date,

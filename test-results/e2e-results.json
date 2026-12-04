@@ -1,0 +1,1743 @@
+{
+  "config": {
+    "argv": [
+      "/opt/homebrew/Cellar/node/26.10.0_1/bin/node",
+      "/Users/rabiagenc/Desktop/donnataxtool/node_modules/.bin/playwright",
+      "test"
+    ],
+    "configFile": "/Users/rabiagenc/Desktop/donnataxtool/playwright.config.ts",
+    "rootDir": "/Users/rabiagenc/Desktop/donnataxtool/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/Users/rabiagenc/Desktop/donnataxtool/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/Users/rabiagenc/Desktop/donnataxtool/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 60000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/Users/rabiagenc/Desktop/donnataxtool/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "",
+        "testDir": "/Users/rabiagenc/Desktop/donnataxtool/e2e",
+        "snapshotDir": "/Users/rabiagenc/Desktop/donnataxtool/e2e",
+        "testIgnore": [],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 60000,
+        "use": {
+          "baseURL": "http://127.0.0.1:5173/donnataxtool/",
+          "headless": true,
+          "trace": "retain-on-failure",
+          "reducedMotion": "reduce",
+          "launchOptions": {}
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": ""
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "test-results/e2e-results.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.65.2",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "assist.spec.ts",
+      "file": "assist.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "intake",
+          "file": "assist.spec.ts",
+          "line": 23,
+          "column": 6,
+          "specs": [
+            {
+              "title": "the form is labelled, and an incomplete request is refused on the page without calling the backend",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 722,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:15:46.875Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-c43abf1cea05c5f34cfb",
+              "file": "assist.spec.ts",
+              "line": 24,
+              "column": 3
+            },
+            {
+              "title": "the whole check can be started from the keyboard alone",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1868,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:15:47.661Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-18c2652661408cf967a0",
+              "file": "assist.spec.ts",
+              "line": 52,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "a complete check",
+          "file": "assist.spec.ts",
+          "line": 65,
+          "column": 6,
+          "specs": [
+            {
+              "title": "progresses from working to finished, labels evidence by provenance, and marks sample data",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 4497,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:15:49.536Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-7898eec12a236df6840c",
+              "file": "assist.spec.ts",
+              "line": 66,
+              "column": 3
+            },
+            {
+              "title": "the status line is a polite live region, and the progress log announces additions",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1409,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:15:54.043Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-1dc64da381a66a9600f5",
+              "file": "assist.spec.ts",
+              "line": 82,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "nothing unverified is shown",
+          "file": "assist.spec.ts",
+          "line": 92,
+          "column": 6,
+          "specs": [
+            {
+              "title": "when the verifier withholds every claim, the page says so and shows none of their values",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 4981,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:15:55.460Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-e55aa46f309192ba78d4",
+              "file": "assist.spec.ts",
+              "line": 93,
+              "column": 3
+            },
+            {
+              "title": "a complete check does not show statements this version cannot yet render with their approvals",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 4415,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:16:00.455Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-5bd145aeb693c8927484",
+              "file": "assist.spec.ts",
+              "line": 104,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "conversation: a clarification",
+          "file": "assist.spec.ts",
+          "line": 113,
+          "column": 6,
+          "specs": [
+            {
+              "title": "focus moves to the question, it can be answered from the keyboard, and the check then finishes",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 2771,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:16:04.881Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-24fd21a88a79534a10ab",
+              "file": "assist.spec.ts",
+              "line": 114,
+              "column": 3
+            },
+            {
+              "title": "the question panel passes WCAG 2.1 AA checks",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 2399,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:16:07.664Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-e3e274991eb5021799d8",
+              "file": "assist.spec.ts",
+              "line": 131,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "cancellation",
+          "file": "assist.spec.ts",
+          "line": 140,
+          "column": 6,
+          "specs": [
+            {
+              "title": "cancelling stops the check, says who stopped it, and tells the backend",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1886,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:16:10.069Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-c5694da2da8c3b5cbef3",
+              "file": "assist.spec.ts",
+              "line": 141,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "error recovery",
+          "file": "assist.spec.ts",
+          "line": 153,
+          "column": 6,
+          "specs": [
+            {
+              "title": "tool-failure: the check stops with a plain message, and a new check can be started",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 3715,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:16:11.961Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-3b7f35390bc974e830f1",
+              "file": "assist.spec.ts",
+              "line": 163,
+              "column": 5
+            },
+            {
+              "title": "server-error: the check stops with a plain message, and a new check can be started",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1909,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:16:15.683Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-0aa1414352c0c5cb943c",
+              "file": "assist.spec.ts",
+              "line": 163,
+              "column": 5
+            },
+            {
+              "title": "malformed: the check stops with a plain message, and a new check can be started",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 3682,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:16:17.596Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-ada6e0f035663eef69fd",
+              "file": "assist.spec.ts",
+              "line": 163,
+              "column": 5
+            },
+            {
+              "title": "version-mismatch: the check stops with a plain message, and a new check can be started",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 3319,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:16:21.284Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-c6a3687c4f1d886821e8",
+              "file": "assist.spec.ts",
+              "line": 163,
+              "column": 5
+            },
+            {
+              "title": "sequence-gap: the check stops with a plain message, and a new check can be started",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 3152,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:16:24.609Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-8c09662fd840892eeb69",
+              "file": "assist.spec.ts",
+              "line": 163,
+              "column": 5
+            },
+            {
+              "title": "oversized: the check stops with a plain message, and a new check can be started",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 3207,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:16:27.767Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-959b28126d4e3cf378ae",
+              "file": "assist.spec.ts",
+              "line": 163,
+              "column": 5
+            },
+            {
+              "title": "a backend that cannot be reached stops the check; the step-by-step tool still works",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 668,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:16:30.980Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-47a26831f071a99da5da",
+              "file": "assist.spec.ts",
+              "line": 179,
+              "column": 3
+            },
+            {
+              "title": "a backend that goes silent stops after the inactivity timeout",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 180000,
+                  "annotations": [
+                    {
+                      "type": "slow",
+                      "location": {
+                        "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                        "line": 190,
+                        "column": 10
+                      }
+                    }
+                  ],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 31059,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:16:31.654Z",
+                      "annotations": [
+                        {
+                          "type": "slow",
+                          "location": {
+                            "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                            "line": 190,
+                            "column": 10
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-c00874a4626e8111ff25",
+              "file": "assist.spec.ts",
+              "line": 189,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "navigation and structure",
+          "file": "assist.spec.ts",
+          "line": 198,
+          "column": 6,
+          "specs": [
+            {
+              "title": "assisted mode is reached from the manual tool, and leads back to it",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 474,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:02.719Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-57ec9b857eda0b5d9407",
+              "file": "assist.spec.ts",
+              "line": 199,
+              "column": 3
+            },
+            {
+              "title": "one h1 and no skipped heading levels",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 335,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:03.199Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-8c1cf31a9ab31763bc2a",
+              "file": "assist.spec.ts",
+              "line": 208,
+              "column": 3
+            },
+            {
+              "title": "the skip link is the first tab stop",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 197,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:03.538Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-e7f6117131bf2250b978",
+              "file": "assist.spec.ts",
+              "line": 215,
+              "column": 3
+            },
+            {
+              "title": "activating the skip link keeps you on Assisted mode",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [
+                    {
+                      "type": "fail",
+                      "description": "known defect D-07-2: the skip link navigates to the step-by-step tool",
+                      "location": {
+                        "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                        "line": 233,
+                        "column": 10
+                      }
+                    }
+                  ],
+                  "expectedStatus": "failed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 502,
+                      "error": {
+                        "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"Assisted mode\"\u001b[39m\nReceived: \u001b[31m\"Is your home over-assessed?\"\u001b[39m",
+                        "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"Assisted mode\"\u001b[39m\nReceived: \u001b[31m\"Is your home over-assessed?\"\u001b[39m\n    at /Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts:248:57",
+                        "location": {
+                          "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                          "column": 57,
+                          "line": 248
+                        },
+                        "snippet": " \u001b[90m 246 |\u001b[39m     \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mkeyboard\u001b[33m.\u001b[39mpress(\u001b[32m'Enter'\u001b[39m)\n \u001b[90m 247 |\u001b[39m     \u001b[36mawait\u001b[39m settled\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 248 |\u001b[39m     expect(\u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mlocator(\u001b[32m'main h1'\u001b[39m)\u001b[33m.\u001b[39mtextContent())\u001b[33m.\u001b[39mtoBe(\u001b[32m'Assisted mode'\u001b[39m) \u001b[90m// read once, after settling\u001b[39m\n \u001b[90m     |\u001b[39m                                                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 249 |\u001b[39m   })\n \u001b[90m 250 |\u001b[39m\n \u001b[90m 251 |\u001b[39m   test(\u001b[32m'the idle and finished pages pass WCAG 2.1 AA checks'\u001b[39m\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m ({ page }) \u001b[33m=>\u001b[39m {"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                            "column": 57,
+                            "line": 248
+                          },
+                          "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m\"Assisted mode\"\u001b[39m\nReceived: \u001b[31m\"Is your home over-assessed?\"\u001b[39m\n\n \u001b[90m 246 |\u001b[39m     \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mkeyboard\u001b[33m.\u001b[39mpress(\u001b[32m'Enter'\u001b[39m)\n \u001b[90m 247 |\u001b[39m     \u001b[36mawait\u001b[39m settled\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 248 |\u001b[39m     expect(\u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mlocator(\u001b[32m'main h1'\u001b[39m)\u001b[33m.\u001b[39mtextContent())\u001b[33m.\u001b[39mtoBe(\u001b[32m'Assisted mode'\u001b[39m) \u001b[90m// read once, after settling\u001b[39m\n \u001b[90m     |\u001b[39m                                                         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 249 |\u001b[39m   })\n \u001b[90m 250 |\u001b[39m\n \u001b[90m 251 |\u001b[39m   test(\u001b[32m'the idle and finished pages pass WCAG 2.1 AA checks'\u001b[39m\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m ({ page }) \u001b[33m=>\u001b[39m {\n\u001b[2m    at /Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts:248:57\u001b[22m"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:03.737Z",
+                      "annotations": [
+                        {
+                          "type": "fail",
+                          "description": "known defect D-07-2: the skip link navigates to the step-by-step tool",
+                          "location": {
+                            "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                            "line": 233,
+                            "column": 10
+                          }
+                        }
+                      ],
+                      "attachments": [
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/Users/rabiagenc/Desktop/donnataxtool/test-results/assist-navigation-and-stru-cbafa--keeps-you-on-Assisted-mode/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                        "column": 57,
+                        "line": 248
+                      }
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-c744336200be019cb4e8",
+              "file": "assist.spec.ts",
+              "line": 232,
+              "column": 3
+            },
+            {
+              "title": "the idle and finished pages pass WCAG 2.1 AA checks",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 4779,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:04.243Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-1aae1dc1f628758b9163",
+              "file": "assist.spec.ts",
+              "line": 251,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "waiting for features that do not exist yet",
+          "file": "assist.spec.ts",
+          "line": 261,
+          "column": 6,
+          "specs": [
+            {
+              "title": "B-06: the same flows against the live backend (A-06/A-07) instead of the mock",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [
+                    {
+                      "type": "fixme",
+                      "location": {
+                        "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                        "line": 262,
+                        "column": 8
+                      }
+                    }
+                  ],
+                  "expectedStatus": "skipped",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "skipped",
+                      "duration": 0,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:09.026Z",
+                      "annotations": [
+                        {
+                          "type": "fixme",
+                          "location": {
+                            "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                            "line": 262,
+                            "column": 8
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "skipped"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-4bca65b87a606a5f27a0",
+              "file": "assist.spec.ts",
+              "line": 262,
+              "column": 8
+            },
+            {
+              "title": "dossier: the evidence packet once it is rendered (not built yet)",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [
+                    {
+                      "type": "fixme",
+                      "location": {
+                        "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                        "line": 263,
+                        "column": 8
+                      }
+                    }
+                  ],
+                  "expectedStatus": "skipped",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "skipped",
+                      "duration": 0,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:09.026Z",
+                      "annotations": [
+                        {
+                          "type": "fixme",
+                          "location": {
+                            "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                            "line": 263,
+                            "column": 8
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "skipped"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-e4f2630caab25cd758df",
+              "file": "assist.spec.ts",
+              "line": 263,
+              "column": 8
+            },
+            {
+              "title": "consent: the consent step before personal details are sent (not built yet)",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [
+                    {
+                      "type": "fixme",
+                      "location": {
+                        "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                        "line": 264,
+                        "column": 8
+                      }
+                    }
+                  ],
+                  "expectedStatus": "skipped",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "skipped",
+                      "duration": 0,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:09.026Z",
+                      "annotations": [
+                        {
+                          "type": "fixme",
+                          "location": {
+                            "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                            "line": 264,
+                            "column": 8
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "skipped"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-33ac87c68b3d7e151217",
+              "file": "assist.spec.ts",
+              "line": 264,
+              "column": 8
+            },
+            {
+              "title": "clear session: removing the case from the browser (not built yet in assisted mode)",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [
+                    {
+                      "type": "fixme",
+                      "location": {
+                        "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                        "line": 265,
+                        "column": 8
+                      }
+                    }
+                  ],
+                  "expectedStatus": "skipped",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "skipped",
+                      "duration": 0,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:09.026Z",
+                      "annotations": [
+                        {
+                          "type": "fixme",
+                          "location": {
+                            "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/assist.spec.ts",
+                            "line": 265,
+                            "column": 8
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "skipped"
+                }
+              ],
+              "id": "e5deeb1604328fd83bc8-1ef81c9f78f60dec739d",
+              "file": "assist.spec.ts",
+              "line": 265,
+              "column": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "manual.spec.ts",
+      "file": "manual.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "keyboard path",
+          "file": "manual.spec.ts",
+          "line": 36,
+          "column": 6,
+          "specs": [
+            {
+              "title": "the skip link keeps you on the tool and the next Tab lands in the content",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 497,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:09.039Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "7ca4e91fa5ebacc1ccca-c0eff6a6b0439fa17461",
+              "file": "manual.spec.ts",
+              "line": 37,
+              "column": 3
+            },
+            {
+              "title": "search by keyboard: type, choose a result with Enter, and focus moves to the record",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 908,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:09.540Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "7ca4e91fa5ebacc1ccca-ccc771d6cd59850407af",
+              "file": "manual.spec.ts",
+              "line": 48,
+              "column": 3
+            },
+            {
+              "title": "a search with no match says so",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 574,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:10.452Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "7ca4e91fa5ebacc1ccca-fb624b621969ebf6d29a",
+              "file": "manual.spec.ts",
+              "line": 67,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "calendar export",
+          "file": "manual.spec.ts",
+          "line": 75,
+          "column": 6,
+          "specs": [
+            {
+              "title": "before filing: the filing deadline only, on the Boston due date",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 323,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:11.029Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "7ca4e91fa5ebacc1ccca-05eea434900eaf173f1a",
+              "file": "manual.spec.ts",
+              "line": 76,
+              "column": 3
+            },
+            {
+              "title": "after filing: three dates, counted from the day filed",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 502,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:11.356Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "7ca4e91fa5ebacc1ccca-05a27c7ec781c241b05a",
+              "file": "manual.spec.ts",
+              "line": 93,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "privacy and clearing a case",
+          "file": "manual.spec.ts",
+          "line": 107,
+          "column": 6,
+          "specs": [
+            {
+              "title": "nothing leaves the browser on load, and only a filed case is kept, until it is forgotten",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 467,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:11.861Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "7ca4e91fa5ebacc1ccca-bba47d57a638c7667514",
+              "file": "manual.spec.ts",
+              "line": 108,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "failures",
+          "file": "manual.spec.ts",
+          "line": 135,
+          "column": 6,
+          "specs": [
+            {
+              "title": "the local records failing to load is explained without crashing",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 219,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:12.332Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "7ca4e91fa5ebacc1ccca-03223d7e2943d2a554ad",
+              "file": "manual.spec.ts",
+              "line": 140,
+              "column": 3
+            },
+            {
+              "title": "after the local records failed, a search still finishes",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [
+                    {
+                      "type": "fail",
+                      "description": "known defect D-07-3: search never finishes when the local records failed to load",
+                      "location": {
+                        "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/manual.spec.ts",
+                        "line": 159,
+                        "column": 10
+                      }
+                    }
+                  ],
+                  "expectedStatus": "failed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 15278,
+                      "error": {
+                        "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('region', { name: 'Find your property' }).getByRole('status')\nExpected pattern: \u001b[32m/No matching records found|records? found/\u001b[39m\nReceived string:  \u001b[31m\"Searching public records… Still searching.\"\u001b[39m\nTimeout: 15000ms\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" getByRole('region', { name: 'Find your property' }).getByRole('status') with timeout 15000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('region', { name: 'Find your property' }).getByRole('status')\u001b[22m\n\u001b[2m    4 × locator resolved to <p role=\"status\" aria-live=\"polite\" class=\"mt-4 min-h-[1.5rem] text-[0.95rem] text-muted\"></p>\u001b[22m\n\u001b[2m      - unexpected value \"\"\u001b[22m\n\u001b[2m    30 × locator resolved to <p role=\"status\" aria-live=\"polite\" class=\"mt-4 min-h-[1.5rem] text-[0.95rem] text-muted\">…</p>\u001b[22m\n\u001b[2m       - unexpected value \"Searching public records… Still searching.\"\u001b[22m\n",
+                        "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('region', { name: 'Find your property' }).getByRole('status')\nExpected pattern: \u001b[32m/No matching records found|records? found/\u001b[39m\nReceived string:  \u001b[31m\"Searching public records… Still searching.\"\u001b[39m\nTimeout: 15000ms\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" getByRole('region', { name: 'Find your property' }).getByRole('status') with timeout 15000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('region', { name: 'Find your property' }).getByRole('status')\u001b[22m\n\u001b[2m    4 × locator resolved to <p role=\"status\" aria-live=\"polite\" class=\"mt-4 min-h-[1.5rem] text-[0.95rem] text-muted\"></p>\u001b[22m\n\u001b[2m      - unexpected value \"\"\u001b[22m\n\u001b[2m    30 × locator resolved to <p role=\"status\" aria-live=\"polite\" class=\"mt-4 min-h-[1.5rem] text-[0.95rem] text-muted\">…</p>\u001b[22m\n\u001b[2m       - unexpected value \"Searching public records… Still searching.\"\u001b[22m\n\n    at /Users/rabiagenc/Desktop/donnataxtool/e2e/manual.spec.ts:164:38",
+                        "location": {
+                          "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/manual.spec.ts",
+                          "column": 38,
+                          "line": 164
+                        },
+                        "snippet": " \u001b[90m 162 |\u001b[39m     \u001b[36mawait\u001b[39m openTool(page)\n \u001b[90m 163 |\u001b[39m     \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mgetByRole(\u001b[32m'searchbox'\u001b[39m\u001b[33m,\u001b[39m { name\u001b[33m:\u001b[39m \u001b[32m'Street address'\u001b[39m })\u001b[33m.\u001b[39mfill(\u001b[32m'Pratt'\u001b[39m)\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 164 |\u001b[39m     \u001b[36mawait\u001b[39m expect(searchStatus(page))\u001b[33m.\u001b[39mtoContainText(\u001b[35m/No matching records found|records? found/\u001b[39m\u001b[33m,\u001b[39m { timeout\u001b[33m:\u001b[39m \u001b[35m15_000\u001b[39m })\n \u001b[90m     |\u001b[39m                                      \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 165 |\u001b[39m   })\n \u001b[90m 166 |\u001b[39m\n \u001b[90m 167 |\u001b[39m   test(\u001b[32m'a malformed record file does not crash the page'\u001b[39m\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m ({ page }) \u001b[33m=>\u001b[39m {"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/manual.spec.ts",
+                            "column": 38,
+                            "line": 164
+                          },
+                          "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: getByRole('region', { name: 'Find your property' }).getByRole('status')\nExpected pattern: \u001b[32m/No matching records found|records? found/\u001b[39m\nReceived string:  \u001b[31m\"Searching public records… Still searching.\"\u001b[39m\nTimeout: 15000ms\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" getByRole('region', { name: 'Find your property' }).getByRole('status') with timeout 15000ms\u001b[22m\n\u001b[2m  - waiting for getByRole('region', { name: 'Find your property' }).getByRole('status')\u001b[22m\n\u001b[2m    4 × locator resolved to <p role=\"status\" aria-live=\"polite\" class=\"mt-4 min-h-[1.5rem] text-[0.95rem] text-muted\"></p>\u001b[22m\n\u001b[2m      - unexpected value \"\"\u001b[22m\n\u001b[2m    30 × locator resolved to <p role=\"status\" aria-live=\"polite\" class=\"mt-4 min-h-[1.5rem] text-[0.95rem] text-muted\">…</p>\u001b[22m\n\u001b[2m       - unexpected value \"Searching public records… Still searching.\"\u001b[22m\n\n\n \u001b[90m 162 |\u001b[39m     \u001b[36mawait\u001b[39m openTool(page)\n \u001b[90m 163 |\u001b[39m     \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mgetByRole(\u001b[32m'searchbox'\u001b[39m\u001b[33m,\u001b[39m { name\u001b[33m:\u001b[39m \u001b[32m'Street address'\u001b[39m })\u001b[33m.\u001b[39mfill(\u001b[32m'Pratt'\u001b[39m)\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 164 |\u001b[39m     \u001b[36mawait\u001b[39m expect(searchStatus(page))\u001b[33m.\u001b[39mtoContainText(\u001b[35m/No matching records found|records? found/\u001b[39m\u001b[33m,\u001b[39m { timeout\u001b[33m:\u001b[39m \u001b[35m15_000\u001b[39m })\n \u001b[90m     |\u001b[39m                                      \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 165 |\u001b[39m   })\n \u001b[90m 166 |\u001b[39m\n \u001b[90m 167 |\u001b[39m   test(\u001b[32m'a malformed record file does not crash the page'\u001b[39m\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m ({ page }) \u001b[33m=>\u001b[39m {\n\u001b[2m    at /Users/rabiagenc/Desktop/donnataxtool/e2e/manual.spec.ts:164:38\u001b[22m"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:12.554Z",
+                      "annotations": [
+                        {
+                          "type": "fail",
+                          "description": "known defect D-07-3: search never finishes when the local records failed to load",
+                          "location": {
+                            "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/manual.spec.ts",
+                            "line": 159,
+                            "column": 10
+                          }
+                        }
+                      ],
+                      "attachments": [
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/Users/rabiagenc/Desktop/donnataxtool/test-results/manual-failures-after-the--25b3b-led-a-search-still-finishes/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/Users/rabiagenc/Desktop/donnataxtool/e2e/manual.spec.ts",
+                        "column": 38,
+                        "line": 164
+                      }
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "7ca4e91fa5ebacc1ccca-17c435122931fb05357f",
+              "file": "manual.spec.ts",
+              "line": 158,
+              "column": 3
+            },
+            {
+              "title": "a malformed record file does not crash the page",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 300,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:27.840Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "7ca4e91fa5ebacc1ccca-bd7da8663a52d8b5c202",
+              "file": "manual.spec.ts",
+              "line": 167,
+              "column": 3
+            }
+          ]
+        },
+        {
+          "title": "layout and accessibility",
+          "file": "manual.spec.ts",
+          "line": 188,
+          "column": 6,
+          "specs": [
+            {
+              "title": "no horizontal scrolling and WCAG 2.1 AA at 375px",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1520,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:28.145Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "7ca4e91fa5ebacc1ccca-8245b05429f6d6753f4e",
+              "file": "manual.spec.ts",
+              "line": 190,
+              "column": 5
+            },
+            {
+              "title": "no horizontal scrolling and WCAG 2.1 AA at 768px",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1181,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:29.668Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "7ca4e91fa5ebacc1ccca-08637d01eb6e2946a39a",
+              "file": "manual.spec.ts",
+              "line": 190,
+              "column": 5
+            },
+            {
+              "title": "no horizontal scrolling and WCAG 2.1 AA at 1024px",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1282,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:30.853Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "7ca4e91fa5ebacc1ccca-b6e2fc19dc9b60ebc220",
+              "file": "manual.spec.ts",
+              "line": 190,
+              "column": 5
+            },
+            {
+              "title": "no horizontal scrolling and WCAG 2.1 AA at 1440px",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 60000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 1297,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-04T06:17:32.138Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "7ca4e91fa5ebacc1ccca-3e3af8d7b6f18624c3e9",
+              "file": "manual.spec.ts",
+              "line": 190,
+              "column": 5
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-04T06:15:45.902Z",
+    "duration": 107600.32,
+    "expected": 35,
+    "skipped": 4,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}
