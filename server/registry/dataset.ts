@@ -30,6 +30,7 @@ import * as z from 'zod'
 import { DatasetRef, valuationDateOf } from '../../shared/contracts'
 import { widen } from '../../src/data'
 import type { ParcelDetail, Property, Sale } from '../../src/lib/types'
+import { deepFreeze, FrozenIndex } from './immutable'
 
 export const ARTIFACTS = ['parcels.json', 'sales.json', 'details.json'] as const
 export type ArtifactName = (typeof ARTIFACTS)[number]
@@ -264,32 +265,36 @@ export async function loadLocalDataset(reader: PayloadReader = fileReader()): Pr
   })
   if (!ref.success || ref.data.source !== 'local-extract') throw new DatasetIntegrityError('manifest-shape', 'the manifest does not yield a valid dataset reference')
 
-  // Index once. Records are widened exactly as the browser widens them (src/data/index.ts).
-  const records = parcels.parcels.map((row) => Object.freeze(widen(row, parcels.fy, parcels.luDesc)))
-  const byPid = new Map<string, Property>()
+  // Index once, then freeze everything reachable. Records are widened exactly as
+  // the browser widens them (src/data/index.ts). The indices are FrozenIndexes:
+  // Object.freeze does nothing to a Map's contents, and a replaced record would
+  // otherwise be issued as verified evidence under the verified identity.
+  const records = deepFreeze(parcels.parcels.map((row) => widen(row, parcels.fy, parcels.luDesc)))
+  const byPidEntries = new Map<string, Property>()
   for (const record of records) {
-    if (byPid.has(record.pid)) throw new DatasetIntegrityError('payload-shape', 'a parcel id appears twice in parcels.json')
-    byPid.set(record.pid, record)
+    if (byPidEntries.has(record.pid)) throw new DatasetIntegrityError('payload-shape', 'a parcel id appears twice in parcels.json')
+    byPidEntries.set(record.pid, record)
   }
-  const salesByPid = new Map<string, Sale[]>()
+  const salesLists = new Map<string, Sale[]>()
   for (const row of sales.sales) {
-    const sale: Sale = Object.freeze({ date: row.d, price: row.v, docType: row.t, armsLength: row.al === 1, note: row.n })
-    const list = salesByPid.get(row.p)
+    const sale: Sale = { date: row.d, price: row.v, docType: row.t, armsLength: row.al === 1, note: row.n }
+    const list = salesLists.get(row.p)
     if (list) list.push(sale)
-    else salesByPid.set(row.p, [sale])
+    else salesLists.set(row.p, [sale])
   }
-  const detailByPid = new Map<string, ParcelDetail>(Object.entries(details) as [string, ParcelDetail][])
+  const salesByPid = new FrozenIndex<string, readonly Sale[]>(deepFreeze([...salesLists]))
+  const detailByPid = new FrozenIndex<string, ParcelDetail>(deepFreeze(Object.entries(details) as [string, ParcelDetail][]))
 
-  return Object.freeze({
-    ref: Object.freeze(ref.data),
+  return deepFreeze({
+    ref: ref.data,
     fiscalYear: c.fiscalYear,
     valuationDate: c.valuationDate,
-    zips: Object.freeze([...c.zips]),
-    records: Object.freeze(records),
-    byPid,
+    zips: [...c.zips],
+    records,
+    byPid: new FrozenIndex(byPidEntries),
     salesByPid,
     detail: (pid: string) => detailByPid.get(pid) ?? null,
-    identity: Object.freeze({ datasetSha256: identity.datasetSha256, artifactSetSha256: identity.artifactSetSha256 }),
+    identity: { datasetSha256: identity.datasetSha256, artifactSetSha256: identity.artifactSetSha256 },
   })
 }
 

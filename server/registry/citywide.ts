@@ -10,9 +10,11 @@
  * three reasons the contract can record. Nothing else about the failure (no
  * message, no URL, no status text) travels further.
  */
+import * as z from 'zod'
 import { CkanError, listAssessmentResources, type AssessmentResource } from '../../src/lib/ckan'
 import { fetchLiveCohortIn, lookupLiveByParcelId, searchLiveIn, type Cohort, type LiveParcelLookup } from '../../src/lib/live'
 import type { Property } from '../../src/lib/types'
+import { snapshot } from './immutable'
 
 export type { AssessmentResource, Cohort, LiveParcelLookup }
 
@@ -70,5 +72,84 @@ export function ckanCitywideSource(): CitywideSource {
     cohort: guarded((resource: AssessmentResource, subject: Property, options: { widen?: boolean }, signal: AbortSignal) =>
       fetchLiveCohortIn(resource, subject, options, signal),
     ),
+  })
+}
+
+/* ------------------------------------------------------------------ *
+ * The trust boundary
+ * ------------------------------------------------------------------ */
+
+const num = z.number().finite()
+const flag = z.union([z.literal(0), z.literal(1)]).nullable()
+
+/** A citywide record as the registry will accept it. Unknown fields are dropped. */
+const CityProperty = z.object({
+  pid: z.string().regex(/^[0-9]{10}$/),
+  addr: z.string().min(1).max(500),
+  zip: z.string().nullable(),
+  la: num.nullable(),
+  areaSrc: z.enum(['living', 'gross']).nullable(),
+  yr: z.int().nullable(),
+  lv: num.nullable(),
+  bv: num.nullable(),
+  tv: num.positive(),
+  gt: num.nullable(),
+  ex: flag,
+  lu: z.string().nullable(),
+  luDesc: z.string().nullable(),
+  fy: z.int().min(2000).max(2100),
+  src: z.literal('live'),
+  lot: num.nullable(),
+  cond: z.enum(['P', 'F', 'A', 'G', 'VG', 'E']).nullable(),
+  remodel: z.int().nullable(),
+  beds: num.nullable(),
+  baths: num.nullable(),
+  units: num.nullable(),
+  lat: num.nullable(),
+  lon: num.nullable(),
+  ownerOcc: flag,
+})
+const Resource = z.object({ resourceId: z.string().min(1).max(100), fiscalYear: z.int().min(2000).max(2100) })
+const Lookup = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('found'), property: CityProperty }),
+  z.object({ status: z.literal('absent') }),
+  z.object({ status: z.literal('truncated') }),
+  z.object({ status: z.literal('unsupported'), why: z.string() }),
+])
+const Search = z.object({ properties: z.array(CityProperty), complete: z.boolean() })
+const CohortShape = z.object({ pool: z.array(CityProperty), scope: z.enum(['same-land-use', 'zip-wide']), complete: z.boolean() })
+
+/** Parse what a source returned, or fail as a source failure. A malformed answer never establishes anything. */
+function accept<T>(schema: z.ZodType<T>, value: unknown): T {
+  let copy: unknown
+  try {
+    copy = structuredClone(value)
+  } catch {
+    throw new SourceFailure('source-unreachable')
+  }
+  const parsed = schema.safeParse(copy)
+  if (!parsed.success) throw new SourceFailure('source-unreachable')
+  return snapshot(parsed.data)
+}
+
+/**
+ * Wrap a citywide source so that everything it returns is validated and
+ * snapshotted before any adapter sees it: the source keeps no reference into
+ * what the registry holds, so a later change to its objects cannot change a
+ * subject, a cohort or the evidence built from them. A found record must be
+ * the parcel asked for.
+ */
+export function trustedCitywide(source: CitywideSource): CitywideSource {
+  const resource = (r: AssessmentResource) => accept(Resource, r)
+  return Object.freeze({
+    resources: async (signal: AbortSignal) => accept(z.array(Resource), await source.resources(signal)),
+    byParcelId: async (r: AssessmentResource, parcelId: string, signal: AbortSignal) => {
+      const hit = accept(Lookup, await source.byParcelId(resource(r), parcelId, signal)) as LiveParcelLookup
+      if (hit.status === 'found' && hit.property.pid !== parcelId) throw new SourceFailure('source-unreachable')
+      return hit
+    },
+    search: async (r: AssessmentResource, text: string, signal: AbortSignal) => accept(Search, await source.search(resource(r), text, signal)) as { properties: Property[]; complete: boolean },
+    cohort: async (r: AssessmentResource, subject: Property, options: { widen?: boolean }, signal: AbortSignal) =>
+      accept(CohortShape, await source.cohort(resource(r), snapshot(subject), { ...options }, signal)) as Cohort,
   })
 }

@@ -172,6 +172,7 @@ async function byParcelId(ctx: Ctx, dataset: LocalDataset, parcelId: string): Pr
       result: { status: 'success', match: 'single', evidence: evidence as never, coverage: subject.coverage, requiresConfirmation: true },
       evidence,
       remember: [subject],
+      retain: [{ evidenceId: record.evidenceId, value: { kind: 'subject', subject } }],
     }
   }
 

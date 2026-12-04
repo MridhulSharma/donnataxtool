@@ -32,6 +32,7 @@ import {
   type TrustedEvidenceStore,
 } from '../../shared/contracts'
 import type { IdSource } from './ids'
+import { deepFreeze } from './immutable'
 
 /** Why the ledger refused a commit. Codes only; no item content travels with one. */
 export type LedgerRefusal =
@@ -53,15 +54,6 @@ export class LedgerError extends Error {
     this.refusal = refusal
     this.index = index
   }
-}
-
-/** Freeze an object graph made of plain JSON data. Returns the same graph. */
-function deepFreeze<T>(value: T): T {
-  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.freeze(value)
-    for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child)
-  }
-  return value
 }
 
 /** A plain-data copy, frozen. Evidence is JSON by contract, so a JSON round trip is exact and drops nothing. */

@@ -16,6 +16,8 @@ import type { AssessmentResource, CitywideSource } from './citywide'
 import type { LocalDataset } from './dataset'
 import type { EvidenceView, Staging } from './ledger'
 import type { Property } from '../../src/lib/types'
+import type { AssessmentResult } from '../../src/lib/assess'
+import type { ValuationResult } from '../../src/lib/valuation'
 
 /** The request for one tool, narrowed. */
 export type RequestFor<T extends ToolName> = Extract<ToolCallRequest, { tool: T }>
@@ -51,8 +53,10 @@ export interface CaseContext {
   readonly citywide: CitywideSource | null
   /** A fresh signal bounding one citywide call. */
   citywideSignal(): AbortSignal
-  /** A subject an earlier lookup in this investigation established. */
+  /** The subject the latest lookup of this parcel, in this investigation, established. */
   subject(parcelId: string): TrustedSubject | undefined
+  /** What an issued item was computed from, frozen when it was issued (see `Retained`). */
+  retained(evidenceId: string): Retained | undefined
   /** The fields every evidence item shares, with a newly minted id. */
   base(limitations: readonly Limitation[]): { evidenceId: Evidence['evidenceId']; investigationId: CaseState['investigationId']; issuedOn: CaseState['asOf']; limitations: Limitation[] }
   /** The parcel scope of the request's own parcel and year. */
@@ -73,7 +77,27 @@ export interface AdapterOutput<T extends ToolName = ToolName> {
   readonly references?: readonly string[]
   /** Subjects to remember once the batch is committed. */
   readonly remember?: readonly TrustedSubject[]
+  /** What each issued item was computed from, kept with it once the batch is committed. */
+  readonly retain?: readonly { readonly evidenceId: string; readonly value: Retained }[]
 }
+
+/**
+ * The inputs an issued item was computed from, snapshotted and frozen at
+ * issuance and bound to that item's id. A document is written from these, so
+ * it says what the evidence it cites says, even after a later lookup has
+ * established newer data for the same parcel.
+ *
+ *   subject    ↔ a property-record
+ *   valuation  ↔ a sales-valuation, with the subject it valued
+ *   equity     ↔ an equity-comparison, with the subject it compared
+ */
+export type Retained =
+  | { readonly kind: 'subject'; readonly subject: TrustedSubject }
+  | { readonly kind: 'valuation'; readonly subject: TrustedSubject; readonly result: ValuationResult }
+  | { readonly kind: 'equity'; readonly subject: TrustedSubject; readonly result: AssessmentResult }
+
+/** The evidence type each kind of retained snapshot is bound to. */
+export const RETAINED_FOR = Object.freeze({ subject: 'property-record', valuation: 'sales-valuation', equity: 'equity-comparison' } as const)
 
 export type Adapter<T extends ToolName = ToolName> = (ctx: ToolContext<T>) => Promise<AdapterOutput<T>>
 export type AdapterTable = { readonly [T in ToolName]?: Adapter<T> }

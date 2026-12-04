@@ -83,6 +83,32 @@ Any failure abandons the staging: nothing from the call is stored, and the resul
 Each investigation has its own view; one investigation's store cannot vouch for
 another's evidence (C-02 reports `unknown-evidence`).
 
+## Immutability
+
+Everything the registry trusts is out of reach of any reference someone else
+holds (`immutable.ts`):
+
+- **The verified dataset** is frozen all the way down once its checks pass:
+  records, sales, histories, permits, the reference and the identity. Its
+  indices (`byPid`, `salesByPid`, details) are `FrozenIndex`es: the entries sit
+  in a private field and only reading methods exist, because `Object.freeze`
+  does nothing to a `Map`'s contents. It is loaded once and never copied per call.
+- **Citywide responses** are validated and snapshotted where they enter
+  (`trustedCitywide`, applied by the registry to whatever source it is given):
+  unknown fields dropped, every field typed, a found record required to be the
+  parcel asked for. A malformed answer is a source failure, so a lookup reports
+  `unavailable`, never an absence or a subject. The source keeps no reference
+  into what the registry holds.
+- **Remembered subjects** are snapshots. A later lookup of the same parcel
+  establishes the record later tools use; it does not change earlier evidence,
+  which the ledger froze when it was issued.
+- **Retained snapshots.** An adapter may hand back what an issued item was
+  computed from (`retain`): the subject behind a property record, the
+  valuation or equity result behind its evidence. The registry snapshots it,
+  binds it to that item's id (it must be an item of the matching type in the
+  same batch) and never replaces it. Adapters read it through
+  `ctx.retained(evidenceId)`.
+
 ## Data
 
 **Local extract.** `loadLocalDataset` reads `manifest.json` and the three payloads,

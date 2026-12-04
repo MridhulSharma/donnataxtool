@@ -40,11 +40,12 @@ import {
   type ToolCallRequest,
   type ToolResult,
 } from '../../shared/contracts'
-import { SourceFailure, type CitywideSource } from './citywide'
+import { SourceFailure, trustedCitywide, type CitywideSource } from './citywide'
 import { DatasetIntegrityError, onceDataset, type LocalDataset } from './dataset'
 import { randomIds, type IdSource } from './ids'
+import { deepFreeze, snapshot } from './immutable'
 import { EvidenceLedger, type EvidenceView } from './ledger'
-import type { Adapter, AdapterOutput, AdapterTable, RegistryOutcome, ToolContext, TrustedSubject } from './types'
+import { RETAINED_FOR, type Adapter, type AdapterOutput, type AdapterTable, type Retained, type RegistryOutcome, type ToolContext, type TrustedSubject } from './types'
 
 /* ------------------------------------------------------------------ *
  * Stage rules
@@ -130,13 +131,6 @@ const Envelope = z.object({
 
 const refused = (code: ErrorCode): RegistryOutcome => Object.freeze({ kind: 'refused', code, retryable: false })
 
-function deepFreeze<T>(value: T): T {
-  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.freeze(value)
-    for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child)
-  }
-  return value
-}
 
 /** A JSON copy, so nothing the adapter still holds can change what was checked. */
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
@@ -198,7 +192,6 @@ function checkLookupPairing(result: Extract<ToolResult, { tool: 'lookupParcel' }
 export function createToolRegistry(options: RegistryOptions): ToolRegistry {
   const ledger = options.ledger ?? new EvidenceLedger(options.ids ?? randomIds())
   const dataset = options.dataset ?? onceDataset()
-  const citywide = options.citywide
   const timeoutMs = options.citywideTimeoutMs ?? 20_000
   const maxCalls = options.maxCallsPerInvestigation ?? 60
   const adapters = options.adapters
@@ -207,6 +200,10 @@ export function createToolRegistry(options: RegistryOptions): ToolRegistry {
   const seenCalls = new Map<string, Set<string>>()
   /** Subjects the registry itself established, per investigation, keyed by parcel and year. */
   const subjects = new Map<string, Map<string, TrustedSubject>>()
+  /** What each issued item was computed from, per investigation, keyed by evidence id. Never replaced. */
+  const retainedBy = new Map<string, Map<string, Retained>>()
+  // Everything a citywide source returns is validated and snapshotted at this boundary.
+  const citywide = options.citywide ? trustedCitywide(options.citywide) : null
 
   const subjectKey = (parcelId: string, fiscalYear: number) => `${parcelId}|${fiscalYear}`
 
@@ -317,6 +314,7 @@ export function createToolRegistry(options: RegistryOptions): ToolRegistry {
         return loaded
       },
       subject: (parcelId) => known?.get(subjectKey(parcelId, state.requestedFiscalYear)),
+      retained: (evidenceId) => retainedBy.get(state.investigationId)?.get(evidenceId),
       base: (limitations) => ({
         evidenceId: staging.newId(),
         investigationId: state.investigationId,
@@ -362,12 +360,26 @@ export function createToolRegistry(options: RegistryOptions): ToolRegistry {
       }
       if (result.tool === 'lookupParcel') checkLookupPairing(result.result, batch)
 
+      // Snapshot what is to be kept before committing, so nothing the adapter or a
+      // source still holds can change it afterwards. Each retained snapshot must be
+      // bound to an item of its own type in this batch, and is never replaced.
+      const remembered = (output.remember ?? []).map((subject) => snapshot(subject))
+      const retained = (output.retain ?? []).map(({ evidenceId, value }) => {
+        if (byId.get(evidenceId)?.type !== RETAINED_FOR[value.kind]) throw new RegistryInvariant('a retained snapshot is not bound to an item of its type')
+        return [evidenceId, snapshot(value)] as const
+      })
+
       const issued = ledger.commit(staging, batch, [...references])
 
-      for (const subject of output.remember ?? []) {
+      for (const subject of remembered) {
         let map = subjects.get(state.investigationId)
         if (!map) subjects.set(state.investigationId, (map = new Map()))
-        map.set(subjectKey(subject.property.pid, subject.property.fy), Object.freeze({ ...subject }))
+        map.set(subjectKey(subject.property.pid, subject.property.fy), subject)
+      }
+      for (const [evidenceId, value] of retained) {
+        let map = retainedBy.get(state.investigationId)
+        if (!map) retainedBy.set(state.investigationId, (map = new Map()))
+        map.set(evidenceId, value)
       }
       return deepFreeze({ kind: 'result', result, issued })
     } catch {
