@@ -6,7 +6,7 @@
  * tests wait for B-06 and are listed as fixme at the end.
  */
 import { expect, test } from '@playwright/test'
-import { axeViolations, collectErrors, openAssist, startCheck, status, useScenario } from './support'
+import { axeViolations, collectErrors, grantConsent, openAssist, startCheck, status, useScenario } from './support'
 
 /** WCAG 2.1 AA: no axe violations at all. (D-07-1, the transcript list semantics, is fixed in B-03.) */
 async function expectNoViolations(page: Parameters<typeof axeViolations>[0]) {
@@ -17,9 +17,11 @@ test.describe('intake', () => {
   test('the form is labelled, and an incomplete request is refused on the page without calling the backend', async ({ page }) => {
     const sent = await useScenario(page, 'above-range')
     await openAssist(page)
+    await grantConsent(page)
     await expect(page.getByLabel('Parcel ID')).toBeVisible()
     await expect(page.getByLabel('Fiscal year on your tax bill')).toBeVisible()
-    await expect(page.getByLabel('Anything Donna should know (optional)')).toBeVisible()
+    await expect(page.getByRole('textbox')).toHaveCount(1)
+    await expect(page.locator('textarea')).toHaveCount(0)
     await expect(status(page)).toHaveText('Nothing checked yet. Enter a parcel ID above to start.')
 
     // Empty form: the year is asked for first, marked invalid, focused, and the refusal is announced.
@@ -34,17 +36,16 @@ test.describe('intake', () => {
     await page.getByRole('button', { name: 'Start the check' }).click()
     await expect(page.getByLabel('Parcel ID')).toHaveAttribute('aria-invalid', 'true')
     await expect(page.getByLabel('Parcel ID')).toBeFocused()
-    // A message over the 2,000-character limit is refused on the message field.
-    await page.getByLabel('Parcel ID').fill('2209990000')
-    await page.getByLabel('Anything Donna should know (optional)').fill('x'.repeat(2001))
-    await page.getByRole('button', { name: 'Start the check' }).click()
-    await expect(page.getByLabel('Anything Donna should know (optional)')).toHaveAttribute('aria-invalid', 'true')
+    // Free text is deliberately unsupported; only parcel/year intake is collected.
     expect(sent).toEqual([]) // nothing reached the backend
   })
 
   test('the whole check can be started from the keyboard alone', async ({ page }) => {
     await useScenario(page, 'not-found')
     await openAssist(page)
+    await page.getByRole('button', { name: 'I agree: send my details for this check' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading', { name: 'Start a check', exact: true })).toBeVisible()
     await page.getByLabel('Parcel ID').focus()
     await page.keyboard.type('2209990000')
     await page.keyboard.press('Tab')
@@ -68,7 +69,7 @@ test.describe('a complete check', () => {
     await expect(log).toContainText('[Public record]')
     await expect(page.getByRole('alert')).toContainText('Sample data')
     // The request the page sent is a contract-shaped start request, with no credentials or extra fields.
-    expect(sent[0]).toMatchObject({ type: 'start-investigation', requestedFiscalYear: 2026, parcelQuery: { by: 'parcel-id', parcelId: '2209990000' } })
+    expect(sent[0]).toEqual({ contractVersion: '0.2', type: 'start-investigation', sessionId: null, requestedFiscalYear: 2026, parcelQuery: { by: 'parcel-id', parcelId: '2209990000' }, message: null })
     expect(errors).toEqual([])
   })
 
@@ -254,6 +255,87 @@ test.describe('navigation and structure', () => {
 test.describe('waiting for features that do not exist yet', () => {
   test.fixme('B-06: the same flows against the live backend (A-06/A-07) instead of the mock', () => {})
   test.fixme('dossier: each statement\'s wording, citations and evidence panel in the browser (unit-tested only)', () => {})
-  test.fixme('consent: the consent step before personal details are sent (not built yet)', () => {})
-  test.fixme('clear session: removing the case from the browser (not built yet in assisted mode)', () => {})
+})
+
+
+test.describe('consent and session privacy', () => {
+  test('consent: declining sends zero agent requests, and agreeing alone sends nothing', async ({ page }) => {
+    const sent = await useScenario(page, 'not-found')
+    await openAssist(page)
+    await expect(page.getByRole('heading', { name: 'Before anything is sent' })).toBeVisible()
+    await expect(page.getByLabel('Parcel ID')).toHaveCount(0)
+    expect(sent).toEqual([])
+    await page.getByRole('button', { name: 'No, do not send anything' }).click()
+    await expect(page.getByTestId('consent-status')).toHaveText('You chose not to send anything. Assisted mode stays off and nothing was sent.')
+    await expect(page.getByRole('button', { name: 'Start the check' })).toHaveCount(0)
+    expect(sent).toEqual([])
+    await grantConsent(page)
+    expect(sent).toEqual([])
+    await page.getByLabel('Parcel ID').fill('2209990000')
+    await page.getByLabel('Fiscal year on your tax bill').selectOption('2026')
+    await page.getByRole('button', { name: 'Start the check' }).click()
+    await expect(status(page)).toContainText('Finished:')
+    expect(sent).toEqual([{ contractVersion: '0.2', type: 'start-investigation', sessionId: null, requestedFiscalYear: 2026, parcelQuery: { by: 'parcel-id', parcelId: '2209990000' }, message: null }])
+  })
+
+  test('clear session: aborts an active answer, forgets the investigation, and ignores a delayed reply', async ({ page }) => {
+    const sent: { type: string; sessionId?: string; investigationId?: string }[] = []
+    let release!: () => void
+    const delayed = new Promise<void>((resolve) => { release = resolve })
+    let finished!: () => void
+    const delivered = new Promise<void>((resolve) => { finished = resolve })
+    let buffered = false
+    let deliveryError: unknown
+    await page.route('**/api/agent**', async (route) => {
+      const request = route.request()
+      const body = request.postDataJSON() as (typeof sent)[number]
+      sent.push(body)
+      const url = new URL(request.url())
+      url.searchParams.set('scenario', 'clarification')
+      if (body.type !== 'answer-clarification') return route.continue({ url: url.toString() })
+      try {
+        const response = await route.fetch({ url: url.toString() })
+        buffered = true // completed backend answer is held while its browser request remains active
+        await delayed
+        await route.fulfill({ response }) // deliberately attempt delivery after clear/abort
+      } catch (error) {
+        // Playwright may refuse fulfillment of an already aborted request. Any other failure is material.
+        if (!request.failure()) deliveryError = error
+      } finally {
+        finished()
+      }
+    })
+    await openAssist(page)
+    await startCheck(page)
+    await expect(page.getByRole('heading', { name: 'Donna needs an answer from you' })).toBeVisible()
+    await expect(page.getByRole('log', { name: 'What Donna has done so far' })).toBeVisible()
+    const failed = page.waitForEvent('requestfailed', (request) => request.url().includes('/api/agent') && request.postDataJSON().type === 'answer-clarification')
+    await page.getByRole('radio').first().check()
+    await page.getByRole('button', { name: 'Send answer' }).click()
+    await expect.poll(() => buffered).toBe(true)
+    await page.getByRole('button', { name: 'Clear this session' }).click()
+    const aborted = await failed
+    expect(aborted.failure()?.errorText).toMatch(/ABORTED|cancelled/i)
+    await expect(page.getByRole('heading', { name: 'Before anything is sent' })).toBeFocused()
+    await expect(status(page)).toHaveText('Nothing checked yet, and nothing sent.')
+    await expect.poll(() => sent.map((request) => request.type)).toEqual(['start-investigation', 'answer-clarification', 'cancel-investigation'])
+    expect(sent[2]).toEqual({ contractVersion: '0.2', type: 'cancel-investigation', sessionId: sent[1].sessionId, investigationId: sent[1].investigationId })
+    release()
+    await delivered
+    expect(deliveryError).toBeUndefined()
+    // Settle the attempted delivery and a render, rather than sleeping through an arbitrary interval.
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    await expect(status(page)).toHaveText('Nothing checked yet, and nothing sent.')
+    await expect(page.getByRole('log')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Donna needs an answer from you' })).toHaveCount(0)
+    await expect(page.getByTestId('dossier')).toHaveCount(0)
+    await expect(page.getByTestId('assist-progress')).toHaveCount(0)
+    await expect(page.getByLabel('Parcel ID')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Cancel this check' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Try.*again/i })).toHaveCount(0)
+    await grantConsent(page)
+    await expect(page.getByLabel('Parcel ID')).toHaveValue('')
+    await expect(page.getByLabel('Fiscal year on your tax bill')).toHaveValue('')
+    expect(sent).toHaveLength(3) // fresh consent does not retry the old investigation
+  })
 })

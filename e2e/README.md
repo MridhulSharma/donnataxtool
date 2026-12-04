@@ -1,7 +1,7 @@
 # Browser regression tests (C-07)
 
 Playwright tests for Donna in a real browser, adapted from Level's e2e suite. They cover assisted mode (against the
-synthetic mock backend from B-02) and the step-by-step tool. Every page state that is checked also runs through axe
+synthetic mock backend from B-02) and the step-by-step tool. Key idle, finished, clarification and responsive manual states also run through axe
 (WCAG 2.0/2.1 A and AA).
 
 ```sh
@@ -15,7 +15,8 @@ Results go to `test-results/e2e-results.json` (raw output, not committed). The r
 
 | File | Area | What it checks |
 | --- | --- | --- |
-| `assist.spec.ts` | Intake | Labelled form; an incomplete or malformed request (no year, bad parcel id, message over 2,000 characters) is refused on the page and nothing is sent; the whole check can be run from the keyboard |
+| `assist.spec.ts` | Intake | Explicit consent before intake; labelled parcel/year form; an incomplete or malformed request (no year, bad parcel id) is refused locally; no free-text box and message:null on the wire; the whole check, including consent, can start from the keyboard |
+| | Consent and assisted clearing | Declining consent sends zero agent requests; agreeing alone sends nothing; clearing an active answer aborts its request, sends a scoped cancellation, clears investigation/transcript/question/result/consent, rejects a delayed reply and reopens an empty form only after fresh consent |
 | | Conversation | Working → finished; evidence labelled by provenance; sample data marked; polite live status and log; a clarification moves focus to the question and is answered from the keyboard; cancelling tells the backend |
 | | Nothing unverified shown | When the verifier withholds claims, none of their values appear on the page; a complete check lists only the confirmed statements, under "What Donna found" |
 | | Error recovery | Tool failure, server error, malformed event, version mismatch, sequence gap, oversized event, unreachable backend, silent backend (inactivity timeout); each stops with a plain message and a new check can start |
@@ -48,7 +49,7 @@ property", although no property is shown.
 
 ## Not covered yet
 
-These are `test.fixme`, so they are reported as skipped:
+The first two items are the remaining `test.fixme` scenarios, reported as skipped. Print/PDF is a documented coverage limit, not an additional skipped test:
 
 - **B-06:** the same assisted flows against the live backend (A-06/A-07) instead of the mock. The specs are written
   against the transport seam, so this should mostly mean pointing `VITE_AGENT_API_URL` at the real server.
@@ -56,7 +57,20 @@ These are `test.fixme`, so they are reported as skipped:
   only confirmed statements under "What Donna found" and that withheld values never appear. Each statement's wording,
   its citations and the evidence panel are covered by unit tests (`src/agent-ui/__tests__/dossier.test.tsx`), not yet
   in the browser.
-- **Consent, clearing an assisted session:** these screens are not built yet in assisted mode. Clearing a case in the
-  manual tool is covered.
 - **Print and PDF packet**, as in Level: Donna's packet is a generated download, which is covered by unit tests, not
   print CSS.
+
+
+## B-05 compatibility
+
+`openAssist` only navigates; it never grants consent. `grantConsent` explicitly clicks the agreement button, and
+`startCheck` grants consent before filling the first check's parcel/year fields. Tests that inspect the pre-consent
+page remain able to verify that no intake or request exists. Keyboard intake activates consent with the keyboard.
+The former consent and assisted-clear-session fixmes are now ordinary executable tests. B-06 live-backend and detailed
+dossier scenarios remain fixme; the mock run does not establish live-backend compatibility.
+
+The clear-session browser control holds a completed mock answer response, clears while the browser request is active,
+observes its abort and scoped cancellation, then deliberately attempts late delivery and confirms the investigation
+cannot reappear. Chromium/Playwright may reject fulfillment of an aborted request; the test permits that only after an
+actual request failure, and checks the page remains cleared. This covers client invalidation, not server deletion or
+retention guarantees. Manual case storage/forgetting tests remain unchanged.
