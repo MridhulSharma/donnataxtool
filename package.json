@@ -11,7 +11,8 @@
     "lint": "oxlint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check:source": "node scripts/check-source.mjs"
+    "check:source": "node scripts/check-source.mjs",
+    "dev:agent:demo": "node --import tsx server/main.ts --synthetic-demo"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.17.0",

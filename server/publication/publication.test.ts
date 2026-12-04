@@ -282,3 +282,26 @@ describe('trusted publication authorization', () => {
     expect(trusted.published.verificationIds.size).toBe(0)
   })
 })
+
+it('a supported subset of a rejected batch needs its own fresh verification and commit', async () => {
+  const s = await setup()
+  const bad = Claim.parse({ ...s.candidate.claims[0], claimId: 'clm_reducedbad0001', date: '2027-02-02' })
+  const batch = await s.coordinator.verify({ claims: [...s.candidate.claims, bad], caseState: s.state })
+  expect(batch.status).toBe('reject')
+  expect(s.coordinator.commit({ ...s.candidate, verificationId: batch.verificationId })).toEqual(refusal('binding-mismatch'))
+  expect(s.coordinator.history().verificationIds).toEqual([])
+  const reduced = await s.coordinator.verify({ claims: s.candidate.claims, caseState: s.state })
+  expect(reduced.status).toBe('pass')
+  expect(s.coordinator.commit({ ...s.candidate, verificationId: reduced.verificationId }).ok).toBe(true)
+  expect(s.coordinator.history().verificationIds).toEqual([reduced.verificationId])
+})
+
+it('per-verification critic controls do not replace factory defaults for subsequent calls', async () => {
+  const s = await setup('The filing deadline is February 1, 2027.')
+  const down = await s.coordinator.verify({ claims: s.candidate.claims, caseState: s.state }, {
+    provider: { version: 'override-down', review: async () => { throw new Error('unavailable') } }, timeoutMs: 100,
+  })
+  expect(down.status).toBe('unavailable')
+  const restored = await s.coordinator.verify({ claims: s.candidate.claims, caseState: s.state })
+  expect(restored.status).toBe('pass'); expect(restored.semantic.criticVersion).toContain('test-pass')
+})

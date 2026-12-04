@@ -17,8 +17,10 @@ commit. Changes to this seam require coordination, not unilateral edits.
 A-06 exposes an HTTP handler factory accepting `InvestigationHandler`; it must
 not import a concrete investigation implementation. A-07 exposes
 `createInvestigationHandler(deps: InvestigationDependencies): InvestigationHandler`.
-It uses `createSemanticCritic` with `provider.critic(control)` and the existing
-C-02 verifier and registry store. The later bootstrap supplies concrete modules.
+A-08b injects a publication-coordinator factory, pinned to the investigation and
+actual registry store. The coordinator exclusively runs C-02/C-03 and owns issuance
+and publication history. A-07 supplies current critic options on each verification.
+`server/bootstrap.ts` supplies concrete modules for the explicit local demo.
 Clock, identity generation and session expiration are A-07 implementation
 concerns; document their test injection points in its own factory options.
 
@@ -68,7 +70,8 @@ attempts after the first rejected draft, per investigation. Tool execution is
 sequential. Counters survive clarification resumes. The registry's independent
 60-call ceiling remains unchanged. Every corrected draft is parsed and reverified;
 verifier unavailability never means approval. C-03 cannot override C-02 rejection.
-A-07 retains authentic application-issued verification results for A-08.
+The retained A-08 coordinator owns authentic verifier results; A-07 uses its
+returned results for correction policy without maintaining another issued map.
 
 A-07 tracks 120 seconds of cumulative active processing per investigation, using
 monotonic elapsed time; human clarification waiting is excluded. It supplies the
@@ -119,16 +122,18 @@ resumes, while cancellation must remain immediate.
 
 ## Publication and acceptance
 
-A-08 alone authorizes publication through the existing `PublicationGate`. A-07
-passes trusted issued-verification records, actual registry store and publication
-history, then emits result events only after authorization. Missing gate means
-no verified-result or partial-result; use an existing failure outcome (internal-error
-when no more specific code is truthful), not a new wire status. A test-only gate
-is explicit unit-test injection and must not be accepted in a deployed handler.
+A-08 alone authorizes publication. `InvestigationDependencies.publication` is now
+an application-only coordinator factory, called once per investigation with its
+actual registry store. The coordinator is retained across resumes. A-07 prevalidates
+the full event/byte bound, checks cancellation/deadline, commits synchronously, and
+uses only the committed immutable content. It has no second history or arbitrary
+verification registration path. Missing factory fails closed. Unit-test wrappers
+may inject failures; deployment uses the actual coordinator. The earlier pure-gate
+dependency is superseded, with no change to contract 0.2.
 
 A-06 tests use a scripted investigation handler and mocked provider transport.
-A-07 tests use a scripted `ProviderFactory`, actual A-05/C-02/C-03 and explicitly
-marked unit-test gates. Independently test malformed outputs, budgets shared across
+A-07 tests use a scripted `ProviderFactory`, actual A-05/C-02/C-03 and application coordinators (with explicit test-only failure
+injection where needed). Independently test malformed outputs, budgets shared across
 investigations/resumes, timeouts, cancellation, correlation, confirmation, correction
 exhaustion and absent-gate refusal. Combined tests later exercise both factories,
 NDJSON incremental delivery, clarification sequence continuation and shared semantic

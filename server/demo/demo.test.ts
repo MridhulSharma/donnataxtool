@@ -303,7 +303,7 @@ describe('isolation', () => {
     expect((await loadLocalDataset()).ref.source).toBe('local-extract')
   })
 
-  it('nothing outside server/demo imports it, and browser code imports nothing from server/', () => {
+  it('only explicit composition entry points import the demo, and browser code imports nothing from server/', () => {
     const files = (dir: string, out: string[] = []): string[] => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
         const p = join(dir, e.name)
@@ -313,6 +313,6 @@ describe('isolation', () => {
       return out
     }
     expect(files('src').filter((f) => /from\s+['"][^'"]*\/server\//.test(readFileSync(f, 'utf8')))).toEqual([])
-    expect(files('server').filter((f) => !f.startsWith(join('server', 'demo')) && /from\s+['"][^'"]*demo['"/]/.test(readFileSync(f, 'utf8')))).toEqual([])
+    expect(files('server').filter((f) => !f.startsWith(join('server', 'demo')) && !f.endsWith('.test.ts') && ![join('server', 'bootstrap.ts'), join('server', 'main.ts')].includes(f) && /from\s+['"][^'"]*demo['"/]/.test(readFileSync(f, 'utf8')))).toEqual([])
   })
 })

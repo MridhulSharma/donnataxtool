@@ -20,22 +20,22 @@ assisted mode. The seam with A-07 is `server/agent/interfaces.ts`
 
 ## Integration entry point
 
-The later `server/bootstrap.ts` composes the pieces; A-06 supplies two factories.
+A-08b composes the actual components in `server/bootstrap.ts`; the investigation
+publication dependency is now a retained coordinator factory, not a pure gate plus
+another verifier/history owner. The local command uses offline transport only:
 
 ```ts
-import { anthropicTransport, budgetFromConfig, createProviderFactory, loadApiKey, loadProviderConfig } from './provider'
-import { startAgentServer } from './http'
+import { createDemoApplication } from './bootstrap'
+import { createOfflineDemoTransport, offlineDemoConfig } from './demo/offline-transport'
 
-const config = loadProviderConfig(process.env)          // throws ProviderConfigurationError if incomplete
-const providers = createProviderFactory({ config, transport: anthropicTransport({ apiKey: loadApiKey(process.env) }) })
-const handler = createInvestigationHandler({            // A-07
-  registry, providers, deterministicVerifier, publication,
-  budget: budgetFromConfig(config), mode: 'synthetic-demo',
-})
-await startAgentServer({ handler })                     // 127.0.0.1:5174, where Vite proxies /api
+const app = createDemoApplication({ mode: 'synthetic-demo',
+  config: offlineDemoConfig(), transport: createOfflineDemoTransport() })
+await app.start() // 127.0.0.1:5174
 ```
 
-The frontend's mock (`npm run dev:agent`) also listens on 5174: run one or the other.
+See AGENT_RUNTIME_INTEGRATION.md. The frontend mock and demo both listen on 5174:
+run one or the other. The environment configuration below remains required for
+any separately authorized live-provider wiring; the offline command reads no key.
 
 ## Environment
 

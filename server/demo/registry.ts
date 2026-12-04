@@ -2,8 +2,8 @@
  * The demonstration registry: the actual A-05 registry and adapters, reading the
  * synthetic dataset, with the citywide source switched off.
  *
- * It exists only when asked for by name (`mode: 'synthetic-demo'`). Nothing
- * else imports it: the default registry still reads the verified local extract,
+ * It exists only when asked for by name (`mode: 'synthetic-demo'`). Only the explicit local
+ * bootstrap selects it: the default registry still reads the verified local extract,
  * and the browser never imports anything under server/.
  */
 import { createDonnaRegistry, type EvidenceLedger, type IdSource, type ToolRegistry } from '../registry'

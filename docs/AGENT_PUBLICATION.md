@@ -25,7 +25,7 @@ Import from `server/publication`:
 Coordinator methods:
 
 ```ts
-verify({ claims, caseState }): Promise<VerificationResult>
+verify({ claims, caseState }, currentCritic?: CriticOptions): Promise<VerificationResult>
 check(candidate): { ok: true } | { ok: false; refusal: PublicationRefusal }
 commit(candidate): PublicationCommit
 history(): { verificationIds: string[]; claimDigests: { claimId: string; digest: string }[] }
@@ -34,6 +34,8 @@ history(): { verificationIds: string[]; claimDigests: { claimId: string; digest:
 `verify` validates and snapshots the claims/current case, runs the actual C-02
 verifier and actual C-03 critic, assembles and validates their final 0.2 result,
 and retains it privately by verification ID. It returns a deeply frozen copy.
+An optional per-verification CriticOptions override supplies current budgeted
+provider/signal/timeout controls; omission preserves the factory-configured default.
 C-02 rejection cannot be overridden by C-03. Exceptions/invalid assembly fail
 closed, with no issued approval. Unavailable/rejected results can be retained but
 cannot publish. Verification IDs are reserved before asynchronous semantic review;
@@ -112,71 +114,33 @@ nor refusal returns raw errors, provider output or source data.
 
 ## A-07 integration requirements
 
-The existing `InvestigationDependencies.publication` seam exposes only the pure
-`PublicationGate`. This change does **not** silently turn that function into a
-commit, change the seam, or install another investigation-state owner. Coordinate
-the final adapter and composition in A-08b. Preferred integration:
+A-08b changes the internal `InvestigationDependencies.publication` seam to an
+application coordinator factory, pinned to the investigation ID and actual store.
+A-07 retains one instance across resumes/corrections. It no longer maintains
+competing issued-verification or publication-history Maps/Sets.
 
-1. Create one coordinator for each investigation with
-   `store: deps.registry.store(investigationId)`. Retain it across clarification
-   resumes; never create a new instance for each request/authorization attempt.
-   Pass trusted clock/ID generation and the investigation provider's C-03 adapter.
-   The coordinator runs the real approved verifier implementations; reconcile
-   A-07's existing injected deterministic-verifier test seam during integration.
-2. Call `verify` on the complete proposed batch and the authoritative current case
-   snapshot. Retain the returned authentic result for the verification event and
-   use its ID for the candidate. A-07 must never retain a model/client result as
-   issued, merge model findings into one, or overwrite a verification ID.
-3. Construct the candidate from that exact batch and the bound evidence obtained
-   from the actual registry store. `check` may be used for diagnostics, but success
-   is not publication permission that can be saved for later without rechecking.
-4. Under A-07's existing investigation serialization and cancellation/deadline
-   policy, call `commit` exactly at the final publication decision. Before doing
-   so, finish event-envelope/schema validation and ensure delivery is still
-   allowed. There must be no asynchronous gap between the final cancellation
-   check and commit. Never roll history back or recreate the coordinator after a
-   disconnect. Two checks are not a substitute for a single atomic commit.
-5. Build `verified-result` or `partial-result` only from the successful commit's
-   frozen `publication` object. A-07 supplies its own envelope, matching
-   investigation, fresh event ID, next sequence, and an `emittedAt` no earlier
-   than `verification.checkedAt`; validate the complete AgentEvent. Do not append
-   claims, rewrite prose or take verification/evidence from a candidate event.
-6. Await the existing event sink once. Commitment grants **at-most-once publication
-   authorization**, not guaranteed or exactly-once network delivery. On sink
-   failure, stop work; do not authorize again, refund history, retry the event or
-   claim delivery succeeded. Durable replay/outbox delivery is outside A-08a.
-7. Missing authorization, refusals and exceptions fail closed: emit an existing
-   truthful failure outcome while transport permits (internal-error when no more
-   specific code applies); emit no result event. A reduced/partial batch needs its
-   **own** verification and authorization. Never publish a supported subset of a
-   rejected, unavailable or differently bound batch.
+Each verify receives current CriticOptions from the investigation's budgeted A-06
+provider and current run controls. No adapter tied to a previous HTTP request is
+retained. Default standalone coordinator options remain supported.
 
-If integration retains A-07's direct verifier execution instead, A-07 must privately
-retain only application-issued final C-02/C-03 results, pass those plus the actual
-store and private history to `publicationGate`, and perform validation plus history
-commitment in one synchronous serialized critical section. It must provide the
-same immutability/collision guarantees. Choose one history owner; do not maintain
-independent competing histories. The supplied coordinator already implements that
-critical section and is the preferred reuse path.
+A-07 validates the full event envelope and byte cap before commit, then checks
+cancellation and deadline immediately before synchronous commitment, without an
+await in between. It builds output only from the committed immutable publication.
+Failed delivery does not roll back history or permit authorization replay. Reduced
+batches need a new verify and commit. The local bootstrap explicitly chooses
+synthetic-test mode and refuses startup in NODE_ENV=production.
 
-The pure gate has no expected investigation argument beyond its trusted result
-and scoped evidence; the coordinator pins the investigation explicitly. When using
-the pure gate directly, A-07 must additionally compare the resolved result's
-investigation ID with its authoritative active investigation before authorization.
-
-## Validation and remaining A-08b work
+## Validation and integration
 
 Permanent executable tests live in `server/publication/publication.test.ts`, with
 actual registry evidence, C-02, C-03 and an offline critic provider. Synthetic tests
 issue fixture content through the actual evidence ledger. Handoff scenarios **14**
 (production synthetic refusal) and **17** (content binding mismatch) execute here.
-The existing `server/verification/handoff.test.ts` todos are intentionally untouched.
+The A-08b changes replace the existing handoff todos with executable controls.
 
-A-08b must coordinate the A-07 adapter and lifetime, compose A-06/A-07/A-08 in the
-later bootstrap, resolve those handoff todos, and run combined event-stream tests
-for cancellation, delivery failure, resume/replay, synthetic mode and fail-closed
-publication. No provider, HTTP, investigation-loop, bootstrap or frontend code is
-implemented by A-08a. Histories and issued verifications here are process-local;
+A-08b now composes the components, executes handoff 14/17 and adds combined HTTP
+and lifecycle tests. See AGENT_RUNTIME_INTEGRATION.md. These integration changes
+are separate from the independently accepted A-08a authorization implementation. Histories and issued verifications here are process-local;
 A-07 must not resurrect a process-lost investigation with an empty publication
 history. Persistent/restart-safe authorization would need transactional storage.
 

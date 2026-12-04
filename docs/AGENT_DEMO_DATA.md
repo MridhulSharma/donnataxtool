@@ -112,15 +112,16 @@ permit sending homeowner free text or any real property data to a provider.
   It runs `lookupParcel` before its first model call and sets
   `caseState.dataset` to the synthetic reference from the confirmed record. A-06
   refuses a case with no dataset.
-- **Bootstrap** (not implemented here) chooses the demo registry only in
-  synthetic-demo mode and never falls back to it.
+- **Bootstrap** (`server/bootstrap.ts`) chooses the demo registry only in explicit
+  local synthetic-demo mode, refuses NODE_ENV=production and never falls back to it.
 - **Publication (A-08)** must not publish synthetic evidence to production.
   A-05s adds no publication path.
 
-### A-06 integration test, for the combined stage
+### Combined regression checklist
 
-This test lives in the combined branch, because it imports both A-05s and A-06.
-Call it `server/demo/provider-integration.test.ts`:
+The combined branch exercises these boundaries in
+`server/integration/runtime.test.ts`, the affected component tests and the executable
+publication handoff tests. See AGENT_RUNTIME_INTEGRATION.md for runnable commands:
 
 1. `vi.stubGlobal('fetch', …)` throws, and the test counts calls.
 2. `const registry = createDemoRegistry({ mode: 'synthetic-demo', ids: sequentialIds('int') })`.

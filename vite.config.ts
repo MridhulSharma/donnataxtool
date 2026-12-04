@@ -12,7 +12,8 @@ export default defineConfig({
   // so anything that reaches for 127.0.0.1 gets connection refused. Bind the
   // IPv4 loopback explicitly. Pass `--host` when you want it on the network
   // too, for instance to check the 320px layout on a real phone.
-  server: { host: '127.0.0.1', port: 5173 },
+  // Matches Mridhul's ui/agent-transport proxy; run either mock or demo on 5174.
+  server: { host: '127.0.0.1', port: 5173, proxy: { '/api': 'http://127.0.0.1:5174' } },
   preview: { host: '127.0.0.1', port: 4173 },
   build: {
     // The large chunks here are the data payloads and pdf-lib, every one of

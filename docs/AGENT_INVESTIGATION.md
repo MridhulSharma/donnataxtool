@@ -10,12 +10,11 @@ createInvestigationHandler(
 ```
 
 The dependency types come from `server/agent/interfaces.ts`. Inject the actual
-A-05 `ToolRegistry`, A-06 `ProviderFactory`, and C-02 `DeterministicVerifier`.
-For example, construct the latter using `createDeterministicVerifier` with an
-application-issued verification ID and clock. A-07 constructs the actual C-03
-critic per verification using the investigation provider's critic adapter. It
-assembles and parses the combined result, preserving the deterministic findings
-and exact binding. No external SDK or HTTP server is imported here.
+A-05 `ToolRegistry`, A-06 `ProviderFactory`, and application-only publication
+coordinator factory. The latter receives the investigation ID and actual trusted
+evidence store, and owns all C-02/C-03 verification and publication history. A-07
+passes the current budgeted critic adapter, signal and remaining timeout on each
+verification; it parses the returned result and owns correction policy. No external SDK or HTTP server is imported here.
 
 The handler accepts an already parsed `ClientRequest` and a disconnect signal;
 it also validates input defensively. Its return is the agreed pre-stream error,
@@ -122,14 +121,18 @@ No automatic retries or fallback models are introduced.
 
 ## Publication and current integration boundary
 
-A-07 retains immutable application-issued combined verification results per
-investigation and supplies the A-08 gate with the actual store, issued result map,
-publication history and exact candidate. It does not implement that gate. Missing
-A-08 produces an internal-error failure with no claims; gate refusal produces
-verification-unavailable. An explicit test-only gate is allowed only when NODE_ENV
-is test. Application gates are trusted injected components, not client-supplied
-functions or parsed model passes. Successful authorization is recorded before
-stream delivery, so a disconnect does not enable re-publication.
+A-07 retains one actual publication coordinator per investigation, not another
+issued-result map/history. The factory is optional only to permit fail-closed
+operation without A-08. Missing coordinator produces internal-error; refusal or
+unavailable verification produces verification-unavailable. Pure gate objects and
+permissive test gates are no longer accepted by the dependency seam.
+
+Before commitment A-07 prepares and validates the entire event, including UTF-8
+size and emittedAt >= verification.checkedAt, then checks lifecycle/deadline and
+calls synchronous commit with no intervening await. Only the coordinator's frozen
+publication content becomes the outgoing event. Delivery failure never refunds,
+recreates or reauthorizes committed history. Production versus explicit synthetic
+demo authorization is application configuration, never a client field.
 
 There is intentionally no unapproved partial-result path. At caps, source failures,
 timeouts or unavailable verification, evidence already collected remains correctly
@@ -141,12 +144,27 @@ not a claim about property nonexistence or source publication status.
 Initial assisted mode remains synthetic-demo-only. Tests use scripted providers
 with actual A-05 local/mock-source execution, C-02 and C-03; they do not send data
 externally. A-07 never relabels local/CKAN records as synthetic. A-06 must refuse
-real-data external calls under the agreed policy. An external synthetic demo still
-needs separately wired application-owned synthetic inputs; that is not permission
-to send local homeowner data. Production session authorization, the HTTP adapter,
-real provider, A-08 and bootstrap remain their assigned integration tasks.
+real-data external calls under the agreed policy. The local bootstrap now supplies the actual synthetic dataset and coordinator in
+explicit synthetic-test authorization mode. The CLI mocks only external Messages
+transport; it never sends local homeowner data. Production session authentication
+and any live-provider operation remain outside this local demonstration.
 
 The four deferred C-06 scenarios are covered here: tool cap, correction cap,
 session-wide spend refusal and investigation timeout. No changes were made to
-Rabia's evaluation files or their todos. This implementation is ready for independent
-review, not evidence that A-08 or a full assisted deployment is complete.
+Rabia's evaluation files or their todos. See AGENT_RUNTIME_INTEGRATION.md for combined validation and remaining live API
+limitations. This is not a production assisted deployment.
+
+## Transcript and abandoned-stream integration
+
+All proposed arguments/claims are validated independently. A-07 retains the provider's
+original decision identity only for deeply frozen plain normalized data equal to that
+validation snapshot; it remains untrusted transcript data, never authoritative case
+state. Provider requests copy/freeze case, evidence and tool outcomes but preserve
+those immutable assistant identities. A-06 can replay its own private thinking and
+signatures, including claim and clarification control turns. Mutable scripted
+decisions receive frozen detached transcript snapshots instead.
+
+If the disconnect signal aborts after handler return but before run consumption,
+the pending investigation is cancelled and its busy reservation released. Later
+consumption returns disconnected without events; no request can resume that abandoned
+investigation. No new session architecture or automatic replay is introduced.
