@@ -129,10 +129,15 @@ Checked on what is about to be sent, before reservation (a refusal costs nothing
   yet is refused, so A-07 must look the parcel up before the first model call;
 - any `local-extract` or `analyze-boston-ckan` dataset reference anywhere in
   the case or the evidence refuses the call;
+- the transcript gets the same policy: every earlier tool result must be a
+  contract-valid result of this session and investigation, and a real dataset
+  reference in any earlier decision, replayed turn or tool result refuses the
+  call. The current case's label never vouches for history;
 - homeowner free text (`ModelMessage` with role `user`) is refused outright:
   it can carry a name, address or phone number whatever the parcel is;
 - the critic reviews only parcels a generation call in the same investigation
-  proved synthetic, and only synthetic evidence.
+  proved synthetic, and a real dataset reference anywhere in a review request
+  (claim, evidence or context) refuses it.
 
 ## HTTP transport
 

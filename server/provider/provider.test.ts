@@ -25,6 +25,8 @@ import {
   readUsage,
   SessionAccount,
 } from '.'
+import { loadFixture } from '../../shared/fixtures'
+import { safeParseContract } from '../../shared/contracts'
 import { checkGenerationContext } from './privacy'
 import {
   AUTH,
@@ -290,6 +292,59 @@ describe('synthetic-demo only: no real homeowner data reaches the provider', () 
     real.provenance.dataset = LOCAL_DATASET
     expect(checkGenerationContext(syntheticCase(), [SYNTHETIC_EVIDENCE[1], real as never])).toBe('not-synthetic')
     expect(checkGenerationContext(syntheticCase(), SYNTHETIC_EVIDENCE)).toBeNull()
+  })
+
+  /** An earlier lookupParcel turn and its result (fixture f01), as A-07 would replay it. */
+  function history(edit: (result: { result: { evidence: Record<string, any>[] } }) => void = () => {}) {
+    const result = structuredClone(loadFixture('f01-lookup-success', 'ToolResult')) as unknown as { result: { evidence: Record<string, any>[] } }
+    edit(result)
+    expect(safeParseContract('ToolResult', result).ok).toBe(true) // contract-valid: only the privacy policy can refuse it
+    const decision: ModelDecision = { kind: 'tools', calls: [{ callRef: 'toolu_hist01', tool: 'lookupParcel', args: { fiscalYear: 2026, query: { by: 'parcel-id', parcelId: PARCEL } } }] as never }
+    return [
+      { role: 'assistant', decision },
+      { role: 'tool', callRef: 'toolu_hist01', outcome: { kind: 'result', result, issued: result.result.evidence } },
+    ] as never
+  }
+  const realRecord = (r: { result: { evidence: Record<string, any>[] } }) => {
+    const record = r.result.evidence.find((e) => e.type === 'property-record')!
+    record.provenance.dataset = LOCAL_DATASET
+    record.limitations = record.limitations.filter((l: string) => l !== 'synthetic-data')
+  }
+
+  it('real evidence in an earlier tool result, under a synthetic case', () => refused({ context: { caseState: syntheticCase(), evidence: [] }, messages: history(realRecord) }))
+  it('mixed evidence in an earlier tool result: one real lookup source among synthetic items', () =>
+    refused({
+      context: { caseState: syntheticCase(), evidence: [] },
+      messages: history((r) => {
+        const outcome = r.result.evidence.find((e) => e.type === 'parcel-lookup-outcome')!
+        outcome.data.sources[0].dataset = LOCAL_DATASET
+      }),
+    }))
+  it('a real dataset in an earlier decision', () =>
+    refused({ messages: [{ role: 'assistant', decision: { kind: 'tools', calls: [{ callRef: 'toolu_hist02', tool: 'lookupParcel', args: { fiscalYear: 2026, query: { by: 'parcel-id', parcelId: PARCEL }, source: LOCAL_DATASET } }] } }] as never }))
+  it('an earlier result from another investigation', () =>
+    refused({ messages: history((r) => { (r as unknown as { investigationId: string }).investigationId = 'inv_someoneelse01'; for (const e of r.result.evidence) e.investigationId = 'inv_someoneelse01' }) }))
+
+  it('legitimate synthetic history is sent, so multi-turn investigations continue', async () => {
+    const t = scripted(reply([toolUse('toolu_02', 'stop_investigation', {})]))
+    const { inv } = open(t)
+    expect(await inv.generate(request({ messages: history() }), control())).toEqual({ kind: 'decision', decision: { kind: 'stop' } })
+    expect(t.calls).toHaveLength(1)
+    const sent = JSON.stringify(t.calls[0].params.messages)
+    expect(sent).toContain('toolu_hist01')
+    expect(sent).toContain('ev_f01_record')
+    expect(sent).not.toContain(LOCAL_DATASET.datasetVersion)
+  })
+
+  it('the critic refuses a real dataset anywhere in its requests, not only in their evidence', async () => {
+    const t = scripted(reply([lookup()]), reply([], 'end_turn'))
+    const { inv, session } = open(t)
+    await inv.generate(request(), control())
+    const before = session.usage()
+    const review = inv.critic(control()).review([{ claimId: 'clm_x00001', untrustedExplanation: 'x', claim: { source: LOCAL_DATASET } as never, evidence: [SYNTHETIC_EVIDENCE[0]], context: { asOf: '2026-12-02', requestedFiscalYear: 2026, analysisMode: 'historical', parcelId: PARCEL } }], { signal: new AbortController().signal })
+    await expect(review).rejects.toEqual(new ProviderFailure('unavailable'))
+    expect(t.calls).toHaveLength(1)
+    expect(session.usage()).toEqual(before)
   })
 
   it('the critic reviews nothing before a generation call proved the parcel synthetic', async () => {
