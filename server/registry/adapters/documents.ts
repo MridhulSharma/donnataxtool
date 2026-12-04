@@ -31,10 +31,17 @@
 import { LIMITS, type Evidence, type HomeownerStatement } from '../../../shared/contracts'
 import type { AssessmentResult } from '../../../src/lib/assess'
 import { buildCaseSummary as summaryCore, type CaseInput } from '../../../src/lib/caseSummary'
-import { rollToBusinessDay } from '../../../src/lib/deadline'
+import { filingDeadlineForFiscalYear } from '../../../src/lib/deadline'
 import { buildEvidencePacket as packetCore } from '../../../src/lib/packet'
 import type { ValuationResult } from '../../../src/lib/valuation'
 import type { AdapterOutput, Retained, ToolContext, TrustedSubject } from '../types'
+
+/** The requested year's presumed (February 1) deadline, the same one the deadline tool states. */
+function presumedDeadlineDate(fiscalYear: number) {
+  const d = filingDeadlineForFiscalYear(fiscalYear)
+  if (d.status !== 'determined') throw new Error('a presumed deadline is always determined')
+  return d.date
+}
 import { equityData, valuationData } from './analysis'
 import { recordData } from './common'
 
@@ -158,7 +165,7 @@ async function build(ctx: ToolContext<DocTool>, kind: 'case-summary' | 'evidence
     subject: subject.property,
     valuation,
     equity,
-    deadline: rollToBusinessDay({ year: fiscalYear, month: 2, day: 1 }),
+    deadline: presumedDeadlineDate(fiscalYear),
     purchase: purchase && purchase.value.date ? { price: purchase.value.price, date: purchase.value.date } : null,
     recordErrors,
     draft: { believesValueTooHigh: believes?.value.believes === true },

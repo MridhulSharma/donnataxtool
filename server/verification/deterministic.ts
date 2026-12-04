@@ -43,10 +43,10 @@ import {
   type RejectionReason,
   type TrustedEvidenceStore,
 } from '../../shared/contracts'
-import { appealTimeline, nextFilingDeadline, parseISO, rollToBusinessDay, toISO, type CalendarDay } from '../../src/lib/deadline'
+import { appealTimeline, filingDeadlineForFiscalYear, nextFilingDeadline, parseISO, toISO, type CalendarDay } from '../../src/lib/deadline'
 import { atbEntryFee, FILING_CUTOFF_HOUR_ET } from '../../src/lib/legal'
 
-export const VERIFIER_VERSION = 'c02-0.1.0'
+export const VERIFIER_VERSION = 'c02-0.2.0'
 
 type EvidenceType = Evidence['type']
 type Of<T extends EvidenceType> = Extract<Evidence, { type: T }>
@@ -100,8 +100,16 @@ export function supportingTypes(claim: Claim): readonly EvidenceType[] {
   }
 }
 
-/** February 1 of the fiscal year, rolled forward to a business day (deadline.ts). */
-const deadlineForYear = (fy: number): string => toISO(rollToBusinessDay({ year: fy, month: 2, day: 1 }))
+/**
+ * The fiscal year's presumed deadline (deadline.ts, basis presumed-february-1):
+ * the same function the deadline tool and the manual app use. Null outside the
+ * contract's fiscal-year range, which no lawful deadline can match.
+ */
+const deadlineForYear = (fy: number): string | null => {
+  if (!Number.isInteger(fy) || fy < 2000 || fy > 2100) return null
+  const d = filingDeadlineForFiscalYear(fy)
+  return d.status === 'determined' ? toISO(d.date) : null
+}
 const day = (iso: string): CalendarDay | null => parseISO(iso)
 
 /**
@@ -299,6 +307,12 @@ export function checkClaim(claim: Claim, store: TrustedEvidenceStore, state: Cas
           toISO(law.atbPetitionBy) === t.atbPetitionBy &&
           law.atbCountedFrom === t.atbCountedFrom
         if (!lawful) reject('invalid-date')
+        // The appeal runs from the DATE OF THE DECISION (G.L. c. 59, s. 65), but
+        // contract 0.2 records a written denial as the day it was RECEIVED. A
+        // petition deadline counted from receipt can be later than the true one,
+        // so it is never verified (docs/A03_DEADLINES.md, dependency D-2). The
+        // deemed-denial date, which depends only on the filing date, still is.
+        if (claim.milestone === 'atb-petition-deadline' && t.atbCountedFrom === 'written-denial') reject('unsupported-conclusion')
         const want =
           claim.milestone === 'deemed-denial'
             ? { date: t.deemedDeniedOn, countedFrom: 'filing-date' }

@@ -221,6 +221,21 @@ describe('nextFilingDeadline', () => {
     expect(checkClaim(claim as never, s.store(), s.state()).verdict).toBe('pass')
     expect(checkClaim({ ...claim, date: '2027-03-15' } as never, s.store(), s.state()).verdict).toBe('reject')
   })
+
+  it('A-03: the agent and the manual app state the same deadline for every fiscal year', async () => {
+    const { filingDeadlineForFiscalYear, nextFilingDeadline, parseISO, toISO } = await import('../../../src/lib/deadline')
+    for (const asOf of ['2024-12-01', '2025-02-03', '2025-02-04', '2026-02-02', '2026-02-03', '2026-12-04', '2030-12-31', '2031-02-03']) {
+      const s = session('2201042000', { asOf, requestedFiscalYear: nextFilingDeadline(parseISO(asOf)!).fiscalYear, analysisMode: 'current-year' })
+      const e = principal(await s.exec('nextFilingDeadline'))
+      if (e.type !== 'filing-deadline') throw new Error('expected a deadline')
+      const core = nextFilingDeadline(parseISO(asOf)!)
+      const own = filingDeadlineForFiscalYear(core.fiscalYear)
+      expect([e.scope, e.data.deadline]).toEqual([{ kind: 'fiscal-year', fiscalYear: core.fiscalYear }, toISO(core.date)])
+      expect(own.status === 'determined' && toISO(own.date)).toBe(e.data.deadline)
+      // The presumed basis: the bill is never consulted, so it must still be confirmed.
+      expect(e.limitations).toEqual(expect.arrayContaining(['confirm-date-on-bill', 'holidays-not-modelled']))
+    }
+  })
 })
 
 describe('appealTimeline: from the filing date, never from the deadline', () => {
@@ -262,5 +277,17 @@ describe('appealTimeline: from the filing date, never from the deadline', () => 
     })
     const e = principal(await early.exec('appealTimeline'))
     expect(e.type === 'appeal-timeline' && e.data).toMatchObject({ writtenDenialOn: null, atbCountedFrom: 'deemed-denial' })
+  })
+
+  it('A-03: a denial dated after the deemed denial does not restart the clock (G.L. c. 59, ss. 64-65)', async () => {
+    // Filed 2027-01-20, deemed denied 2027-04-20. A decision dated 2027-05-03 would put the
+    // petition deadline at 2027-08-03, after the true one, 2027-07-20.
+    const s = session('2201042000', {
+      ...current,
+      asOf: '2027-05-10',
+      homeownerStatements: [stm(1, '2201042000', 'filed-on', { date: '2027-01-20' }, '2027-01-21'), stm(2, '2201042000', 'written-denial-on', { date: '2027-05-03' }, '2027-05-05')],
+    })
+    const e = principal(await s.exec('appealTimeline'))
+    expect(e.type === 'appeal-timeline' && e.data).toEqual({ status: 'computed', filedOn: '2027-01-20', deemedDeniedOn: '2027-04-20', writtenDenialOn: null, atbPetitionBy: '2027-07-20', atbCountedFrom: 'deemed-denial' })
   })
 })

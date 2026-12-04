@@ -5,14 +5,16 @@
 import type { Evidence } from '../../../shared/contracts'
 import {
   BOSTON_TZ,
+  addMonths,
   appealTimeline as appealTimelineCore,
   daysBetween,
+  filingDeadlineForFiscalYear,
   nextFilingDeadline as nextFilingDeadlineCore,
   parseISO,
-  rollToBusinessDay,
   toISO,
   type CalendarDay,
 } from '../../../src/lib/deadline'
+import { ASSESSORS_MONTHS } from '../../../src/lib/legal'
 import { FILING_CUTOFF_HOUR_ET } from '../../../src/lib/legal'
 import type { AdapterOutput, CaseContext, ToolContext } from '../types'
 import { latestStatement, legalRef, statementEvidence } from './common'
@@ -26,15 +28,25 @@ const day = (iso: string): CalendarDay => {
 /**
  * One fiscal year's filing deadline as evidence. For the next deadline this is
  * nextFilingDeadline itself; for any other year it is the same rule applied to
- * that year (February 1, rolled to a business day), labelled
- * `deadline.filingDeadlineForYear` (docs/AGENT_TOOL_MAPPING.md).
+ * that year, labelled `deadline.filingDeadlineForYear`
+ * (docs/AGENT_TOOL_MAPPING.md).
+ *
+ * Both are the PRESUMED February 1 date (deadline.ts, basis
+ * `presumed-february-1`), the earliest the deadline can be. Contract 0.2 has no
+ * way for this tool to cite a `bill-due-date` statement or say which basis was
+ * used, so the bill is never consulted here and `confirm-date-on-bill` always
+ * stands (docs/A03_DEADLINES.md, contract dependency D-1). No statewide legal
+ * holiday falls on February 1-3, so the mandatory `holidays-not-modelled`
+ * limitation cannot change these dates (tested in deadline-rules.test.ts).
  */
 export function filingDeadlineEvidence(ctx: CaseContext, fiscalYear: number | 'next'): Evidence {
   const today = day(ctx.asOf)
   const next = nextFilingDeadlineCore(today)
   const isNext = fiscalYear === 'next' || fiscalYear === next.fiscalYear
-  const nominal: CalendarDay = isNext ? next.nominal : { year: fiscalYear as number, month: 2, day: 1 }
-  const date = isNext ? next.date : rollToBusinessDay(nominal)
+  const forYear = isNext ? null : filingDeadlineForFiscalYear(fiscalYear as number)
+  if (forYear && forYear.status !== 'determined') throw new Error('a presumed deadline is always determined')
+  const nominal: CalendarDay = forYear ? forYear.nominal : next.nominal
+  const date = forYear ? forYear.date : next.date
   const passed = daysBetween(today, date) < 0
   const limitations: Evidence['limitations'] = ['holidays-not-modelled', 'confirm-date-on-bill']
   if (passed) limitations.push('historical-year-deadline-passed')
@@ -97,7 +109,13 @@ export async function appealTimeline(ctx: ToolContext<'appealTimeline'>): Promis
     }
   }
   const denial = latestStatement(ctx, 'written-denial-on', parcelId)
-  const usableDenial = denial && denial.value.date >= filed.value.date && denial.value.date <= ctx.asOf ? denial : null
+  // A denial dated after the deemed-denial date does not restart the appeal
+  // clock (deadline.ts): the deemed denial governs. Contract 0.2 cannot record a
+  // written denial that is not counted from (docs/LEVEL_DONNA_AUDIT.md C-1), so
+  // such a denial is left out and the timeline counts from the deemed denial,
+  // the earlier and operative date.
+  const deemed = toISO(addMonths(day(filed.value.date), ASSESSORS_MONTHS))
+  const usableDenial = denial && denial.value.date >= filed.value.date && denial.value.date <= ctx.asOf && denial.value.date <= deemed ? denial : null
 
   // Never a fallback date: only the reported filing.
   const t = appealTimelineCore({ filedOn: day(filed.value.date), deniedOn: usableDenial ? day(usableDenial.value.date) : null })
