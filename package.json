@@ -13,7 +13,7 @@
     "test:watch": "vitest",
     "eval:report": "vite-node evals/report/run.ts --",
     "check:source": "node scripts/check-source.mjs",
-    "check:source": "node scripts/check-source.mjs",
+    "eval:agent": "vite-node evals/harness/run.ts --",
     "dev:agent:demo": "node --import tsx server/main.ts --synthetic-demo",
     "benchmark:valuation": "node --import tsx evals/valuation/run.ts"
   },
