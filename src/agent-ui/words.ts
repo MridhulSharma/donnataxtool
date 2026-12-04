@@ -4,10 +4,12 @@
  * else. Each table is a Record over the contract's own vocabulary, so a new
  * code fails to compile until it has words.
  *
- * No legal figure (deadline, fee, period) is stated here. Those come from
- * src/lib/legal.ts through the evidence, in a later phase.
+ * No legal figure (deadline, fee, period) is written here. The one date this
+ * file states, the filing deadline, is reckoned by src/lib/deadline.ts from
+ * src/lib/legal.ts; the rest come through the evidence.
  */
 import type {
+  AnalysisMode,
   ErrorCode,
   Evidence,
   EvidenceType,
@@ -15,7 +17,8 @@ import type {
   QuestionKind,
   ToolName,
 } from '../../shared/contracts'
-import { count, fiscalYearLabel, valuationDateLabel } from '../lib/format'
+import { nextFilingDeadline, parseISO, type FilingDeadline } from '../lib/deadline'
+import { count, fiscalYearLabel, longDate, valuationDateLabel } from '../lib/format'
 import type { TransportErrorCode } from './transport'
 import type { ToolOutcome } from './types'
 
@@ -111,11 +114,45 @@ export const TRANSPORT_WORDS: Record<TransportErrorCode, string> = {
   'server-error': 'The assisted service reported a problem.',
 }
 
-export function startedSentence(fy: number, historical: boolean): string {
-  const base = `Started checking ${fiscalYearLabel(fy)}, valued as of ${valuationDateLabel(fy)}.`
-  return historical
-    ? `${base} The window to file an abatement for ${fiscalYearLabel(fy)} has closed, so this explains the figures but cannot start an appeal for that year.`
-    : base
+/**
+ * The filing deadline for a fiscal year: the one the deadline helper reckons
+ * next on January 1 of that year. Never reckoned from the browser clock.
+ */
+export function filingDeadlineFor(fy: number): FilingDeadline {
+  return nextFilingDeadline({ year: fy, month: 1, day: 1 })
+}
+
+export const MODE_WORDS: Record<AnalysisMode, string> = {
+  historical: 'Historical review',
+  'current-year': 'Current-year check',
+}
+
+/**
+ * What investigation-started says: the fiscal year, the mode, and in
+ * historical mode the date that year's window closed. The next deadline is
+ * reckoned from the event's asOf, and is only ever named as belonging to a
+ * different fiscal year: on a December asOf it is the following year's.
+ */
+export function startedWords(fy: number, mode: AnalysisMode, asOf: string): readonly string[] {
+  const year = fiscalYearLabel(fy)
+  const lines = [`Started checking ${year}, valued as of ${valuationDateLabel(fy)}.`]
+  const deadline = longDate(filingDeadlineFor(fy).date)
+  if (mode === 'current-year') {
+    lines.push(`The filing deadline for ${year} is ${deadline}. Confirm the date on your bill.`)
+    return lines
+  }
+  lines.push(
+    `The window to file an abatement for ${year} closed on ${deadline}. This is a review of a year that can no longer be appealed: Donna can explain the figures, but nothing here can start an appeal for ${year}.`,
+  )
+  const today = parseISO(asOf)
+  const next = today ? nextFilingDeadline(today) : null
+  if (next && next.fiscalYear !== fy) {
+    const nextYear = fiscalYearLabel(next.fiscalYear)
+    lines.push(
+      `The next filing deadline, ${longDate(next.date)}, is for ${nextYear} bills, a different fiscal year. Confirm the date on your bill. For the current year, start a new check and choose ${nextYear}.`,
+    )
+  }
+  return lines
 }
 
 export function evidenceSentence(evidence: readonly Evidence[]): string {
