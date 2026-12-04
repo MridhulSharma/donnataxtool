@@ -20,3 +20,9 @@ it('every alternative retains the same target IDs and explicit abstentions', () 
   const r = runBenchmark(syntheticScenario(), { ...SYNTHETIC_CONFIG, bootstrap: { repetitions: 0, seed: 90210 } }, methods, 'assessment')
   for (const m of r.methods) { expect(m.rows.map(r => r.id)).toEqual(r.methods[0].rows.map(r => r.id)); expect(m.errors).toEqual([]) }
 })
+
+it('handoff fixes the selected baseline, exploratory challenger and baseline-only masking', async () => {
+  const { methods: handoff } = await import('./assessment-methods')
+  expect(handoff.map(method => method.id)).toEqual(['production-auto', 'area-pool-20pct', 'production-auto.remodel-masked'])
+  expect(handoff[0]).toBe(methods[0])
+})

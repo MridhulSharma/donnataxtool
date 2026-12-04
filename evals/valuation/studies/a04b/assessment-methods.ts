@@ -1,6 +1,10 @@
 import { methods as candidates } from './candidates'
+import { remodelSensitivityMethods } from '../../sensitivity'
 
-// Selected production method plus the predeclared coverage-retaining challenger.
-// Challenger remains exploratory; it is not a selected production change.
-export const methods = candidates.filter(method =>
-  ['production-auto', 'area-pool-20pct'].includes(method.id))
+const baseline = candidates[0]
+// Selected baseline, predeclared exploratory challenger, and selected-method sensitivity.
+// Do not test rejected challengers' masked variants after the failed selection gates.
+export const methods = [
+  ...candidates.filter(method => ['production-auto', 'area-pool-20pct'].includes(method.id)),
+  ...remodelSensitivityMethods([baseline]).slice(1),
+]
