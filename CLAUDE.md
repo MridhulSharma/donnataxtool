@@ -81,8 +81,11 @@ The facts that most often get stated wrongly, and the correct version:
   and the opinion of value are left blank on the form.
 - **Minimal PII, no account, no tracking.** Owner names are not shipped in the data
   payload. Two modes with two different truths, and the UI copy must keep them apart:
-  - **Manual mode** sends nothing to Donna. Its only outbound requests are lookups to
-    the city's open-data portal (`data.boston.gov`, `src/lib/ckan.ts`).
+  - **Manual mode** sends no investigation requests to Donna's agent server.
+    Property-data lookups go to the city's open-data portal (`data.boston.gov`,
+    `src/lib/ckan.ts`). Loading the page also requests frontend assets, including
+    Google Fonts stylesheets and font files from `fonts.googleapis.com` and
+    `fonts.gstatic.com` (`index.html`).
   - **Assisted mode** (`#/assist`) sends the parcel id, the fiscal year and the
     homeowner's answers to Donna's agent server, and only after explicit per-session
     consent. It is synthetic-demo only, enforced server-side.
