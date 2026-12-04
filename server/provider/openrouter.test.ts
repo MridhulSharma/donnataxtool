@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { createDemoApplication } from '../bootstrap'
 import { createOfflineDemoTransport } from '../demo/offline-transport'
 import { liveConfiguration } from '../live'
+import { reviewExplanation } from '../verification/prose-rules'
+import { Claim } from '../../shared/contracts'
 import { criticVersionTag, loadApiKey, loadProviderConfig } from './config'
 import { openRouterTransport, verifyOpenRouterCatalogue, type ProviderObservation } from './openrouter'
 import { costOf, PRICING_TABLES, readUsage } from './pricing'
@@ -115,4 +117,11 @@ it('actual registry, verifiers, coordinator and HTTP complete all demo cases ove
     }
     expect(observations.filter(e => e.phase === 'completed')).toHaveLength(9)
   } finally { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())) }
+})
+
+// Reproduces the live prompt/guard incompatibility without changing the accepted critic.
+it('narrow typed-value prose passes the unchanged guard; extra synthetic attribution does not', () => {
+  const claim = Claim.parse({ claimId: 'clm_demo', type: 'assessed-value', parcelId: '9900010101', fiscalYear: 2027, valuationDate: '2026-01-01', value: { unit: 'USD', amount: 850000 }, evidenceIds: ['ev_demo'], explanation: { untrusted: true, text: 'The FY2027 assessed value is $850,000.' } })
+  expect(reviewExplanation(claim)).toEqual([])
+  expect(reviewExplanation({ ...claim, explanation: { untrusted: true, text: 'The synthetic FY2027 assessed value is $850,000.' } })).toContain('unsupported-conclusion')
 })
