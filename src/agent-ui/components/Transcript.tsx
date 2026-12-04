@@ -23,7 +23,7 @@ import {
 
 /** The fiscal year and the mode, named in words, never by colour. */
 function Started({ fy, mode, asOf }: { fy: number; mode: AnalysisMode; asOf: string }) {
-  const [first, ...rest] = startedWords(fy, mode, asOf)
+  const [first, ...rest] = startedWords(fy, asOf)
   return (
     <>
       <p className="m-0">

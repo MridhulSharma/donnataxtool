@@ -5,8 +5,9 @@
  * code fails to compile until it has words.
  *
  * No legal figure (deadline, fee, period) is written here. The one date this
- * file states, the filing deadline, is reckoned by src/lib/deadline.ts from
- * src/lib/legal.ts; the rest come through the evidence.
+ * file states, the filing deadline, comes from filingWindow in
+ * src/lib/deadline.ts, and its caveats from src/lib/legal.ts; the rest come
+ * through the evidence.
  */
 import type {
   AnalysisMode,
@@ -17,8 +18,15 @@ import type {
   QuestionKind,
   ToolName,
 } from '../../shared/contracts'
-import { nextFilingDeadline, parseISO, type FilingDeadline } from '../lib/deadline'
+import {
+  filingWindow,
+  parseISO,
+  type ActualBillFacts,
+  type DeadlineAbstention,
+  type DeadlineBasis,
+} from '../lib/deadline'
 import { count, fiscalYearLabel, longDate, valuationDateLabel } from '../lib/format'
+import { PASSED_PRESUMED_NOTE, PRESUMED_DEADLINE_NOTE } from '../lib/legal'
 import type { TransportErrorCode } from './transport'
 import type { ToolOutcome } from './types'
 
@@ -114,42 +122,78 @@ export const TRANSPORT_WORDS: Record<TransportErrorCode, string> = {
   'server-error': 'The assisted service reported a problem.',
 }
 
-/**
- * The filing deadline for a fiscal year: the one the deadline helper reckons
- * next on January 1 of that year. Never reckoned from the browser clock.
- */
-export function filingDeadlineFor(fy: number): FilingDeadline {
-  return nextFilingDeadline({ year: fy, month: 1, day: 1 })
-}
-
 export const MODE_WORDS: Record<AnalysisMode, string> = {
   historical: 'Historical review',
   'current-year': 'Current-year check',
 }
 
+/** Where a stated deadline came from. A presumed date always says so, and sends the reader to the bill. */
+export const BASIS_WORDS: Record<DeadlineBasis, string> = {
+  'presumed-february-1': `${PRESUMED_DEADLINE_NOTE} Confirm the due date printed on your actual tax bill.`,
+  'bill-mailing-date': 'Worked out from the date your actual tax bill was mailed.',
+  'bill-due-date': 'Taken from the due date printed on your actual tax bill.',
+}
+
+/** Why no deadline is stated. Never followed by a date: the deadline helper declined to give one. */
+export const ABSTENTION_WORDS: Record<DeadlineAbstention, string> = {
+  'bill-mailed-outside-fiscal-year': 'The mailing date given falls outside that fiscal year, so it cannot be that year’s actual tax bill.',
+  'bill-due-date-inconsistent': 'The due date given is not one the law allows for that year’s actual tax bill.',
+  'bill-facts-disagree': 'The due date and the mailing date given point to different deadlines.',
+}
+
 /**
- * What investigation-started says: the fiscal year, the mode, and in
- * historical mode the date that year's window closed. The next deadline is
- * reckoned from the event's asOf, and is only ever named as belonging to a
- * different fiscal year: on a December asOf it is the following year's.
+ * What investigation-started says: the fiscal year, then where that year's
+ * filing window stands on the event's asOf, as src/lib/deadline.ts reports it
+ * (filingWindow). Nothing here works out a deadline or decides that a window
+ * has closed; `mode` is labelled by the caller and decides nothing here.
+ *
+ * When the bill facts do not support a deadline, no date is printed at all.
+ * A later fiscal year's deadline is only ever named as that year's.
  */
-export function startedWords(fy: number, mode: AnalysisMode, asOf: string): readonly string[] {
+export function startedWords(fy: number, asOf: string, bill: ActualBillFacts = {}): readonly string[] {
   const year = fiscalYearLabel(fy)
   const lines = [`Started checking ${year}, valued as of ${valuationDateLabel(fy)}.`]
-  const deadline = longDate(filingDeadlineFor(fy).date)
-  if (mode === 'current-year') {
-    lines.push(`The filing deadline for ${year} is ${deadline}. Confirm the date on your bill.`)
+  const today = parseISO(asOf)
+  if (!today) {
+    lines.push(`Confirm the filing deadline for ${year} against the due date printed on your actual tax bill.`)
     return lines
   }
+  const window = filingWindow(fy, today, bill)
+  const { deadline } = window
+  if (deadline.status === 'undetermined') {
+    lines.push(
+      `${ABSTENTION_WORDS[deadline.reason]} Donna is not stating a filing deadline for ${year}. Check the dates on your bill with a navigator or clinic before you rely on any deadline.`,
+    )
+    return lines
+  }
+
+  const date = longDate(deadline.date)
+  const presumed = deadline.basis === 'presumed-february-1'
+  const basis = BASIS_WORDS[deadline.basis]
+  switch (window.timing) {
+    case 'upcoming':
+      lines.push(`The ${presumed ? 'presumed ' : ''}filing deadline for ${year} is ${date}. ${basis}`)
+      return lines
+    case 'due-today':
+      lines.push(`The ${presumed ? 'presumed ' : ''}filing deadline for ${year} is today, ${date}. ${basis}`)
+      return lines
+    case 'passed':
+      break
+    case 'undetermined':
+      return lines // unreachable: an undetermined deadline returned above
+  }
+
   lines.push(
-    `The window to file an abatement for ${year} closed on ${deadline}. This is a review of a year that can no longer be appealed: Donna can explain the figures, but nothing here can start an appeal for ${year}.`,
+    presumed
+      ? `The presumed deadline to file an abatement for ${year}, ${date}, has passed. ${PASSED_PRESUMED_NOTE} Confirm the due date printed on your actual tax bill.`
+      : `The window to file an abatement for ${year} closed on ${date}. ${basis} This is a review of a year that can no longer be appealed.`,
   )
-  const today = parseISO(asOf)
-  const next = today ? nextFilingDeadline(today) : null
-  if (next && next.fiscalYear !== fy) {
+  lines.push(`Donna can explain the figures, but nothing here can start an appeal for ${year}.`)
+  const next = window.nextOpportunity
+  if (next) {
     const nextYear = fiscalYearLabel(next.fiscalYear)
     lines.push(
-      `The next filing deadline, ${longDate(next.date)}, is for ${nextYear} bills, a different fiscal year. Confirm the date on your bill. For the current year, start a new check and choose ${nextYear}.`,
+      `The next presumed filing deadline, ${longDate(next.date)}, is for ${nextYear} bills, a different fiscal year. Confirm the due date printed on your actual tax bill. For the current year, start a new check and choose ${nextYear}.`,
     )
   }
   return lines
