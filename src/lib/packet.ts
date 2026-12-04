@@ -19,8 +19,15 @@ import { ASSESSORS_OFFICE, EVIDENCE_GUIDANCE } from './legal'
 import type { Property } from './types'
 import type { ValuationResult } from './valuation'
 
-/** Where the blank form is served from. */
-export const FORM_128_PATH = `${import.meta.env.BASE_URL}forms/form128.pdf`
+/**
+ * Where the blank form is served from. Read when the form is needed, not when
+ * this module loads: the agent backend imports this module to build the text
+ * packet, outside Vite, where `import.meta.env` does not exist.
+ */
+export function form128Path(): string {
+  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/'
+  return `${base}forms/form128.pdf`
+}
 
 export interface PacketInput extends CaseInput {
   /** What the owner wants the value reduced to, when they have decided. */
@@ -129,7 +136,7 @@ export function formExplanation(input: PacketInput): string {
 export async function fillForm128(input: PacketInput): Promise<Uint8Array> {
   const { PDFDocument } = await import('pdf-lib')
 
-  const response = await fetch(FORM_128_PATH)
+  const response = await fetch(form128Path())
   if (!response.ok) {
     throw new Error('Could not load the blank State Tax Form 128.')
   }

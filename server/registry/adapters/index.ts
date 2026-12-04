@@ -5,6 +5,7 @@ import { createToolRegistry, type RegistryOptions, type ToolRegistry } from '../
 import type { AdapterTable } from '../types'
 import { assess, atbEntryFee, checkRecord, exemptionLeads, rankGrounds, valueBySales } from './analysis'
 import { appealTimeline, nextFilingDeadline } from './deadlines'
+import { buildCaseSummary, buildEvidencePacket } from './documents'
 import { lookupParcel } from './lookup'
 
 export const ADAPTERS: AdapterTable = Object.freeze({
@@ -17,6 +18,8 @@ export const ADAPTERS: AdapterTable = Object.freeze({
   atbEntryFee,
   nextFilingDeadline,
   appealTimeline,
+  buildCaseSummary,
+  buildEvidencePacket,
 })
 
 /** The registry with Donna's adapters. `citywide` is required: pass `ckanCitywideSource()` or `null` to switch it off. */
