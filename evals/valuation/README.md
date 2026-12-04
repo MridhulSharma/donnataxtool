@@ -36,12 +36,12 @@ verified point-in-time predictors; this runner does not fabricate them.
 
 `methods.ts` calls `src/lib/valuation.ts:valueBySales` directly. It does not recreate
 the estimator or change `TUNING`. The report captures those parameters and source
-hashes. Months use 30.436875 days; training uses at most 72 such months. Baseline at da134d1:
+hashes. The regression time variable uses 30.436875 days/month; A-04a selection uses exact inclusive calendar-month boundaries, including the six-year training window. Parameters at da134d1 (preserved by accepted A-04a):
 
 | Component | Existing implementation |
 | --- | --- |
-| Observations | same land-use class across the full input pool (training is not restricted by the comp distance band); floor area >200; existing `armsLength`; at/before valuation date (benchmark further restricts to strictly before) |
-| Regression training | six years; >=30 sales; log(price) on log(area), effective age, condition rank, negative months-before; least-squares ridge 1e-6 |
+| Observations | same land-use class across the full input pool (training is not restricted by the comp distance band); floor area >200; existing `armsLength`; exact Gregorian day, positive safe whole-dollar price, A-04a deduplication/conflict policy; at/before valuation date (benchmark further restricts to strictly before) |
+| Regression training | six inclusive calendar years; >=30 distinct eligible transactions; log(price) on log(area), effective age, condition rank, negative months-before; least-squares ridge 1e-6 |
 | Regression acceptance | R² >=0.35; area elasticity [0.2,1.3]; annual trend [-0.15,0.25] |
 | Time fallback | >=15 sales within six years; log(price/area) on negative months-before; same annual trend band; no R² threshold |
 | Final fallback | unadjusted sale price per square foot scaled to subject area |
@@ -69,15 +69,22 @@ no merged demo records, screening, source artifacts or production defaults chang
 
 ## Targets and temporal isolation
 
-Select positive finite prices with strict real calendar dates, inherited arms-length
-flag, configured residential classes (examples use R1/CD), floor area >200 and a
-known living/gross area source. Missing year/condition/location retain production
-handling; those are limitations, not silently inferred histories. Explicitly audit
-exclusions by reason, including phase/year, missing property, invalid price/date,
-characteristics/class and duplicate/conflicting transaction groups. Exact repeated
-parcel/date/price/screen rows count once regardless of deed metadata. Conflicting
-price/screen rows on a parcel/date are all excluded. Multiple distinct sale dates
-of a parcel are distinct outcomes; inference resamples by parcel, not transaction.
+Use the accepted A-04a `screenParcelSales` for both analytical input eligibility
+and target transactions. Dates must be exact Gregorian days and prices positive
+safe whole-dollar integers. Required predictor domains agree with A-04a (assessment/
+tax fields are stripped), followed by configured residential classes and years.
+Identical copies count once. Material same-price/day deed/classification/note
+conflicts and multiple eligible same-day prices are withheld. Separately priced
+source-excluded transfers do **not** discredit an eligible sale on the same day.
+Legitimate different-day repeat sales remain distinct outcomes. No new thresholds
+or independent buyer/seller classification is introduced.
+
+Target IDs/cohort are selected once before all methods. Exclusions partition every
+raw row: invalid-date/price, invalid-record, duplicate-target, not-arms-length,
+ambiguous-parcel-date, missing-property, ineligible-characteristics-or-class and
+outside-selected-phase. `screeningReasons` additionally preserves A-04a's exact
+row-level diagnostic categories. The counts close: raw rows = targets + exclusions.
+Method abstention cannot silently change this common target cohort.
 
 Each adapter gets a fresh immutable input with the entire subject parcel removed
 from both pool and sale index, including earlier subject sales. Only strictly
@@ -85,9 +92,8 @@ pre-cutoff valid positive transactions remain. Both regression and time-trend fi
 therefore use that same isolated data. Current assessment/tax values and address
 text are stripped. Available physical characteristics remain retrospective. Target
 price, target sale date and full data never enter the method interface. Evaluation
-labels are joined only after prediction. Inherited non-target training duplicates
-are intentionally left unchanged pending A-04a; target deduplication is evaluation
-bookkeeping, not a production sales-integrity correction.
+labels are joined only after prediction. A-04a screens/deduplicates production training observations. Benchmark temporal
+isolation remains stricter: it excludes cutoff-day and every target-parcel sale.
 
 Adapters are trusted local code, **not sandboxed**: they must use only their provided
 context and must not read source data, future labels or network services independently.
@@ -161,19 +167,20 @@ use null for unknown quantities. Do not mutate global `TUNING` or masquerade a c
 algorithm as the production baseline. Broader knobs require an independently accepted
 production API or explicitly labelled candidate implementation, not changes here.
 
-A development run writes `assessment-lock.json` binding config, dataset identity,
-method descriptors and implementation hashes. Assessment requires that lock and
+A development run writes a generation-bound `assessment-lock.json` binding normalized
+configuration, verified dataset/manifest identity, method descriptors, dependency
+identity, runtime and the source snapshot described below. Assessment requires that lock and
 refuses changed inputs. This is an operational guard, not proof that a human never
-looked at final outcomes. External method modules should be self-contained; their
-own transitive helpers must be pinned/reviewed too (only the supplied external module
-is automatically hashed). Prefer repo-local adapters, whose benchmark-directory .ts
-sources are recursively hashed. Predeclare final methods and avoid repeated final-set
+looked at final outcomes. External method modules must use literal import/export/require dependencies. The
+runner recursively resolves those dependencies and hashes local modules (including
+runtime JS beside declarations). Computed adapter module dependencies are refused.
+Predeclare final methods and avoid repeated final-set
 tuning; preserve the lock and development reports when handing off.
 
 ## A-09b execution requirements and coordination
 
-1. Obtain independent acceptance of this candidate; coordinate with A-04a before any
-   real empirical run. No dependency on its unfinished implementation is introduced.
+1. Obtain independent acceptance of this candidate; reconcile this local integration with the eventual A-04a upstream ancestry
+   before any real empirical run. This branch merges the exact accepted A-04a SHA.
 2. Pin the final code SHA and permitted manifest/artifacts. Use `--data /path/to/data-dir`
    containing manifest.json, parcels.json, sales.json and details.json. Existing
    production integrity checks verify every artifact's size/hash, dataset identity,
@@ -197,3 +204,74 @@ Shared integration touch points are package.json (one command) and .gitignore (o
 folder). Coordinate those additive lines if other assignments edit them. A-04a changes
 to valuation/stats/types/loader can change the baseline and its source hash, and must
 be reconciled and independently reviewed before A-09b conclusions are compared.
+
+## Round 2 integration, identity and remodel sensitivity
+
+Local integration preserves A-04a `cd0ebee451c57144ca7269b74e8e46b27b710abb`
+byte-for-byte in production. It was merged onto accepted A-09a
+`ab1adeb5997ad57912e7b5cfd87f8583cb632e20`. Later benchmark commits are separate.
+The new generation is `a09a-2-a04a-remodel`. Pre-integration locks are invalid and
+must be regenerated; rebased/upstream ancestry will be reconciled separately.
+Fictional fixture IDs are now canonical ten-digit IDs with stable label mappings.
+No source data, production parameter or shared contract changes are made here.
+
+**Identity coverage.** `identity.ts` fingerprints every versioned or unignored
+project file, excluding generated `evals/valuation/results/`. This intentionally
+overcovers docs/tests/assets as well as production valuation/tuning, the new sales
+integrity helper, all shared contracts, loaders/integrity scripts, configuration,
+benchmark adapters, package.json and package-lock.json. New paths do not require
+updating a manual dependency list. Literal imports from the runner are also followed
+(to include otherwise ignored dependencies); an external method entry's literal
+module closure is recursively resolved. External package installations outside the
+project's locked node_modules are refused. Builtins are represented by Node/runtime
+identity; intended package versions/integrities by package-lock.json. Installed
+node_modules bytes are **not** independently attested; use a clean `npm ci`.
+
+The snapshot, dependency/config/dataset/method hashes, evaluated commit, generation
+and runtime are recorded. HEAD, dirty state and source snapshot are rechecked.
+The lock binds sources/runtime, not the Git SHA alone; a commit whose entire covered
+content is identical remains equivalent. The benchmark does not track arbitrary
+network responses, environment variables, system libraries, filesystem reads or
+code manufactured by a trusted adapter at runtime. Adapters remain trusted local
+code, not a sandbox. A lock/journal is an operational reproducibility guard: it
+cannot prove that nobody inspected assessment labels or guarantee researcher
+compliance. Methodology changes require a new generation and development lock.
+
+**Remodel sensitivity.** Set `remodelSensitivity: true` in the configuration to
+include each method's `.remodel-masked` counterpart. It calls the same estimator
+with `remodel: null` whenever the recorded year is at or after the January 1 cutoff
+year, on **both subject and entire comparable/training pool**. The entire cutoff
+year is conservatively masked because within-year remodel dates are unavailable.
+All other characteristics and eligible transactions remain unchanged; this does
+not reconstruct pre-remodel condition, area or any other historical characteristic.
+
+Every report stratifies targets into at/after-cutoff, before-cutoff, unrecorded and
+invalid-year remodel groups and reports paired results on common estimates. The
+input audit separately counts flagged target characteristics, flagged pool parcels
+and flagged parcels with pre-cutoff transactions; the latter is not claimed to be
+the exact set used by a candidate regression. A conservative posthoc cohort excludes
+flagged/invalid target years while explicitly retaining/counting unrecorded years.
+It reports retained/removed targets, within-cohort estimate coverage and estimates
+divided by the original full eligible cohort. All methods use the same cohort rule;
+unknown remodel years do not prove no remodeling. Other feature leakage remains,
+and Track B is still unavailable. See `PROTOCOL.md` before empirical work.
+
+**Invocation journal.** Every requested assessment CLI invocation appends started,
+configuration/prepared identity and completed/failed events under a unique ID to
+`evals/valuation/results/assessment-invocations.jsonl` (or `--audit-log PATH`). Even
+rejected locks are recorded; configuration parse failures retain raw arguments.
+If the journal cannot be written, evaluation fails before it starts. Reports link
+the invocation ID and journal path. Files are append-only through this runner,
+but not independently tamper-proof. Keep the full journal, including failed and
+repeated attempts; do not cherry-pick a favorable invocation.
+
+For descriptive counts **without calling an estimator, importing a supplied method
+module, producing error metrics or creating a lock**, use:
+
+```sh
+npm run benchmark:valuation -- --data /permitted/artifact-directory --config evals/valuation/proposed-periods.json --phase development --describe-coverage --out /tmp/fresh-coverage-output
+```
+
+The configured and full available class-year inventories are separate. This command
+is permitted before period approval; valuation execution is not. The proposed years
+in `proposed-periods.json` are a proposal, **not approval to run experiments**.
