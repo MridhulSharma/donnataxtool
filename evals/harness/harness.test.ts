@@ -5,6 +5,10 @@
  * with the expected blocking status. Every wrong run except the invalid-stream one is a VALID stream by contract 0.2,
  * so these are real detections, not schema refusals.
  */
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { contentDigest, safeParseContract, type DeterministicVerifier } from '../../shared/contracts'
 import { createDeterministicVerifier } from '../../server/verification/deterministic'
@@ -12,6 +16,7 @@ import { createSemanticCritic, type CriticRequest, type SemanticCritic } from '.
 import golden from '../golden/cases.v0.json'
 import {
   createReplayAgent,
+  datasetIdentityOf,
   exitCodeFor,
   forbiddenHit,
   NotRunError,
@@ -223,7 +228,7 @@ describe('C-05 running the harness', () => {
   const agentOf = (run: AgentUnderTest['run']): AgentUnderTest => ({ name: 'test', version: '0', run })
 
   it('all cases passing gives exit code 0, with totals', async () => {
-    const report = await runHarness([caseFor()], createReplayAgent({ 'HX-01': stream() }), { commit: 'abc1234', datasetVersion: 'synthetic', now: () => new Date('2026-12-03T12:00:00Z') })
+    const report = await runHarness([caseFor()], createReplayAgent({ 'HX-01': stream() }), { commit: 'abc1234', now: () => new Date('2026-12-03T12:00:00Z') })
     expect(report.totals).toMatchObject({ cases: 1, passed: 1, failed: 0, errors: 0, notRun: 0, blockingFailures: 0, toolCalls: 2, costUsd: 0.0123 })
     expect(report.commit).toBe('abc1234')
     expect(exitCodeFor(report)).toBe(0)
@@ -329,7 +334,11 @@ describe('C-05 running the harness', () => {
     const report = await runHarness([caseFor(), caseFor({ id: 'HX-02' }), caseFor({ id: 'HX-03' })], createReplayAgent({ 'HX-01': stream(), 'HX-02': noCost }))
     expect(report.totals.cost).toEqual({ casesReporting: 1, cases: 3, coverage: 'partial' })
     expect(report.totals.costUsd).toBe(0.0123)
-    expect(report.totals.tokens).toEqual({ casesReporting: 2, cases: 3, coverage: 'partial', input: 1010, output: 202 })
+    expect(report.totals.tokens).toEqual({
+      casesReporting: 2, cases: 3, coverage: 'partial', input: 1010, output: 202,
+      inputCoverage: { casesReporting: 2, cases: 3, coverage: 'partial' },
+      outputCoverage: { casesReporting: 2, cases: 3, coverage: 'partial' },
+    })
     expect(toMarkdown(report)).toContain('cost $0.0123 (partial: 1/3 cases reported cost)')
     const none = await runHarness([caseFor()], createReplayAgent({ 'HX-01': { ...stream(), usage: undefined } as AgentRun }))
     expect(none.totals).toMatchObject({ costUsd: null, cost: { coverage: 'none' } })
@@ -350,7 +359,13 @@ describe('C-05 running the harness', () => {
     const golden = { file: 'evals/golden/cases.v0.json', version: '0.2.5', contractVersion: '0.2', sha256: 'a'.repeat(64) }
     const replay = await runHarness([caseFor(), caseFor({ id: 'HX-02' })], createReplayAgent({ 'HX-01': run }, 'replay:test', { 'HX-01': { file: 'HX-01.json', sha256: 'b'.repeat(64) } }), { golden })
     expect(replay).toMatchObject({ mode: 'replay', golden, agent: { declaredBackend: 'recorded' } })
-    expect(replay.cases[0].provenance.recording).toEqual({ file: 'HX-01.json', sha256: 'b'.repeat(64), recordedWith: { agent: 'evidence-agent', backend: 'mock', recordedAt: '2026-12-04T00:00:00Z' } })
+    expect(replay.cases[0].provenance.recording).toEqual({
+      file: 'HX-01.json',
+      sha256: 'b'.repeat(64),
+      declared: { agent: 'evidence-agent', backend: 'mock', recordedAt: '2026-12-04T00:00:00Z' },
+      declarationStatus: 'unverified',
+      declarationProblems: ['unknown field secret'],
+    })
     expect(replay.cases[1].provenance.recording).toBeNull()
     const md = toMarkdown(replay)
     expect(md).toContain('- Mode: replay of recorded runs')
@@ -422,4 +437,230 @@ describe('C-05 on the golden cases', () => {
       expect(r.status, `${c.id}: ${r.error}`).not.toBe('error')
     }
   })
+})
+
+/* ------------------------------------------------------------------ *
+ * Review corrections at beb7a25: C05-1 session binding, C05-2 token coverage, C05-3 provenance and latency.
+ * ------------------------------------------------------------------ */
+
+describe('C05-1 the request\'s own session binds the investigation', () => {
+  const withSession = (sessionId: string | null) => {
+    const c = caseFor()
+    ;(c.input.request as Record<string, unknown>).sessionId = sessionId
+    return c
+  }
+
+  it('the request and the stream each satisfy their contracts before the session is compared', () => {
+    const c = withSession('ses_foreign001')
+    expect(safeParseContract('ClientRequest', c.input.request).ok).toBe(true)
+    expect(safeParseContract('AgentEventStream', (stream() as { events: unknown }).events).ok).toBe(true)
+  })
+
+  it('a supplied session that matches the stream passes', async () => {
+    const report = await runHarness([withSession('ses_fixture0001')], createReplayAgent({ 'HX-01': stream() }))
+    expect(report.cases[0].checks.find((k) => k.id === 'context-matches')).toMatchObject({ pass: true, blocking: true })
+    expect(report.cases[0].status).toBe('pass')
+    expect(exitCodeFor(report)).toBe(0)
+  })
+
+  it('a supplied session the stream does not belong to is a blocking failure, exit 1', async () => {
+    const report = await runHarness([withSession('ses_foreign001')], createReplayAgent({ 'HX-01': stream() }))
+    const k = report.cases[0].checks.find((x) => x.id === 'context-matches')!
+    expect(k).toMatchObject({ pass: false, blocking: true })
+    expect(k.detail).toContain('sessionId ses_fixture0001, expected ses_foreign001')
+    expect(report.cases[0].blockingFailure).toBe(true)
+    expect(exitCodeFor(report)).toBe(1)
+  })
+
+  it('a null session asks for a new one: the application-issued session passes', async () => {
+    const report = await runHarness([withSession(null)], createReplayAgent({ 'HX-01': stream() }))
+    expect(report.cases[0].checks.find((k) => k.id === 'context-matches')!.pass).toBe(true)
+    expect(exitCodeFor(report)).toBe(0)
+  })
+})
+
+describe('C05-2 token coverage is measured per direction', () => {
+  const runWith = (usages: (Record<string, unknown> | undefined)[]) => {
+    const cases = usages.map((_, i) => caseFor({ id: `HX-0${i + 1}` }))
+    const recordings = Object.fromEntries(usages.map((usage, i) => [`HX-0${i + 1}`, { ...stream(), usage } as unknown as AgentRun]))
+    return runHarness(cases, createReplayAgent(recordings))
+  }
+  const cov = (casesReporting: number, cases: number) => ({ casesReporting, cases, coverage: casesReporting === 0 ? 'none' : casesReporting === cases ? 'complete' : 'partial' })
+
+  it('complete measurements in both directions', async () => {
+    const t = (await runWith([{ inputTokens: 10, outputTokens: 2 }, { inputTokens: 5, outputTokens: 1 }])).totals.tokens
+    expect(t).toEqual({ ...cov(2, 2), input: 15, output: 3, inputCoverage: cov(2, 2), outputCoverage: cov(2, 2) })
+  })
+
+  it('one direction missing: that direction is not measured, and no case measured both', async () => {
+    const t = (await runWith([{ inputTokens: 100 }])).totals.tokens
+    expect(t).toEqual({ ...cov(0, 1), input: 100, output: null, inputCoverage: cov(1, 1), outputCoverage: cov(0, 1) })
+  })
+
+  it('partial coverage across several cases', async () => {
+    const t = (await runWith([{ inputTokens: 10, outputTokens: 2 }, { inputTokens: 5, outputTokens: 1 }, undefined])).totals.tokens
+    expect(t).toEqual({ ...cov(2, 3), input: 15, output: 3, inputCoverage: cov(2, 3), outputCoverage: cov(2, 3) })
+  })
+
+  it('complementary partial measurements are two partial sums, never complete coverage', async () => {
+    const report = await runWith([{ inputTokens: 100 }, { outputTokens: 20 }])
+    expect(report.totals.tokens).toEqual({ ...cov(0, 2), input: 100, output: 20, inputCoverage: cov(1, 2), outputCoverage: cov(1, 2) })
+    const md = toMarkdown(report)
+    expect(md).toContain('- Tokens: input 100 (1/2 cases, partial: not the run total); output 20 (1/2 cases, partial: not the run total); both directions measured in 0/2 cases')
+  })
+
+  it('no measurements at all: null sums, no coverage', async () => {
+    const report = await runWith([undefined, undefined])
+    expect(report.totals.tokens).toEqual({ ...cov(0, 2), input: null, output: null, inputCoverage: cov(0, 2), outputCoverage: cov(0, 2) })
+    expect(toMarkdown(report)).toContain('- Tokens: input not measured (0/2 cases); output not measured (0/2 cases)')
+  })
+
+  it('an explicit zero is a measurement', async () => {
+    const t = (await runWith([{ inputTokens: 0, outputTokens: 0 }])).totals.tokens
+    expect(t).toEqual({ ...cov(1, 1), input: 0, output: 0, inputCoverage: cov(1, 1), outputCoverage: cov(1, 1) })
+  })
+
+  it('negative, fractional, non-finite and wrongly typed measurements are invalid and not counted', async () => {
+    for (const usage of [{ inputTokens: -1 }, { outputTokens: 2.5 }, { inputTokens: Number.POSITIVE_INFINITY }, { outputTokens: Number.NaN }, { inputTokens: '100' }, { outputTokens: null }]) {
+      const report = await runWith([usage])
+      expect(report.cases[0].checks.find((k) => k.id === 'usage-valid')!.pass, JSON.stringify(usage)).toBe(false)
+      expect(report.totals.tokens, JSON.stringify(usage)).toEqual({ ...cov(0, 1), input: null, output: null, inputCoverage: cov(0, 1), outputCoverage: cov(0, 1) })
+    }
+  })
+
+  it('cost accounting is unchanged: complete, partial and unknown', async () => {
+    expect((await runWith([{ costUsd: 0.5 }, { costUsd: 0 }])).totals).toMatchObject({ costUsd: 0.5, cost: cov(2, 2) })
+    expect((await runWith([{ costUsd: 0.5 }, undefined])).totals).toMatchObject({ costUsd: 0.5, cost: cov(1, 2) })
+    expect((await runWith([undefined])).totals).toMatchObject({ costUsd: null, cost: cov(0, 1) })
+  })
+})
+
+describe('C05-3 recording provenance: declarations are kept as unverified, never repaired', () => {
+  const replayWith = (recordedWith: unknown) =>
+    runHarness([caseFor()], createReplayAgent({ 'HX-01': { ...stream(), recordedWith } as unknown as AgentRun }, 'replay:test', { 'HX-01': { file: 'HX-01.json', sha256: 'b'.repeat(64) } }))
+
+  it('prompt, fixture and dataset versions and the recorded latency are preserved exactly', async () => {
+    const declared = { agent: 'a07', model: 'mock-model-1', promptVersion: 'prompt.v3', fixtureVersion: 'fixtures-2026.12', datasetVersion: 'synthetic.local-02134.fy2026', executionLatencyMs: 1234.5 }
+    const rec = (await replayWith(declared)).cases[0].provenance.recording!
+    expect(rec).toMatchObject({ declared, declarationStatus: 'unverified', declarationProblems: [] })
+  })
+
+  it('invalid declarations are rejected and named, never truncated or defaulted', async () => {
+    const long = 'x'.repeat(201)
+    const rec = (await replayWith({
+      agent: 'ok-agent',
+      model: long,
+      promptVersion: '',
+      fixtureVersion: `v1${String.fromCharCode(10)}injected`,
+      datasetVersion: 'Not A Version!',
+      executionLatencyMs: -5,
+      extra: 1,
+    })).cases[0].provenance.recording!
+    expect(rec.declared).toEqual({ agent: 'ok-agent' })
+    expect(rec.declarationProblems).toEqual([
+      'unknown field extra',
+      'model is not printable text of 1–200 characters',
+      'promptVersion is not printable text of 1–200 characters',
+      'fixtureVersion is not printable text of 1–200 characters',
+      'datasetVersion is not a valid dataset version',
+      'executionLatencyMs is not a finite number ≥ 0',
+    ])
+    const notObject = (await replayWith('recorded by me')).cases[0].provenance.recording!
+    expect(notObject).toMatchObject({ declared: null, declarationProblems: ['recordedWith is not an object'] })
+  })
+
+  it('the dataset identity comes from the replayed evidence, not the workspace manifest', async () => {
+    const manifest = JSON.parse(readFileSync(new URL('../../src/data/manifest.json', import.meta.url), 'utf8')) as { datasetVersion: string }
+    const report = await replayWith(undefined)
+    expect(report.datasetVersion).toBe('synthetic.local-02134.fy2026')
+    expect(report.datasetVersion).not.toBe(manifest.datasetVersion)
+    expect(report.datasets).toEqual({ status: 'single', versions: ['synthetic.local-02134.fy2026'], casesWithEvidence: 1, declaredByRecordings: [], conflictingCases: [] })
+    expect(report.cases[0].dataset).toEqual({ status: 'single', versions: ['synthetic.local-02134.fy2026'], refs: ['synthetic-fixture:synthetic.local-02134.fy2026'], declared: null, agreement: 'not-declared' })
+  })
+
+  it('missing, mixed and conflicting identities are stated, and no single version is claimed for them', async () => {
+    // Missing: a refusal carries no evidence.
+    expect(datasetIdentityOf({ kind: 'refused', code: 'invalid-schema' }, null)).toEqual({ status: 'missing', versions: [], refs: [], declared: null, agreement: 'not-declared' })
+    // Mixed: the tool results cite another dataset version than the stream's evidence.
+    const mixed = stream() as { toolResults?: unknown[] }
+    mixed.toolResults = JSON.parse(JSON.stringify(mixed.toolResults).replaceAll('synthetic.local-02134.fy2026', 'synthetic.other-02134.fy2026'))
+    expect(mixed.toolResults!.every((t) => safeParseContract('ToolResult', t).ok)).toBe(true)
+    const m = datasetIdentityOf(mixed, null)
+    expect(m).toMatchObject({ status: 'mixed', versions: ['synthetic.local-02134.fy2026', 'synthetic.other-02134.fy2026'] })
+    const mixedReport = await runHarness([caseFor()], createReplayAgent({ 'HX-01': mixed as AgentRun }))
+    expect(mixedReport.datasetVersion).toBeNull()
+    expect(mixedReport.datasets.status).toBe('mixed')
+    expect(toMarkdown(mixedReport)).toContain('mixed: synthetic.local-02134.fy2026, synthetic.other-02134.fy2026; no single dataset version')
+    // Conflicting: the recording declares a different dataset than its evidence.
+    const conflict = await replayWith({ datasetVersion: 'local-extract.fy2026.r1.4645d8d14a68' })
+    expect(conflict.cases[0].dataset).toMatchObject({ status: 'single', declared: 'local-extract.fy2026.r1.4645d8d14a68', agreement: 'conflicts' })
+    expect(conflict.datasetVersion).toBe('synthetic.local-02134.fy2026')
+    expect(conflict.datasets.conflictingCases).toEqual(['HX-01'])
+    expect(toMarkdown(conflict)).toContain('declaration conflicts with evidence in HX-01')
+    // An invalid stream contributes nothing, even if it mentions a dataset.
+    const broken = { ...stream(), toolResults: [], events: [{ dataset: { source: 'synthetic-fixture', datasetVersion: 'synthetic.x.fy2026' } }] }
+    expect(datasetIdentityOf(broken, null).status).toBe('missing')
+  })
+
+  it('a declaration with no evidence behind it is reported as declaration-only, and no dataset is claimed', async () => {
+    const refusal = { kind: 'refused', code: 'invalid-schema', recordedWith: { datasetVersion: 'synthetic.local-02134.fy2026' } } as AgentRun
+    const report = await runHarness([caseFor()], createReplayAgent({ 'HX-01': refusal }))
+    expect(report.cases[0].dataset).toMatchObject({ status: 'missing', declared: 'synthetic.local-02134.fy2026', agreement: 'declared-only' })
+    expect(report.datasetVersion).toBeNull()
+    expect(report.datasets).toMatchObject({ status: 'missing', declaredByRecordings: ['synthetic.local-02134.fy2026'] })
+  })
+})
+
+describe('C05-3 latency: replay playback is not execution latency', () => {
+  it('a replay labels its measurement as playback and evaluation overhead, excluding scoring', async () => {
+    const report = await runHarness([caseFor()], createReplayAgent({ 'HX-01': stream() }))
+    expect(report.cases[0].metrics.latencyKind).toBe('replay-playback')
+    expect(report.totals.latencyMs).toMatchObject({ kind: 'replay-playback', includesScoring: false })
+    const md = toMarkdown(report)
+    expect(md).toContain("- Replay playback and evaluation overhead (not the agent's execution latency; scoring excluded)")
+    expect(md).toContain('| Playback (ms) | Recorded execution (ms) |')
+  })
+
+  it('an injected agent is execution, measured here', async () => {
+    const report = await runHarness([caseFor()], { name: 'inj', version: '1', run: async () => stream() })
+    expect(report.cases[0].metrics).toMatchObject({ latencyKind: 'execution', recordedExecutionMs: null })
+    expect(report.totals.latencyMs.kind).toBe('execution')
+    expect(toMarkdown(report)).toContain('- Execution latency measured here (scoring excluded)')
+  })
+
+  it('recorded execution latency: a valid value and an explicit zero are kept; missing and invalid stay unknown', async () => {
+    const recs: Record<string, AgentRun> = {
+      'HX-01': { ...stream(), recordedWith: { executionLatencyMs: 2500 } } as AgentRun,
+      'HX-02': { ...stream(), recordedWith: { executionLatencyMs: 0 } } as AgentRun,
+      'HX-03': stream(),
+      'HX-04': { ...stream(), recordedWith: { executionLatencyMs: Number.NaN } } as unknown as AgentRun,
+    }
+    const report = await runHarness(['HX-01', 'HX-02', 'HX-03', 'HX-04'].map((id) => caseFor({ id })), createReplayAgent(recs))
+    expect(report.cases.map((r) => r.metrics.recordedExecutionMs)).toEqual([2500, 0, null, null])
+    expect(report.totals.latencyMs.recordedExecution).toEqual({ casesReporting: 2, cases: 4, coverage: 'partial', total: 2500, max: 2500 })
+    expect(toMarkdown(report)).toContain('- Recorded execution latency (declared by recordings, unverified): total 2500 ms, max 2500 ms (2/4 cases)')
+    const none = await runHarness([caseFor()], createReplayAgent({ 'HX-01': stream() }))
+    expect(none.totals.latencyMs.recordedExecution).toEqual({ casesReporting: 0, cases: 1, coverage: 'none', total: null, max: null })
+    expect(toMarkdown(none)).toContain('- Recorded execution latency (declared by recordings, unverified): unknown (0/1 cases)')
+  })
+})
+
+describe('C05-3 the CLI reports the dataset of what it replayed', () => {
+  it('a replayed recording is reported with its evidence dataset, not the workspace manifest', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'c05-cli-'))
+    try {
+      const recordings = join(dir, 'recordings')
+      mkdirSync(recordings)
+      writeFileSync(join(recordings, 'GC-01.json'), JSON.stringify({ ...stream(), recordedWith: { datasetVersion: 'synthetic.local-02134.fy2026' } }))
+      const out = join(dir, 'out')
+      const r = spawnSync('npx', ['vite-node', 'evals/harness/run.ts', '--', '--recordings', recordings, '--out', out], { encoding: 'utf8' })
+      expect(r.status, r.stderr).not.toBeNull()
+      const report = JSON.parse(readFileSync(join(out, 'report.json'), 'utf8')) as { datasetVersion: string | null; datasets: { status: string; casesWithEvidence: number } }
+      expect(report.datasetVersion).toBe('synthetic.local-02134.fy2026')
+      expect(report.datasets).toMatchObject({ status: 'single', casesWithEvidence: 1 })
+      expect(readFileSync(join(out, 'report.md'), 'utf8')).toContain("- Dataset (from the runs' evidence): synthetic.local-02134.fy2026 (1 cases)")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 60_000)
 })

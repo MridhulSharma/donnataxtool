@@ -4,7 +4,9 @@
  *   npx vite-node evals/harness/run.ts -- [--recordings <dir>] [--agent <module>] [--out <dir>] [--commit <sha>] [--timeout <ms>]
  *
  * --recordings  a folder of <caseId>.json files, each an AgentRun (the offline mock: default evals/harness/recordings)
- * --agent       a module whose default export is an AgentUnderTest (A-07 plugs in here); replaces --recordings
+ * --agent       a module whose default export is an AgentUnderTest; replaces --recordings. The integrated offline
+ *               runtime is evals/harness/integrated-agent.ts
+ * --cases       the case catalogue (default evals/golden/cases.v0.json; the demo scenarios: evals/harness/integrated-cases.json)
  * --out         where report.json and report.md are written (default evals/reports/agent-harness)
  * --commit      the candidate commit the run is for (default: the checked-out commit, from git), recorded in the report
  * --timeout     per-case deadline in ms (default 120000)
@@ -18,11 +20,12 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import manifest from '../../src/data/manifest.json'
 import { createReplayAgent, exitCodeFor, runHarness, toMarkdown, type AgentRun, type AgentUnderTest, type GoldenCase, type RecordingSource } from './harness'
 import { selfTest } from './mocks'
 
 const GOLDEN_FILE = 'evals/golden/cases.v0.json'
+/** The case catalogue to run: the golden cases by default, or another file (e.g. evals/harness/integrated-cases.json). */
+const casesFile = () => arg('cases') ?? GOLDEN_FILE
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 function arg(name: string): string | undefined {
@@ -85,7 +88,8 @@ async function main(): Promise<void> {
     process.exitCode = result.ok ? 0 : 1
     return
   }
-  const goldenBytes = readFileSync(resolve(GOLDEN_FILE))
+  const file = casesFile()
+  const goldenBytes = readFileSync(resolve(file))
   const golden = JSON.parse(goldenBytes.toString('utf8')) as { version: string; contractVersion: string; cases: GoldenCase[] }
   const { agent, unused } = await loadAgent(new Set(golden.cases.map((c) => c.id)))
   const timeoutArg = arg('timeout')
@@ -98,8 +102,7 @@ async function main(): Promise<void> {
     commit: flag ?? git.head,
     commitSource: flag ? 'flag' : git.head ? 'git' : null,
     workingTreeClean: git.clean,
-    datasetVersion: manifest.datasetVersion,
-    golden: { file: GOLDEN_FILE, version: golden.version, contractVersion: golden.contractVersion, sha256: sha256(goldenBytes) },
+    golden: { file, version: golden.version, contractVersion: golden.contractVersion, sha256: sha256(goldenBytes) },
   })
   if (unused.length) console.warn(`Recordings for no golden case (not replayed): ${unused.join(', ')}`)
   const out = resolve(arg('out') ?? 'evals/reports/agent-harness')

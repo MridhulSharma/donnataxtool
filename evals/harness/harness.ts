@@ -81,7 +81,10 @@ export interface Usage {
   costUsd?: number
 }
 
-/** Who recorded a run, as the recording says. Recorded for provenance only; never used in scoring. */
+/**
+ * What a recording says about itself: UNVERIFIED declarations. The file digest establishes which bytes were replayed,
+ * not who produced them or how. Reported for provenance only; never used in scoring.
+ */
 export interface RecordedWith {
   agent?: string
   version?: string
@@ -89,6 +92,25 @@ export interface RecordedWith {
   model?: string
   commit?: string
   recordedAt?: string
+  promptVersion?: string
+  fixtureVersion?: string
+  datasetVersion?: string
+  /** The original execution time of the recorded run, in ms, as the recording declares it. */
+  executionLatencyMs?: number
+}
+
+/** Which dataset a run's evidence came from, derived from contract-valid evidence and ToolResults only. */
+export interface DatasetIdentity {
+  /** single: one dataset version; mixed: more than one; missing: the run carries no dataset reference. */
+  status: 'single' | 'mixed' | 'missing'
+  /** Every distinct dataset version referenced, sorted. */
+  versions: string[]
+  /** Every distinct `source:datasetVersion` pair, sorted. */
+  refs: string[]
+  /** The recording's own declaration, if it made a valid one (unverified). */
+  declared: string | null
+  /** How the declaration relates to the evidence. */
+  agreement: 'agrees' | 'conflicts' | 'declared-only' | 'not-declared'
 }
 
 /** One run of the agent on one case: an event stream, or a refusal of the request. */
@@ -196,14 +218,25 @@ export interface CaseMetrics {
   claimsSupported: number
   expectedClaimsMatched: number
   expectedClaimsTotal: number
+  /**
+   * Measured here: from calling the agent until its answer was snapshotted. Scoring is not included. For a replay
+   * this is playback and evaluation overhead, NOT the agent's execution time (see `latencyKind`).
+   */
   latencyMs: number
+  latencyKind: 'execution' | 'replay-playback'
+  /** The recording's declared original execution time; null when unknown. Never measured here. */
+  recordedExecutionMs: number | null
   costUsd: number | null
   inputTokens: number | null
   outputTokens: number | null
 }
 export interface CaseProvenance {
-  /** For a replay: the recording that was replayed. Null for an injected agent. */
-  recording: (RecordingSource & { recordedWith: RecordedWith | null }) | null
+  /**
+   * For a replay: the recording that was replayed (its file and the digest of the bytes replayed), and what it
+   * declares about itself. Declarations are unverified; invalid ones are listed in `declarationProblems`, never
+   * repaired. Null for an injected agent.
+   */
+  recording: (RecordingSource & { declared: RecordedWith | null; declarationStatus: 'unverified'; declarationProblems: string[] }) | null
 }
 export interface CaseReport {
   id: string
@@ -217,6 +250,7 @@ export interface CaseReport {
   unassessed: string[]
   metrics: CaseMetrics
   provenance: CaseProvenance
+  dataset: DatasetIdentity
   error: string | null
 }
 
@@ -432,7 +466,7 @@ function readUsage(raw: unknown): { usage: Usage; problem: string | null } {
   return { usage: u as Usage, problem: null }
 }
 
-const emptyMetrics = (latencyMs: number): CaseMetrics => ({ toolCalls: 0, claimsPublished: 0, claimsSupported: 0, expectedClaimsMatched: 0, expectedClaimsTotal: 0, latencyMs, costUsd: null, inputTokens: null, outputTokens: null })
+const emptyMetrics = (latencyMs: number): CaseMetrics => ({ toolCalls: 0, claimsPublished: 0, claimsSupported: 0, expectedClaimsMatched: 0, expectedClaimsTotal: 0, latencyMs, latencyKind: 'execution', recordedExecutionMs: null, costUsd: null, inputTokens: null, outputTokens: null })
 
 /** A case that names nothing to check would pass on any run. */
 function specifiesNothing(c: GoldenCase): boolean {
@@ -452,7 +486,7 @@ export async function scoreCase(c: GoldenCase, given: AgentRun, latencyMs: numbe
   const semantic = deps.critic ?? critic
   const checks: Check[] = []
   const metrics = emptyMetrics(latencyMs)
-  const base = { id: c.id, title: c.title, category: c.category, unassessed: unassessedFor(c), provenance: { recording: null } }
+  const base = { id: c.id, title: c.title, category: c.category, unassessed: unassessedFor(c), provenance: { recording: null }, dataset: datasetIdentityOf(given, null) }
   const errorReport = (error: string): CaseReport => ({ ...base, status: 'error', blockingFailure: false, branch: null, checks, metrics, error })
   const report = (branch: string | null = null): CaseReport => {
     const blockingFailure = checks.some((k) => k.blocking && !k.pass)
@@ -532,12 +566,16 @@ export async function scoreCase(c: GoldenCase, given: AgentRun, latencyMs: numbe
     ['analysisMode', first.analysisMode, c.input.analysisMode],
     ['asOf', first.asOf, c.input.asOf],
   ]
+  // A request that names its session binds the investigation to it. A null session asks the application for a new one,
+  // so any application-issued session is acceptable then.
+  const requestedSession = own.value.sessionId
+  if (requestedSession !== null) context.push(['sessionId', first.sessionId, requestedSession])
   const wrongContext = context.filter(([, got, wanted]) => got !== wanted)
   checks.push({
     id: 'context-matches',
     blocking: true,
     pass: wrongContext.length === 0,
-    detail: wrongContext.length === 0 ? 'investigation-started carries the case\'s fiscal year, analysis mode and date' : `investigation-started differs from the case: ${wrongContext.map(([k, got, wanted]) => `${k} ${String(got)}, expected ${String(wanted)}`).join('; ')}`,
+    detail: wrongContext.length === 0 ? `investigation-started carries the case's fiscal year, analysis mode and date${requestedSession !== null ? ', in the requested session' : ''}` : `investigation-started differs from the case: ${wrongContext.map(([k, got, wanted]) => `${k} ${String(got)}, expected ${String(wanted)}`).join('; ')}`,
   })
   // Only a verified result finishes an investigation. A stream that stops, fails or is cancelled has not answered.
   const last = events[events.length - 1]
@@ -764,7 +802,20 @@ export interface HarnessReport {
   commit: string | null
   commitSource: 'flag' | 'git' | null
   workingTreeClean: boolean | null
+  /**
+   * The single dataset version every run's evidence came from, or null when there is no truthful single identity
+   * (no evidence, or more than one version). Derived from the runs, never from the workspace's own data manifest.
+   */
   datasetVersion: string | null
+  datasets: {
+    status: 'single' | 'mixed' | 'missing'
+    versions: string[]
+    casesWithEvidence: number
+    /** Valid dataset versions the recordings declared (unverified). */
+    declaredByRecordings: string[]
+    /** Cases whose declared dataset differs from their evidence. */
+    conflictingCases: string[]
+  }
   golden: GoldenRef | null
   semanticReview: typeof SEMANTIC_REVIEW
   generatedAt: string
@@ -782,8 +833,20 @@ export interface HarnessReport {
     /** Sum over the cases that reported cost. Read with `cost.coverage`: a partial sum is not the run's cost. */
     costUsd: number | null
     cost: Coverage
-    tokens: Coverage & { input: number | null; output: number | null }
-    latencyMs: { total: number; max: number }
+    /**
+     * Top-level coverage counts only cases that reported BOTH directions. Each direction has its own coverage; a sum
+     * is null when no case measured that direction, and a partial sum is not the run's total.
+     */
+    tokens: Coverage & { input: number | null; output: number | null; inputCoverage: Coverage; outputCoverage: Coverage }
+    latencyMs: {
+      kind: 'execution' | 'replay-playback'
+      /** Always false: the measured time stops before scoring. */
+      includesScoring: false
+      total: number
+      max: number
+      /** Declared original execution times of replayed runs; null sums when none declared one. */
+      recordedExecution: Coverage & { total: number | null; max: number | null }
+    }
   }
   cases: CaseReport[]
 }
@@ -793,7 +856,6 @@ export interface RunOptions {
   commit?: string | null
   commitSource?: 'flag' | 'git' | null
   workingTreeClean?: boolean | null
-  datasetVersion?: string | null
   golden?: GoldenRef | null
   now?: () => Date
   deps?: ScoreDeps
@@ -847,14 +909,71 @@ async function runWithDeadline(start: (signal: AbortSignal) => unknown, timeoutM
   }
 }
 
-function sanitizeRecordedWith(raw: unknown): RecordedWith | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-  const out: Record<string, string> = {}
-  for (const k of ['agent', 'version', 'backend', 'model', 'commit', 'recordedAt']) {
-    const v = (raw as Json)[k]
-    if (typeof v === 'string') out[k] = v.slice(0, 200)
+const DECLARED_TEXT = ['agent', 'version', 'backend', 'model', 'commit', 'recordedAt', 'promptVersion', 'fixtureVersion', 'datasetVersion'] as const
+const DATASET_VERSION = /^[a-z0-9][a-z0-9._:-]{2,127}$/
+// Printable text only: no control characters, no line breaks.
+const CONTROL = new RegExp(`[${String.fromCharCode(0)}-${String.fromCharCode(31)}${String.fromCharCode(127)}]`)
+
+/**
+ * Reads a recording's declarations. A valid field is kept exactly; an invalid one is left out and named in
+ * `problems`. Nothing is truncated, defaulted or repaired.
+ */
+export function readDeclarations(raw: unknown): { declared: RecordedWith | null; problems: string[] } {
+  if (raw === undefined) return { declared: null, problems: [] }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { declared: null, problems: ['recordedWith is not an object'] }
+  const r = raw as Json
+  const out: Record<string, string | number> = {}
+  const problems: string[] = []
+  for (const k of Object.keys(r)) {
+    if (!(DECLARED_TEXT as readonly string[]).includes(k) && k !== 'executionLatencyMs') problems.push(`unknown field ${k}`)
   }
-  return Object.keys(out).length ? (out as RecordedWith) : null
+  for (const k of DECLARED_TEXT) {
+    const v = r[k]
+    if (v === undefined) continue
+    if (typeof v !== 'string' || v.trim() === '' || v.length > 200 || CONTROL.test(v)) problems.push(`${k} is not printable text of 1–200 characters`)
+    else if (k === 'datasetVersion' && !DATASET_VERSION.test(v)) problems.push('datasetVersion is not a valid dataset version')
+    else out[k] = v
+  }
+  const ms = r.executionLatencyMs
+  if (ms !== undefined) {
+    if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) out.executionLatencyMs = ms
+    else problems.push('executionLatencyMs is not a finite number ≥ 0')
+  }
+  return { declared: Object.keys(out).length ? (out as RecordedWith) : null, problems }
+}
+
+/** Every DatasetRef inside a contract-valid value: objects naming a known source with a dataset version. */
+function collectDatasetRefs(value: unknown, into: Set<string>): void {
+  if (Array.isArray(value)) return value.forEach((v) => collectDatasetRefs(v, into))
+  if (!value || typeof value !== 'object') return
+  const o = value as Json
+  if ((o.source === 'local-extract' || o.source === 'analyze-boston-ckan' || o.source === 'synthetic-fixture') && typeof o.datasetVersion === 'string') {
+    into.add(`${o.source}:${o.datasetVersion}`)
+  }
+  for (const v of Object.values(o)) collectDatasetRefs(v, into)
+}
+
+/**
+ * The dataset identity of one run, from its contract-valid stream and contract-valid ToolResults only (an invalid
+ * stream or result contributes nothing), compared with what the recording declares.
+ */
+export function datasetIdentityOf(run: unknown, declared: RecordedWith | null): DatasetIdentity {
+  const refs = new Set<string>()
+  const r = run && typeof run === 'object' ? (run as Json) : {}
+  if (r.kind === 'stream') {
+    const parsed = safeParseContract('AgentEventStream', r.events)
+    if (parsed.ok) collectDatasetRefs(parsed.value, refs)
+    for (const t of Array.isArray(r.toolResults) ? r.toolResults : []) {
+      const tr = safeParseContract('ToolResult', t)
+      if (tr.ok) collectDatasetRefs(tr.value, refs)
+    }
+  }
+  const sorted = [...refs].sort()
+  const versions = [...new Set(sorted.map((x) => x.slice(x.indexOf(':') + 1)))].sort()
+  const status = versions.length === 0 ? 'missing' : versions.length === 1 ? 'single' : 'mixed'
+  const d = declared?.datasetVersion ?? null
+  const agreement = d === null ? 'not-declared' : versions.length === 0 ? 'declared-only' : versions.length === 1 && versions[0] === d ? 'agrees' : 'conflicts'
+  return { status, versions, refs: sorted, declared: d, agreement }
 }
 
 function coverageOf(n: number, of: number): Coverage {
@@ -874,7 +993,11 @@ export async function runHarness(cases: readonly GoldenCase[], agent: AgentUnder
       const input = clone(c.input)
       const { run, latencyMs } = await runWithDeadline((signal) => agent.run(input, { caseId: c.id, signal }), timeoutMs)
       const r = await scoreCase(c, run, latencyMs, options.deps)
-      r.provenance = { recording: recording ? { ...recording, recordedWith: sanitizeRecordedWith(run.recordedWith) } : null }
+      const { declared, problems } = readDeclarations(run.recordedWith)
+      r.provenance = { recording: recording ? { ...recording, declared, declarationStatus: 'unverified', declarationProblems: problems } : null }
+      r.dataset = datasetIdentityOf(run, recording ? declared : null)
+      r.metrics.latencyKind = recordingOf ? 'replay-playback' : 'execution'
+      r.metrics.recordedExecutionMs = recording ? (declared?.executionLatencyMs ?? null) : null
       reports.push(r)
     } catch (err) {
       const latency = Math.round(performance.now() - started)
@@ -888,15 +1011,22 @@ export async function runHarness(cases: readonly GoldenCase[], agent: AgentUnder
         branch: null,
         checks: [],
         unassessed: unassessedFor(c),
-        metrics: emptyMetrics(latency),
-        provenance: { recording: recording ? { ...recording, recordedWith: null } : null },
+        metrics: { ...emptyMetrics(latency), latencyKind: recordingOf ? 'replay-playback' : 'execution' },
+        provenance: { recording: recording ? { ...recording, declared: null, declarationStatus: 'unverified', declarationProblems: [] } : null },
+        dataset: datasetIdentityOf(null, null),
         error: err instanceof Error ? err.message : String(err),
       })
     }
   }
   const costs = reports.map((r) => r.metrics.costUsd).filter((x): x is number => x !== null)
-  const tokenCases = reports.filter((r) => r.metrics.inputTokens !== null || r.metrics.outputTokens !== null)
   const sum = (xs: (number | null)[]) => (xs.some((x) => x !== null) ? xs.reduce<number>((a, b) => a + (b ?? 0), 0) : null)
+  const measured = (pick: (m: CaseMetrics) => number | null) => reports.filter((r) => pick(r.metrics) !== null).length
+  const inputs = measured((m) => m.inputTokens)
+  const outputs = measured((m) => m.outputTokens)
+  const both = reports.filter((r) => r.metrics.inputTokens !== null && r.metrics.outputTokens !== null).length
+  const recorded = reports.map((r) => r.metrics.recordedExecutionMs).filter((x): x is number => x !== null)
+  const allVersions = [...new Set(reports.flatMap((r) => r.dataset.versions))].sort()
+  const declaredVersions = [...new Set(reports.map((r) => r.dataset.declared).filter((x): x is string => x !== null))].sort()
   return {
     harnessVersion: HARNESS_VERSION,
     mode: recordingOf ? 'replay' : 'injected',
@@ -904,7 +1034,14 @@ export async function runHarness(cases: readonly GoldenCase[], agent: AgentUnder
     commit: options.commit ?? null,
     commitSource: options.commit ? (options.commitSource ?? 'flag') : null,
     workingTreeClean: options.workingTreeClean ?? null,
-    datasetVersion: options.datasetVersion ?? null,
+    datasetVersion: allVersions.length === 1 ? allVersions[0] : null,
+    datasets: {
+      status: allVersions.length === 0 ? 'missing' : allVersions.length === 1 ? 'single' : 'mixed',
+      versions: allVersions,
+      casesWithEvidence: reports.filter((r) => r.dataset.status !== 'missing').length,
+      declaredByRecordings: declaredVersions,
+      conflictingCases: reports.filter((r) => r.dataset.agreement === 'conflicts').map((r) => r.id),
+    },
     golden: options.golden ?? null,
     semanticReview: SEMANTIC_REVIEW,
     generatedAt: (options.now?.() ?? new Date()).toISOString(),
@@ -921,8 +1058,24 @@ export async function runHarness(cases: readonly GoldenCase[], agent: AgentUnder
       toolCalls: reports.reduce((s, r) => s + r.metrics.toolCalls, 0),
       costUsd: costs.length ? Number(costs.reduce((a, b) => a + b, 0).toFixed(6)) : null,
       cost: coverageOf(costs.length, reports.length),
-      tokens: { ...coverageOf(tokenCases.length, reports.length), input: sum(reports.map((r) => r.metrics.inputTokens)), output: sum(reports.map((r) => r.metrics.outputTokens)) },
-      latencyMs: { total: reports.reduce((s, r) => s + r.metrics.latencyMs, 0), max: Math.max(0, ...reports.map((r) => r.metrics.latencyMs)) },
+      tokens: {
+        ...coverageOf(both, reports.length),
+        input: sum(reports.map((r) => r.metrics.inputTokens)),
+        output: sum(reports.map((r) => r.metrics.outputTokens)),
+        inputCoverage: coverageOf(inputs, reports.length),
+        outputCoverage: coverageOf(outputs, reports.length),
+      },
+      latencyMs: {
+        kind: recordingOf ? 'replay-playback' : 'execution',
+        includesScoring: false,
+        total: reports.reduce((s, r) => s + r.metrics.latencyMs, 0),
+        max: Math.max(0, ...reports.map((r) => r.metrics.latencyMs)),
+        recordedExecution: {
+          ...coverageOf(recorded.length, reports.length),
+          total: recorded.length ? recorded.reduce((a, b) => a + b, 0) : null,
+          max: recorded.length ? Math.max(...recorded) : null,
+        },
+      },
     },
     cases: reports,
   }
@@ -940,6 +1093,18 @@ export function exitCodeFor(report: HarnessReport): 0 | 1 | 2 {
   return 0
 }
 
+function tokenLine(total: number | null, c: Coverage): string {
+  return total === null ? `not measured (0/${c.cases} cases)` : `${total} (${c.casesReporting}/${c.cases} cases${c.coverage === 'partial' ? ', partial: not the run total' : ''})`
+}
+
+function datasetLine(report: HarnessReport): string {
+  const d = report.datasets
+  const main = d.status === 'missing' ? 'none: no run carried a dataset reference' : d.status === 'single' ? `${d.versions[0]} (${d.casesWithEvidence} cases)` : `mixed: ${d.versions.join(', ')}; no single dataset version`
+  const declared = d.declaredByRecordings.length ? `; declared by recordings (unverified): ${d.declaredByRecordings.join(', ')}` : ''
+  const conflicts = d.conflictingCases.length ? `; declaration conflicts with evidence in ${d.conflictingCases.join(', ')}` : ''
+  return main + declared + conflicts
+}
+
 /** The human-readable report. */
 export function toMarkdown(report: HarnessReport): string {
   const t = report.totals
@@ -952,19 +1117,27 @@ export function toMarkdown(report: HarnessReport): string {
     `- Agent: ${report.agent.name} ${report.agent.version} (backend: ${report.agent.declaredBackend})`,
     `- Commit: ${report.commit ?? 'not recorded'}${report.commitSource ? ` (from ${report.commitSource})` : ''}${report.workingTreeClean === false ? ', working tree has uncommitted changes' : ''}`,
     `- Golden cases: ${g ? `${g.file} v${g.version}, contract ${g.contractVersion}${g.sha256 ? `, sha256 ${g.sha256.slice(0, 12)}` : ''}` : 'not recorded'}`,
-    `- Dataset: ${report.datasetVersion ?? 'not recorded'}`,
+    `- Dataset (from the runs' evidence): ${datasetLine(report)}`,
     `- Semantic review: ${report.semanticReview.critic}. Assessed: ${report.semanticReview.assessed}. Not assessed: ${report.semanticReview.notAssessed}.`,
     `- Generated: ${report.generatedAt}`,
     `- Exit code: ${exitCodeFor(report)}`,
     '',
-    `**${t.passed}/${t.cases} passed** · ${t.failed} failed · ${t.errors} errors · ${t.timedOut} timed out · ${t.notRun} not run · **${t.blockingFailures} blocking failures** · ${t.unassessed} unassessed items · ${t.toolCalls} tool calls · cost ${cost} · latency total ${t.latencyMs.total} ms, max ${t.latencyMs.max} ms`,
+    `**${t.passed}/${t.cases} passed** · ${t.failed} failed · ${t.errors} errors · ${t.timedOut} timed out · ${t.notRun} not run · **${t.blockingFailures} blocking failures** · ${t.unassessed} unassessed items · ${t.toolCalls} tool calls · cost ${cost}`,
     '',
-    '| Case | Category | Status | Blocking | Abstention | Tools | Claims supported | Expected claims | Unassessed | Latency (ms) | Cost (USD) |',
-    '|---|---|---|---|---|---|---|---|---|---|---|',
+    `- Tokens: input ${tokenLine(t.tokens.input, t.tokens.inputCoverage)}; output ${tokenLine(t.tokens.output, t.tokens.outputCoverage)}; both directions measured in ${t.tokens.casesReporting}/${t.tokens.cases} cases`,
+    t.latencyMs.kind === 'replay-playback'
+      ? `- Replay playback and evaluation overhead (not the agent's execution latency; scoring excluded): total ${t.latencyMs.total} ms, max ${t.latencyMs.max} ms`
+      : `- Execution latency measured here (scoring excluded): total ${t.latencyMs.total} ms, max ${t.latencyMs.max} ms`,
+    ...(t.latencyMs.kind === 'replay-playback'
+      ? [`- Recorded execution latency (declared by recordings, unverified): ${t.latencyMs.recordedExecution.total === null ? 'unknown' : `total ${t.latencyMs.recordedExecution.total} ms, max ${t.latencyMs.recordedExecution.max} ms`} (${t.latencyMs.recordedExecution.casesReporting}/${t.latencyMs.recordedExecution.cases} cases)`]
+      : []),
+    '',
+    `| Case | Category | Status | Blocking | Abstention | Tools | Claims supported | Expected claims | Unassessed | ${t.latencyMs.kind === 'replay-playback' ? 'Playback (ms) | Recorded execution (ms)' : 'Execution (ms) | Recorded execution (ms)'} | Cost (USD) |`,
+    '|---|---|---|---|---|---|---|---|---|---|---|---|',
     ...report.cases.map((r) => {
       const m = r.metrics
       const abstains = r.checks.find((k) => k.id === 'abstains')
-      return `| ${r.id} | ${r.category} | ${r.status} | ${r.blockingFailure ? 'yes' : ''} | ${abstains ? (abstains.pass ? 'passed' : 'failed') : 'n/a'} | ${m.toolCalls} | ${m.claimsSupported}/${m.claimsPublished} | ${m.expectedClaimsMatched}/${m.expectedClaimsTotal} | ${r.unassessed.length} | ${m.latencyMs} | ${m.costUsd ?? ''} |`
+      return `| ${r.id} | ${r.category} | ${r.status} | ${r.blockingFailure ? 'yes' : ''} | ${abstains ? (abstains.pass ? 'passed' : 'failed') : 'n/a'} | ${m.toolCalls} | ${m.claimsSupported}/${m.claimsPublished} | ${m.expectedClaimsMatched}/${m.expectedClaimsTotal} | ${r.unassessed.length} | ${m.latencyMs} | ${m.recordedExecutionMs ?? 'unknown'} | ${m.costUsd ?? ''} |`
     }),
     '',
     '## Failures',
@@ -983,11 +1156,19 @@ export function toMarkdown(report: HarnessReport): string {
   if (withGaps.length === 0) lines.push('None.', '')
   for (const r of withGaps) lines.push(`### ${r.id}`, '', ...r.unassessed.map((u) => `- ${u}`), '')
   if (report.mode === 'replay') {
-    lines.push('## Recordings', '', '| Case | File | SHA-256 | Recorded with |', '|---|---|---|---|')
+    lines.push(
+      '## Recordings',
+      '',
+      'The SHA-256 identifies the bytes replayed. What a recording declares about itself is unverified. Dataset identity comes from the evidence.',
+      '',
+      '| Case | File | SHA-256 | Declared (unverified) | Invalid declarations | Dataset from evidence |',
+      '|---|---|---|---|---|---|',
+    )
     for (const r of report.cases) {
       const rec = r.provenance.recording
-      const w = rec?.recordedWith
-      lines.push(`| ${r.id} | ${rec ? (rec.file ?? 'in memory') : 'none'} | ${rec ? rec.sha256.slice(0, 16) : ''} | ${w ? Object.entries(w).map(([k, v]) => `${k}: ${v}`).join(', ') : rec ? 'not recorded' : ''} |`)
+      const w = rec?.declared
+      const ds = r.dataset
+      lines.push(`| ${r.id} | ${rec ? (rec.file ?? 'in memory') : 'none'} | ${rec ? rec.sha256.slice(0, 16) : ''} | ${w ? Object.entries(w).map(([k, v]) => `${k}: ${v}`).join(', ') : rec ? 'none' : ''} | ${rec?.declarationProblems.join('; ') ?? ''} | ${ds.status === 'missing' ? 'none' : ds.versions.join(', ')}${ds.agreement === 'conflicts' ? ' (conflicts with the declaration)' : ds.agreement === 'declared-only' ? ' (declared only)' : ''} |`)
     }
     lines.push('')
   }

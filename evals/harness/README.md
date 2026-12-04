@@ -66,15 +66,68 @@ Forbidden entries rejected by the schema with no claim pattern are enforced by `
 
 ## Metrics and provenance
 
-Per case: tool calls (attempted), claims published and supported, expected claims matched, latency, and cost and
-tokens where the agent reports them. Totals give cost and tokens **with their coverage** (`complete`, `partial` or
-`none`, and how many cases reported them), so a partial sum is never read as the run's cost.
+**Per case.** Each case reports:
 
-Each report records: the mode as the harness ran it (`replay` only for a `createReplayAgent` agent; anything else is
-`injected`, with the backend the agent declares), the commit (`--commit`, or the checked-out commit from git) and
-whether the working tree was clean, the golden file with its version, contract version and SHA-256, the dataset
-version, the semantic review used, the timeout, and for each replayed case the recording file, its SHA-256 and the
-`recordedWith` metadata the recording carries (agent, version, backend, model, commit, recordedAt).
+- tool calls attempted
+- claims published and supported
+- expected claims matched
+- latency (see below)
+- cost and tokens, where the agent reports them
+
+**Cost and tokens in the totals** come with their coverage: `complete`, `partial` or `none`, and how many cases
+reported them. A partial sum is never read as the run's cost.
+
+**Tokens** are measured per direction. `inputCoverage` and `outputCoverage` each say how many cases measured that
+direction, and a sum is `null` when no case did. An explicit zero is a measurement. The top-level token coverage counts
+only cases that measured **both** directions. So one case reporting `{ inputTokens: 100 }` and another reporting
+`{ outputTokens: 20 }` give input 100 (1/2) and output 20 (1/2), two partial sums, with both directions measured in
+0/2 cases. Negative, fractional, non-finite or wrongly typed values are invalid (`usage-valid` fails) and not counted.
+
+**Latency.** `latencyMs` is measured here, from calling the agent until its answer is snapshotted. **Scoring is not
+included.** The meaning depends on how the run was obtained:
+
+- **Injected agent:** that is the agent's execution time (`latencyKind: 'execution'`).
+- **Replay:** it is only playback and evaluation overhead (`latencyKind: 'replay-playback'`), never the agent's
+  execution latency, and the report labels it so.
+
+A recording may declare its original execution time (`recordedWith.executionLatencyMs`, any finite number ≥ 0,
+including 0). That is reported separately as `recordedExecutionMs`, with its own coverage, and is `unknown` when not
+declared or invalid.
+
+**Dataset identity** comes from the runs themselves. Every dataset reference in a contract-valid stream and in
+contract-valid ToolResults (evidence and parcel-lookup sources) is collected per case, and nothing else is used.
+
+- A case is `single`, `mixed` or `missing`.
+- The report's `datasetVersion` is the single version across all cases, or `null` when there is no truthful single
+  identity: no evidence, or more than one version.
+- The workspace's own `src/data/manifest.json` is **not** used. A replay of `synthetic.local-02134.fy2026` evidence is
+  reported as that dataset, whatever the checkout holds.
+- A recording's declared `datasetVersion` is kept separately and compared with the evidence: `agrees`, `conflicts`,
+  `declared-only` (no evidence behind it) or `not-declared`. Conflicting cases are listed.
+
+**Recordings.** For each replayed case the report gives the recording file and the SHA-256 of the bytes replayed. It
+also lists what the recording declares about itself, marked `declarationStatus: 'unverified'`:
+
+- agent, version, backend, model, commit, recordedAt
+- promptVersion, fixtureVersion, datasetVersion
+- executionLatencyMs
+
+The digest proves which bytes were replayed, not who produced them or how. An invalid declaration is left out and named
+in `declarationProblems`, never truncated, defaulted or repaired. That covers empty or over-200-character text,
+control characters, an invalid dataset version, an unknown field, or a negative or non-finite latency.
+
+**Also recorded in each report:**
+
+- the mode as the harness ran it: `replay` only for a `createReplayAgent` agent; anything else is `injected`, with the
+  backend the agent declares
+- the commit (`--commit`, or the checked-out commit from git) and whether the working tree was clean
+- the golden file with its version, contract version and SHA-256
+- the semantic review used
+- the timeout
+
+**Session binding.** When a case's request names its session (`sessionId` not null), the stream's
+`investigation-started` must belong to that session (blocking `context-matches`). A null session asks the application
+for a new one, so any application-issued session is accepted.
 
 ## Self-test: deliberately wrong runs
 
@@ -113,13 +166,46 @@ counts. An agent may declare `backend: 'mock' | 'live-model'`; the report record
 
 ## Recordings
 
-`evals/harness/recordings/<caseId>.json` holds one `AgentRun` per case, optionally with `recordedWith` metadata. Record
+`evals/harness/recordings/<caseId>.json` holds one `AgentRun` per case, optionally with `recordedWith` declarations (see above). Record
 a run once (with the mock provider, or an authorized live run), commit it, and replay it in CI. A file that is not
-valid JSON is an error for its case; a file for no golden case is reported and not replayed. Until A-07 lands there
-are none, so every case reports **not run** and the runner exits 2.
+valid JSON is an error for its case; a file for no golden case is reported and not replayed. There are none committed, so
+replaying the golden cases reports every case **not run** and the runner exits 2.
+
+## Integrated offline runtime
+
+`integrated.ts` runs the **actual merged runtime** (A-05s–A-08) as an `AgentUnderTest`. It composes the real demo
+registry, provider factory, investigation handler and a publication coordinator per investigation, the same way
+`server/bootstrap.ts` composes the synthetic demo, and serves them through the real HTTP layer on `127.0.0.1`. **Only
+the external Messages transport is a mock** (`createOfflineDemoTransport()`). There is no network, no key and no paid
+call. The adapter:
+
+- records each ToolResult the registry returns; tool execution and the trusted store are delegated unchanged
+- reads the session's cumulative usage once at the end, so generation and critic calls are not counted twice.
+  Incomplete usage (`usageIncomplete`) is reported as unknown, never as zero
+- uses the case's `asOf` as the runtime's clock, so dates are emitted by the runtime, never rewritten
+- answers only the runtime's own parcel and fiscal-year confirmations, correlated by session, investigation and
+  question id. Any other question is recorded as an adapter note, and the run is scored as it stands
+- propagates the harness's cancellation in two ways: the open request is aborted, and a `cancel-investigation` is
+  sent. Either one is enough
+- passes a runtime refusal through as its own `ApiErrorResponse` code. The runtime gives no field path, so none is
+  invented. The adapter's own problems are adapter notes, never presented as refusals
+
+```sh
+npm run eval:agent -- --agent evals/harness/integrated-agent.ts --cases evals/harness/integrated-cases.json   # 3/3 pass
+npm run eval:agent -- --agent evals/harness/integrated-agent.ts                                               # golden: 0/16
+```
+
+`integrated-cases.json` holds the demo's above-range, within-range and insufficient-sales scenarios: FY2027, fictional
+parcels, dataset `synthetic.demo.fy2027.v1`. Their expected values come from `server/demo/dataset.ts` as written, not
+from a run.
+
+The 16 golden cases (FY2026, real parcels) **do not pass** on the demo runtime, which holds only the fictional
+dataset, and the report says so. Passing the demo scenarios is the integrated-adapter milestone. Integrated golden
+evaluation is a separate milestone, and nothing is relabelled to merge the two.
 
 ## Status
 
-The harness, scoring, reports, exit codes and self-test are complete and tested (`harness.test.ts`, 65 tests). Running the golden cases
-end to end waits for A-07 (Taswar). Live-model runs are separately authorized and are reported separately from
-mock-agent runs, with the exact model version, prompts, fixture versions and commit.
+The harness, scoring, reports, exit codes and self-test are complete and tested: `harness.test.ts` (86 tests) and
+`integrated.test.ts` (9 tests on the actual runtime). Replayed recordings are not execution. Live-model runs are
+separately authorized and are reported separately, with the exact model version, prompts, fixture versions and
+commit.
