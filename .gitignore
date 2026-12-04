@@ -36,3 +36,6 @@ dist-ssr
 # An interrupted `npm run data` publication and its owner record; recovered by the next run.
 src/data/.publish/
 src/data/.publish-owner.json*
+
+# C-05 harness output (generated per run)
+evals/reports/agent-harness/
