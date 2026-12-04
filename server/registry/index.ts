@@ -18,3 +18,4 @@ export {
 } from './dataset'
 export { SourceFailure, ckanCitywideSource, classifyFailure, type CitywideSource, type SourceFailureReason } from './citywide'
 export type { Adapter, AdapterOutput, AdapterTable, RegistryOutcome, ToolContext, TrustedSubject } from './types'
+export { ADAPTERS, createDonnaRegistry } from './adapters'

@@ -36,13 +36,12 @@ export interface TrustedSubject {
   readonly resource: AssessmentResource | null
 }
 
-/** What every adapter is given. Everything here is trusted; nothing comes from the model except `request.args`. */
-export interface ToolContext<T extends ToolName = ToolName> {
-  readonly request: RequestFor<T>
+/** The trusted case every adapter works within, whatever the tool. */
+export interface CaseContext {
   /** The validated, frozen case state. */
   readonly state: CaseState
   /** The case's asOf: every item is issued on it, every deadline reckoned from it. */
-  readonly asOf: string
+  readonly asOf: CaseState['asOf']
   /** This investigation's evidence, read-only. */
   readonly store: EvidenceView
   readonly staging: Staging
@@ -55,9 +54,14 @@ export interface ToolContext<T extends ToolName = ToolName> {
   /** A subject an earlier lookup in this investigation established. */
   subject(parcelId: string): TrustedSubject | undefined
   /** The fields every evidence item shares, with a newly minted id. */
-  base(limitations: readonly Limitation[]): { evidenceId: Evidence['evidenceId']; investigationId: CaseState['investigationId']; issuedOn: string; limitations: Limitation[] }
+  base(limitations: readonly Limitation[]): { evidenceId: Evidence['evidenceId']; investigationId: CaseState['investigationId']; issuedOn: CaseState['asOf']; limitations: Limitation[] }
   /** The parcel scope of the request's own parcel and year. */
   parcelScope(parcelId: string): Extract<EvidenceScope, { kind: 'parcel' }>
+}
+
+/** What every adapter is given. Everything here is trusted; nothing comes from the model except `request.args`. */
+export interface ToolContext<T extends ToolName = ToolName> extends CaseContext {
+  readonly request: RequestFor<T>
 }
 
 /** What an adapter returns. The registry builds the envelope, checks everything, and commits. */

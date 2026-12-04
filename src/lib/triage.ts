@@ -88,6 +88,12 @@ export const TRIAGE_QUESTIONS: TriageQuestion[] = [
 
 export interface GroundAssessment {
   id: GroundId
+  /**
+   * What the ground rests on. Overvaluation appears twice, argued from the
+   * value and from a wrong record, and this tells the two apart without
+   * reading the title.
+   */
+  basis: 'value' | 'record' | 'exemption' | 'disproportionate'
   title: string
   /** Whether this looks worth raising for this property. */
   strength: 'likely' | 'possible' | 'unlikely'
@@ -145,6 +151,7 @@ export function rankGrounds(
 
     out.push({
       id: 'overvaluation',
+      basis: 'value',
       title: GROUNDS.overvaluation.title,
       strength,
       reason:
@@ -163,6 +170,7 @@ export function rankGrounds(
       answers.recordWrong === true ? 'likely' : flags > 0 ? 'possible' : 'unlikely'
     out.push({
       id: 'overvaluation',
+      basis: 'record',
       title: 'The city’s record of the property is wrong',
       strength,
       reason:
@@ -182,6 +190,7 @@ export function rankGrounds(
     const missing = answers.ownerOccupied === true && subject.ex === 0
     out.push({
       id: 'exemption',
+      basis: 'exemption',
       title: GROUNDS.exemption.title,
       strength: missing ? 'likely' : answers.ownerOccupied === true ? 'possible' : 'unlikely',
       reason: missing
@@ -197,6 +206,7 @@ export function rankGrounds(
   /* Disproportionate assessment, with its warning attached. */
   out.push({
     id: 'disproportionate',
+    basis: 'disproportionate',
     title: GROUNDS.disproportionate.title,
     strength: signals.equityOutOfLine ? 'possible' : 'unlikely',
     reason: signals.equityOutOfLine
