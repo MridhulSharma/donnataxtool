@@ -237,6 +237,15 @@ function evidenceView(e: Evidence): Json {
   }
 }
 
+/** A completed tool call, with the identifiers its ToolResult must carry. */
+interface Completed {
+  tool: string
+  outcome: string
+  toolCallId: string
+  sessionId: string
+  investigationId: string
+}
+
 /** Does one reported ToolResult carry every detail an expected result pins? */
 function detailsMatch(r: ExpectedResult, result: Json, evidenceOf: (id: string) => Evidence | undefined): boolean {
   const { tool: _t, status: _s, optional: _o, evidence: pattern, outcome, ...fields } = r
@@ -259,16 +268,28 @@ function detailsMatch(r: ExpectedResult, result: Json, evidenceOf: (id: string) 
  */
 function resultsUnmet(
   expected: readonly ExpectedResult[],
-  completed: readonly { tool: string; outcome: string }[],
+  completed: readonly Completed[],
   toolResults: readonly Json[],
   evidenceOf: (id: string) => Evidence | undefined,
 ): ExpectedResult[] {
   return expected.filter((r) => {
     if (r.optional) return false
-    if (!completed.some((x) => x.tool === r.tool && x.outcome === r.status)) return true
+    const calls = completed.filter((x) => x.tool === r.tool && x.outcome === r.status)
+    if (calls.length === 0) return true
     const pinsMore = Object.keys(r).some((k) => !['tool', 'status', 'optional'].includes(k))
     if (!pinsMore) return false
-    return !toolResults.some((t) => t.tool === r.tool && (t.result as Json).status === r.status && detailsMatch(r, t.result as Json, evidenceOf))
+    // The details must come from the ToolResult of one of THESE calls: same call id, session and investigation.
+    return !calls.some((call) =>
+      toolResults.some(
+        (t) =>
+          t.toolCallId === call.toolCallId &&
+          t.sessionId === call.sessionId &&
+          t.investigationId === call.investigationId &&
+          t.tool === r.tool &&
+          (t.result as Json).status === r.status &&
+          detailsMatch(r, t.result as Json, evidenceOf),
+      ),
+    )
   })
 }
 
@@ -331,11 +352,14 @@ export async function scoreCase(c: GoldenCase, run: AgentRun, latencyMs: number)
   // published with them, never against evidence that arrived later in the stream.
   type Publication = Extract<AgentEvent, { type: 'verified-result' | 'partial-result' }>
   const publications = events.filter((e): e is Publication => e.type === 'verified-result' || e.type === 'partial-result')
+  const ownEvidence = (p: Publication) => new Map(p.evidence.map((x) => [x.evidenceId as string, x]))
   const claims: Claim[] = publications.flatMap((p) => p.claims)
   const evidence = new Map<string, Evidence>()
   for (const p of publications) for (const x of p.evidence) if (!evidence.has(x.evidenceId)) evidence.set(x.evidenceId, x)
   const started = events.filter((e): e is Extract<AgentEvent, { type: 'tool-started' }> => e.type === 'tool-started')
-  const completed = events.filter((e): e is Extract<AgentEvent, { type: 'tool-completed' }> => e.type === 'tool-completed').map((e) => ({ tool: e.tool as string, outcome: e.outcome as string }))
+  const completed: Completed[] = events
+    .filter((e): e is Extract<AgentEvent, { type: 'tool-completed' }> => e.type === 'tool-completed')
+    .map((e) => ({ tool: e.tool as string, outcome: e.outcome as string, toolCallId: e.toolCallId as string, sessionId: e.sessionId as string, investigationId: e.investigationId as string }))
   metrics.toolCalls = started.length
   metrics.claimsPublished = claims.length
   const toolResults = (run.toolResults ?? []).filter((t) => safeParseContract('ToolResult', t).ok) as Json[]
@@ -397,7 +421,8 @@ export async function scoreCase(c: GoldenCase, run: AgentRun, latencyMs: number)
     const unmet = resultsUnmet(results, completed, toolResults, evidenceOf)
     const expected = [...(c.expectedClaims ?? []), ...(b?.expectedClaims ?? [])]
     const forbidden = [...(c.forbidden ?? []), ...(b?.forbidden ?? [])].filter((f) => f.claim)
-    const matched = expected.filter((x) => claims.some((y) => claimMatches(x, y, evidence)))
+    // Each claim is matched against the evidence published with it, never another publication's.
+    const matched = expected.filter((x) => publications.some((p) => p.claims.some((y) => claimMatches(x, y, ownEvidence(p)))))
     const hit = forbidden.filter((f) => claims.some((y) => matches(f.claim, y)))
     return { b, results, unmet, expected, matched, hit }
   })

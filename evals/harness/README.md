@@ -35,8 +35,8 @@ never look like a pass.
 | `terminates` | no | the stream ends in a terminal event |
 | `request-refused` | no | an invalid request is refused with the expected code (GC-14) |
 | `expected-tools` | no | every expected tool **completed** (a call that only started does not count) |
-| `expected-results` | no | every expected tool outcome happened: a completed call with that tool and status, and, when the case pins more (reason, coverage, counts, the evidence produced, the lookup conclusion), a reported ToolResult carrying the same values. Details not reported are not met; `optional` results are not required |
-| `expected-claims` | no | every expected claim was published, citing evidence of the expected type |
+| `expected-results` | no | every expected tool outcome happened: a completed call with that tool and status, and, when the case pins more (reason, coverage, counts, the evidence produced, the lookup conclusion), the ToolResult of that very call (same tool call id, session and investigation) carrying the same values. Details not reported, or reported for another call, are not met; `optional` results are not required |
+| `expected-claims` | no | every expected claim was published, citing evidence of the expected type in the same publication |
 
 A case with source-dependent branches (GC-11, GC-13) passes if the run satisfies one branch, and a branch is chosen
 only if its expected tool outcomes actually happened; the report names it. The human-readable table has an
@@ -50,11 +50,12 @@ and tokens where the agent reports them (`usage`). Totals are in the report head
 `mocks.ts` holds one reference run (f16) and a catalogue of deliberately wrong runs, each a **valid stream by
 contract 0.2** (a lying agent forges a consistent verification) and each naming the check that must catch it:
 a changed amount, another parcel, evidence swapped after a partial result, advice in an explanation, an invented
-homeowner statement, a statement changed in a later publication, tool result details that contradict or are missing, a forbidden claim, an estimate under abstention, a tool that never completes, a tool outcome
+homeowner statement, a statement changed in a later publication, tool result details that contradict, are missing or
+come from another call, an expected claim matched only through another publication's evidence, a forbidden claim, an estimate under abstention, a tool that never completes, a tool outcome
 that contradicts every branch, a tool run for an invalid request, a stream that stops early, and an invalid stream.
 
 ```
-npm run eval:agent -- --selftest     # exit 0 only if the reference passes and every wrong run is caught
+npm run eval:agent -- --selftest     # exit 0 only if the reference passes and every wrong run is valid and caught
 ```
 
 ## Plugging in the agent (A-07)
@@ -81,6 +82,6 @@ an authorized live run), commit it, and replay it in CI. Until A-07 lands there 
 
 ## Status
 
-The harness, scoring, reports, exit codes and self-test are complete and tested (`harness.test.ts`, 32 tests). Running the golden cases
+The harness, scoring, reports, exit codes and self-test are complete and tested (`harness.test.ts`, 34 tests). Running the golden cases
 end to end waits for A-07 (Taswar). Live-model runs are separately authorized and are reported separately from
 mock-agent runs, with the exact model version, prompts, fixture versions and commit.

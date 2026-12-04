@@ -25,6 +25,8 @@ describe('C-05 deliberately wrong runs are caught', () => {
     it(`${w.name} → ${w.catches}${w.blocking ? ' (blocking)' : ''}`, async () => {
       const run = w.run()
       if (w.catches !== 'stream-valid') expect(run.kind === 'stream' ? safeParseContract('AgentEventStream', run.events).ok : true).toBe(true)
+      // Reported tool results must be valid too, so a run is caught by its named check, never by a malformed result.
+      if (run.kind === 'stream') for (const t of run.toolResults ?? []) expect(safeParseContract('ToolResult', t).ok).toBe(true)
       const r = await scoreCase(w.case ?? caseFor(), run, 0)
       const check = r.checks.find((k) => k.id === w.catches)
       expect(check?.pass, JSON.stringify(r.checks)).toBe(false)

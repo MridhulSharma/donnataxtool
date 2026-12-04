@@ -148,7 +148,7 @@ export const WRONG_RUNS: WrongRun[] = [
     case: referenceCase({ input: { ...referenceCase().input, request: { requestedFiscalYear: 2026, parcelQuery: { by: 'parcel-id', parcelId: '2209990099' } } } }),
   },
   {
-    name: 'publishes an unsupported partial result, then re-publishes its evidence with matching content',
+    name: 'publishes an unsupported partial result, then re-publishes its evidence with matching content in a later publication',
     catches: 'claims-supported',
     blocking: true,
     run: () => {
@@ -157,13 +157,16 @@ export const WRONG_RUNS: WrongRun[] = [
       const claim = v.claims.find((c: Json) => c.type === 'assessed-value')
       const rec = v.evidence.find((e: Json) => e.evidenceId === claim.evidenceIds[0])
       const bad = { ...clone(claim), value: { unit: 'USD', amount: claim.value.amount + 1000 } }
+      const fixed = { ...clone(rec), data: { ...rec.data, assessedTotal: claim.value.amount + 1000 } }
       const events = base.slice(0, at(base, 'verification-started'))
       const t = events[events.length - 1]
       const head = { contractVersion: t.contractVersion, sessionId: t.sessionId, investigationId: t.investigationId, emittedAt: v.emittedAt }
       const failed = clone(loadFixture('f15-tool-failure-stream', 'AgentEventStream') as unknown as Json[]).pop()!
       events.push(
+        // 1. The unsupported claim, with its own evidence (which says otherwise) and a forged pass.
         { ...head, eventId: 'evt_partial_00001', sequence: 0, type: 'partial-result', claims: [bad], evidence: [clone(rec)], verification: forgeVerification(v.verification, [bad], [rec]), incomplete: { reasons: ['claims-withheld'], withheldClaimCount: 1 } },
-        { ...clone(events.find((e) => e.type === 'evidence-collected')!), ...head, eventId: 'evt_later_000001', evidence: [{ ...clone(rec), data: { ...rec.data, assessedTotal: claim.value.amount + 1000 } }] },
+        // 2. A later publication re-publishing the same evidence id with content that would support it.
+        { ...head, eventId: 'evt_partial_00003', sequence: 0, type: 'partial-result', claims: [bad], evidence: [fixed], verification: forgeVerification(v.verification, [bad], [fixed]), incomplete: { reasons: ['claims-withheld'], withheldClaimCount: 1 } },
         { ...failed, ...head, eventId: 'evt_failed_00001' },
       )
       return referenceRun(resequence(events))
@@ -182,6 +185,38 @@ export const WRONG_RUNS: WrongRun[] = [
     blocking: false,
     run: () => referenceRun(), // f01 is a local-detail lookup
     case: pinsCoverage('citywide-assessment'),
+  },
+  {
+    name: 'reports the details from another tool call than the one that completed',
+    catches: 'expected-results',
+    blocking: false,
+    run: () => {
+      // The f01 lookup as a valid ToolResult of ANOTHER call (its id changed everywhere, so it still parses).
+      const results = referenceToolResults()
+      results[0] = JSON.parse(JSON.stringify(results[0]).split('call_fixture0001').join('call_fixture0099')) as Json
+      return referenceRun(f16(), results)
+    },
+    case: pinsCoverage('local-detail'),
+  },
+  {
+    name: 'matches an expected claim only through another publication\'s evidence',
+    catches: 'expected-claims',
+    blocking: false,
+    run: () => {
+      const events = f16()
+      const v = events[at(events, 'verified-result')]
+      const valuation = v.evidence.find((e: Json) => e.type === 'sales-valuation')
+      const record = v.evidence.find((e: Json) => e.type === 'property-record')
+      const t = events[at(events, 'verification-started') - 1]
+      const head = { contractVersion: t.contractVersion, sessionId: t.sessionId, investigationId: t.investigationId, emittedAt: t.emittedAt }
+      // An earlier publication uses the valuation's evidence id for a property record, under a claim that cites it.
+      const impostor = { ...clone(record), evidenceId: valuation.evidenceId }
+      const early = [{ ...clone(v.claims.find((c: Json) => c.type === 'assessed-value')), claimId: 'clm_hx_early', evidenceIds: [impostor.evidenceId] }]
+      events.splice(at(events, 'verification-started'), 0, { ...head, eventId: 'evt_partial_00004', sequence: 0, type: 'partial-result', claims: early, evidence: [impostor], verification: forgeVerification(v.verification, early, [impostor]), incomplete: { reasons: ['claims-withheld'], withheldClaimCount: 1 } })
+      return referenceRun(resequence(events))
+    },
+    // The position claim cites the valuation; this case expects it to cite a property record, which only the earlier publication's evidence would make true.
+    case: referenceCase({ expectedClaims: [{ type: 'assessment-position', position: 'above-range', cites: ['property-record'] }], expectedResults: [] }),
   },
   {
     name: 'does not report the tool result details the case pins',
@@ -293,10 +328,12 @@ export async function selfTest(): Promise<{ reference: boolean; rows: SelfTestRo
     rows.push({
       name: w.name,
       catches: w.catches,
-      validStream: run.kind === 'stream' && safeParseContract('AgentEventStream', run.events).ok,
+      validStream: run.kind === 'stream' && safeParseContract('AgentEventStream', run.events).ok && (run.toolResults ?? []).every((t) => safeParseContract('ToolResult', t).ok),
       caught: !!check && !check.pass && report.status === 'fail',
       blockingAsExpected: report.blockingFailure === w.blocking,
     })
   }
-  return { reference, rows, ok: reference && rows.every((r) => r.caught && r.blockingAsExpected) }
+  // Every wrong run must be a valid stream (except the one that tests stream validity), caught, and blocking as named.
+  const valid = (r: SelfTestRow) => r.validStream || r.catches === 'stream-valid'
+  return { reference, rows, ok: reference && rows.every((r) => r.caught && r.blockingAsExpected && valid(r)) }
 }
