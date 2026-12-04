@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "developmentYears": [2024],
+  "assessmentYears": [2025],
+  "propertyClasses": ["R1", "CD"],
+  "bootstrap": { "repetitions": 200, "seed": 90210 }
+}

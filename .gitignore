@@ -36,3 +36,6 @@ dist-ssr
 # An interrupted `npm run data` publication and its owner record; recovered by the next run.
 src/data/.publish/
 src/data/.publish-owner.json*
+
+# Local valuation benchmark outputs (A-09a)
+/evals/valuation/results/
