@@ -46,7 +46,7 @@ export function IntakeForm({
   }
 
   const errorId = `${id}-error`
-  const field = 'mt-1 block w-full max-w-[28rem] rounded-xl border border-lines bg-surface px-3 py-2 text-ink'
+  const field = 'mt-1 block w-full max-w-[28rem] rounded-xl border border-muted bg-surface px-3 py-2 text-ink'
 
   return (
     <form onSubmit={submit} noValidate aria-describedby={refusal ? errorId : undefined}>

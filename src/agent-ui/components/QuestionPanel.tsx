@@ -136,7 +136,7 @@ function Answer({
       body = (
         <select
           aria-labelledby={`${id}-legend`}
-          className="mt-1 block rounded-xl border border-lines bg-surface px-3 py-2 text-ink"
+          className="mt-1 block rounded-xl border border-muted bg-surface px-3 py-2 text-ink"
           value={value}
           onChange={(e) => setValue(e.target.value)}
         >
@@ -156,7 +156,7 @@ function Answer({
         <input
           type="date"
           aria-labelledby={`${id}-legend`}
-          className="mt-1 block rounded-xl border border-lines bg-surface px-3 py-2 text-ink"
+          className="mt-1 block rounded-xl border border-muted bg-surface px-3 py-2 text-ink"
           value={value}
           onChange={(e) => setValue(e.target.value)}
         />
