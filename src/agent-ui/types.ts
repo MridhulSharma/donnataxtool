@@ -113,6 +113,8 @@ export interface InvestigationState {
   /** Evidence received so far, unique by id, in arrival order. Shown as evidence, never as conclusions. */
   evidence: readonly Evidence[]
   question: PendingQuestion | null
+  /** How many statements verification-started said are being checked; null before it arrives. */
+  claimsBeingChecked: number | null
   result: PublishedResult | null
   failure: EventOf<'investigation-failed'>['error'] | null
   cancellation: Pick<EventOf<'investigation-cancelled'>, 'by' | 'reason'> | null
