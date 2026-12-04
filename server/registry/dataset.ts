@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url'
 import * as z from 'zod'
 import { DatasetRef, valuationDateOf } from '../../shared/contracts'
 import { widen } from '../../src/data'
+import { calendarTime } from '../../src/lib/salesIntegrity'
 import type { ParcelDetail, Property, Sale } from '../../src/lib/types'
 import { deepFreeze, FrozenIndex } from './immutable'
 
@@ -125,8 +126,8 @@ const SalesPayload = z.strictObject({
   sales: z.array(
     z.strictObject({
       p: z.string().regex(/^[0-9]{10}$/),
-      d: Day,
-      v: z.number().positive(),
+      d: Day.refine(day => calendarTime(day) !== null),
+      v: z.number().int().safe().positive(),
       t: z.string().nullable(),
       al: z.union([z.literal(0), z.literal(1)]),
       n: z.string().nullable(),

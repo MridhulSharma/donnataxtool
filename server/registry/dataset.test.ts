@@ -120,3 +120,17 @@ describe('local dataset loader', () => {
     expect(calls).toBe(2)
   })
 })
+
+
+describe('sales integrity at the trusted payload boundary', () => {
+  it.each(['2024-02-30', '2023-02-29', '2024-01-01T00:00:00Z'])('refuses impossible or non-day sale date %s even when resealed', async date => {
+    const sales = JSON.parse(await text('sales.json'))
+    sales.sales[0].d = date
+    expect(await codeOf(await resealed({ 'sales.json': JSON.stringify(sales) }))).toBe('payload-shape')
+  })
+  it.each([0, -1, 123.5, Number.MAX_SAFE_INTEGER + 1])('refuses unusable sale price %s even when resealed', async price => {
+    const sales = JSON.parse(await text('sales.json'))
+    sales.sales[0].v = price
+    expect(await codeOf(await resealed({ 'sales.json': JSON.stringify(sales) }))).toBe('payload-shape')
+  })
+})
