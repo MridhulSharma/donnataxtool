@@ -11,7 +11,7 @@ Track A uses available FY2026 characteristics retrospectively. January 1 estimat
 - Evaluated clean commit: `2079d5ab10900f32da60eb7471d85fffe09db1af` (before report-only commits).
 - Benchmark generation: `a09a-2-a04a-remodel`.
 - Dataset: `local-extract.fy2026.r1.4645d8d14a68`; ZIP `02134` only.
-- Transaction artifact SHA-256: `4645d8d14a68d2a3cad5addb44943b96c0ecc663beba274410f4c476d38cab04`.
+- Dataset identity SHA-256: `4645d8d14a68d2a3cad5addb44943b96c0ecc663beba274410f4c476d38cab04`.
 - Artifact-set SHA-256: `34360a0e785b7145eaf024acb9ecc32c81036389e312aa5c0d1cd9b32ecd3259`.
 - Code fingerprint: `19330ea039fe9396802aca1b73700dcbe75e380bfc78c7396047e3bbe13954de`.
 - Dependency fingerprint: `cfae87c2422b004b71eaa6ce3b23c81e8cf1bfcdf85e5ba63fd0c8ae64dd2265`.
