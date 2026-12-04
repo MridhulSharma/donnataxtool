@@ -46,3 +46,6 @@ test-results/
 
 # C-08: each report run's raw results and logs (full paths, console output). Commit only report.md and report.json.
 evals/reports/integration-*/*/
+
+# Playwright (C-07): raw run output in test-results/ (above). The recorded summary is e2e/RESULTS.md.
+/playwright-report/
