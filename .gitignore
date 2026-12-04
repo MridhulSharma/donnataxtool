@@ -37,5 +37,9 @@ dist-ssr
 src/data/.publish/
 src/data/.publish-owner.json*
 
+# C-05 harness output (generated per run)
+evals/reports/agent-harness/
+
 # Local valuation benchmark outputs (A-09a)
 /evals/valuation/results/
+test-results/
