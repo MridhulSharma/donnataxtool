@@ -19,7 +19,7 @@
 import type Anthropic from '@anthropic-ai/sdk'
 import { safeParseContract, type CaseState, type Evidence } from '../../shared/contracts'
 import type { ModelDecision, ModelMessage, ModelRequest } from '../agent/interfaces'
-import { checkGenerationContext } from './privacy'
+import { checkGenerationContext, checkTranscriptMessage } from './privacy'
 import { CALL_REF } from './normalize'
 import { CONTROL, CONTROL_TOOLS } from './schemas'
 
@@ -131,6 +131,12 @@ export function buildGeneration(request: ModelRequest, transcript: Transcript): 
   if (messages.some((m) => m?.role === 'user')) return { ok: false, refusal: 'homeowner-free-text' }
   const privacy = checkGenerationContext(state.value, evidence)
   if (privacy) return { ok: false, refusal: privacy }
+  // History gets the same policy as the current context, before anything is built or reserved.
+  for (const m of messages) {
+    if (!m || typeof m !== 'object') return bad
+    const refusal = checkTranscriptMessage(m, state.value, m.role === 'assistant' ? transcript.original(m.decision) : null)
+    if (refusal) return { ok: false, refusal }
+  }
 
   const newest = messages.filter((m) => m?.role === 'assistant').length
   const out: Anthropic.MessageParam[] = []
