@@ -49,7 +49,26 @@ export interface CaseInput {
   purchase?: { price: number; date: string } | null
   /** Things the owner says the record gets wrong. */
   recordErrors?: string[]
+  /**
+   * Set only when the statement is drafted for a homeowner who has not read it
+   * yet (the agent backend). The browser leaves it unset: there the homeowner
+   * is at the keyboard and adopts every sentence. In a draft, nothing is put in
+   * the homeowner's mouth that they have not told us: their view of the value,
+   * the relief they ask for, and whether they will allow an inspection become
+   * bracketed prompts for them to complete, and payment is stated as the legal
+   * requirement it is, not as something they are doing.
+   */
+  draft?: DraftBasis | null
 }
+
+/** What a homeowner has actually told us, for a drafted statement. */
+export interface DraftBasis {
+  /** They said they believe the assessed value is above what the property would sell for. */
+  believesValueTooHigh: boolean
+}
+
+/** A bracketed prompt the homeowner completes before signing. */
+const toComplete = (what: string) => `[For the homeowner to complete before signing: ${what}]`
 
 /** Which ground the statement should lead with, given the evidence. */
 export function leadingGround(input: CaseInput): 'overvaluation' | 'record' | 'equity' {
@@ -61,11 +80,32 @@ export function leadingGround(input: CaseInput): 'overvaluation' | 'record' | 'e
   return 'overvaluation'
 }
 
+/**
+ * The request in a drafted statement. The figure asked for is the homeowner's
+ * opinion of value, which is theirs to give and is left blank on the form.
+ */
+function draftRequest(ownView: boolean, valueDate: string): string {
+  return ownView
+    ? `I request that the assessed value be abated to fair cash value as of ${valueDate}. ${toComplete('the value you ask for. It is your opinion of value, and it is left blank on the form.')}`
+    : toComplete('the abatement you request, if any.')
+}
+
 export function buildCaseSummary(input: CaseInput): string {
   const { subject, valuation, equity, deadline, purchase, recordErrors } = input
   const address = titleCase(subject.addr)
   const ground = leadingGround(input)
   const lines: string[] = []
+  const draft = input.draft ?? null
+  /** True when the homeowner's own view of the value may be stated in the first person. */
+  const ownView = draft === null || draft.believesValueTooHigh
+  const valueDate = `January 1, ${subject.fy - 1}`
+  /**
+   * In a draft, an equity comparison that had to reach beyond the property's
+   * own class is described as such: its comparables are not all the same type.
+   */
+  const crossClass = draft !== null && equity?.status === 'scored' && equity.criteria.widened
+  const crossClassNote = (label: string | null) =>
+    `Too few properties of my property’s own type${label ? ` (${label.toLowerCase()})` : ''} were available, so this comparison also includes properties of other types, which makes it a weaker comparison.`
 
   lines.push('APPLICATION FOR ABATEMENT — SUPPORTING STATEMENT')
   lines.push(`Property: ${address}`)
@@ -76,9 +116,9 @@ export function buildCaseSummary(input: CaseInput): string {
   lines.push(`Filing deadline: ${longDate(deadline)}`)
   lines.push('')
   lines.push(
-    ground === 'equity'
-      ? `GROUND: ${GROUNDS.disproportionate.formLabel}`
-      : `GROUND: ${GROUNDS.overvaluation.formLabel}`,
+    `GROUND${draft ? ' (to be confirmed by the homeowner)' : ''}: ${
+      ground === 'equity' ? GROUNDS.disproportionate.formLabel : GROUNDS.overvaluation.formLabel
+    }`,
   )
   lines.push('')
 
@@ -88,15 +128,23 @@ export function buildCaseSummary(input: CaseInput): string {
 
   if (ground === 'overvaluation') {
     lines.push(
-      `I believe my property at ${address} is assessed above its fair cash value as of January 1, ${subject.fy - 1}.`,
+      ownView
+        ? `I believe my property at ${address} is assessed above its fair cash value as of ${valueDate}.`
+        : toComplete(`whether you believe the assessed value of ${address} exceeds its fair cash value as of ${valueDate}, and why.`),
     )
     lines.push('')
 
     if (purchase && purchase.price > 0) {
       lines.push('WHAT I PAID FOR THE PROPERTY')
-      lines.push(
-        `  I bought this property on ${prettyDate(purchase.date)} for ${money(purchase.price)} in an open-market transaction.`,
-      )
+      if (draft) {
+        // The statement gives a date and a price, and nothing about how the sale was made.
+        lines.push(`  As I have reported, I bought this property on ${prettyDate(purchase.date)} for ${money(purchase.price)}.`)
+        lines.push(`  ${toComplete('whether this purchase was an arm’s-length sale between unrelated parties, and anything unusual about it.')}`)
+      } else {
+        lines.push(
+          `  I bought this property on ${prettyDate(purchase.date)} for ${money(purchase.price)} in an open-market transaction.`,
+        )
+      }
       if (purchase.price < subject.tv) {
         lines.push(
           `  The assessed value is ${money(subject.tv - purchase.price)} above that price.`,
@@ -161,43 +209,61 @@ export function buildCaseSummary(input: CaseInput): string {
       lines.push('')
       lines.push('REQUEST')
       lines.push(
-        `  I respectfully request that the assessed value be abated to ${money(valuation.indicatedValue)}, or to such value as the Board of Assessors determines reflects fair cash value as of January 1, ${subject.fy - 1}.`,
+        draft
+          ? `  ${draftRequest(ownView, valueDate)}`
+          : `  I respectfully request that the assessed value be abated to ${money(valuation.indicatedValue)}, or to such value as the Board of Assessors determines reflects fair cash value as of ${valueDate}.`,
       )
     } else {
       lines.push(
         `  The assessed value of my property is ${money(subject.tv)}${
           subject.la ? ` for ${sf(subject.la)} square feet of floor area` : ''
-        }. I am gathering comparable sales to document the value and will provide them in support of this application.`,
+        }.${
+          draft
+            ? ` No comparable sales are included in this statement. ${toComplete('add the comparable sales or other evidence of value you rely on.')}`
+            : ' I am gathering comparable sales to document the value and will provide them in support of this application.'
+        }`,
       )
       lines.push('')
       lines.push('REQUEST')
       lines.push(
-        '  I request that the assessment be reviewed and abated to fair cash value as of the assessment date.',
+        draft
+          ? `  ${draftRequest(ownView, valueDate)}`
+          : '  I request that the assessment be reviewed and abated to fair cash value as of the assessment date.',
       )
     }
   }
 
   if (ground === 'record') {
     lines.push(
-      `I believe the Assessing Department’s record of my property at ${address} is incorrect, and that the assessed value of ${money(subject.tv)} reflects that error.`,
+      draft && !ownView
+        ? `I believe the Assessing Department’s record of my property at ${address} is incorrect. The assessed value is ${money(subject.tv)}.`
+        : `I believe the Assessing Department’s record of my property at ${address} is incorrect, and that the assessed value of ${money(subject.tv)} reflects that error.`,
     )
     lines.push('')
     lines.push('WHAT THE RECORD GETS WRONG')
     for (const error of recordErrors ?? []) lines.push(`  — ${error}`)
     lines.push('')
     lines.push(
-      '  I am happy to arrange an inspection so the department can confirm these facts for itself.',
+      draft
+        ? `  ${toComplete('say whether you will allow an inspection so the department can confirm these facts.')}`
+        : '  I am happy to arrange an inspection so the department can confirm these facts for itself.',
     )
     lines.push('')
     lines.push('REQUEST')
     lines.push(
-      '  I request that the record be corrected and the assessed value abated to reflect the corrected facts.',
+      draft && !ownView
+        ? '  I request that the record be corrected.'
+        : '  I request that the record be corrected and the assessed value abated to reflect the corrected facts.',
     )
   }
 
   if (ground === 'equity' && equity?.status === 'scored') {
     lines.push(
-      `I believe my property is assessed at a higher proportion of fair cash value than comparable properties of the same type in my neighbourhood.`,
+      ownView
+        ? crossClass
+          ? 'I believe my property is assessed at a higher proportion of fair cash value than comparable properties in my neighbourhood.'
+          : `I believe my property is assessed at a higher proportion of fair cash value than comparable properties of the same type in my neighbourhood.`
+        : toComplete('whether you believe your property is assessed at a higher proportion of its value than comparable properties, and why. The comparison below is the evidence.'),
     )
     lines.push('')
     lines.push('MY PROPERTY')
@@ -211,11 +277,12 @@ export function buildCaseSummary(input: CaseInput): string {
       `  I identified ${equity.compCount} comparable ${
         equity.compCount === 1 ? 'property' : 'properties'
       }${
-        equity.criteria.landUseLabel
+        equity.criteria.landUseLabel && !crossClass
           ? ` of the same type (${equity.criteria.landUseLabel.toLowerCase()})`
           : ''
       }, each within 25% of my floor area${subject.yr ? ' and within 15 years of its year built' : ''}.`,
     )
+    if (crossClass) lines.push(`  ${crossClassNote(equity.criteria.landUseLabel)}`)
     lines.push(`  Median assessed value per square foot: ${moneyCents(equity.medPsf)}`)
     lines.push(
       `  Range across those properties: ${moneyCents(equity.lowPsf)} to ${moneyCents(equity.highPsf)}`,
@@ -254,7 +321,9 @@ export function buildCaseSummary(input: CaseInput): string {
     lines.push('')
     lines.push('REQUEST')
     lines.push(
-      `  I respectfully request that the assessed value be abated to ${money(equity.proportionate)}, or to such value as the Board of Assessors determines is proportionate to comparable properties, and that my assessment be reviewed against fair cash value as of January 1, ${subject.fy - 1}.`,
+      draft
+        ? `  ${draftRequest(ownView, valueDate)}`
+        : `  I respectfully request that the assessed value be abated to ${money(equity.proportionate)}, or to such value as the Board of Assessors determines is proportionate to comparable properties, and that my assessment be reviewed against fair cash value as of ${valueDate}.`,
     )
   }
 
@@ -272,8 +341,11 @@ export function buildCaseSummary(input: CaseInput): string {
     lines.push('')
     lines.push('SUPPORTING: COMPARISON WITH SIMILAR ASSESSMENTS')
     lines.push(
-      `  My property is assessed at ${moneyCents(equity.subjPsf)} per square foot. The median for ${equity.compCount} comparable properties of the same type nearby is ${moneyCents(equity.medPsf)}, in a range of ${moneyCents(equity.lowPsf)} to ${moneyCents(equity.highPsf)}.`,
+      `  My property is assessed at ${moneyCents(equity.subjPsf)} per square foot. The median for ${equity.compCount} comparable properties${
+        crossClass ? '' : ' of the same type'
+      } nearby is ${moneyCents(equity.medPsf)}, in a range of ${moneyCents(equity.lowPsf)} to ${moneyCents(equity.highPsf)}.`,
     )
+    if (crossClass) lines.push(`  ${crossClassNote(equity.criteria.landUseLabel)}`)
     lines.push(
       '  I offer this as supporting context for the valuation above rather than as a separate ground.',
     )
@@ -281,7 +353,9 @@ export function buildCaseSummary(input: CaseInput): string {
 
   lines.push('')
   lines.push(
-    `These figures come from public assessment records for fiscal year ${subject.fy}. I am paying my tax bill as assessed while this application is pending.`,
+    draft
+      ? `These figures come from public assessment records for fiscal year ${subject.fy}. The tax must be paid as billed, on time, to keep the right to appeal; filing does not pause the bill.`
+      : `These figures come from public assessment records for fiscal year ${subject.fy}. I am paying my tax bill as assessed while this application is pending.`,
   )
   lines.push('')
   lines.push('Signature: _______________________________   Date: ______________')

@@ -35,7 +35,11 @@ interface Local {
   byPid: Map<string, Property>
 }
 
-function widen(row: CompactRow, fy: number, luDesc: Record<string, string>): Property {
+/**
+ * One compact row as a `Property`. Exported so the server's dataset loader
+ * (server/registry/dataset.ts) builds records exactly as the app does.
+ */
+export function widen(row: CompactRow, fy: number, luDesc: Record<string, string>): Property {
   return {
     pid: row.p,
     addr: row.a,

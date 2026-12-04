@@ -22,10 +22,21 @@ export interface AssessmentResource {
   fiscalYear: number
 }
 
+/**
+ * How a call failed, so a caller that must report it honestly can tell a
+ * refusal (`http`, with its status) from a source it never reached.
+ */
+export type CkanFailure = 'unreachable' | 'timeout' | 'http' | 'response'
+
 export class CkanError extends Error {
-  constructor(message: string) {
+  readonly kind: CkanFailure
+  /** The HTTP status, for `http` failures. */
+  readonly status: number | null
+  constructor(message: string, kind: CkanFailure = 'response', status: number | null = null) {
     super(message)
     this.name = 'CkanError'
+    this.kind = kind
+    this.status = status
   }
 }
 
@@ -39,9 +50,14 @@ interface CkanEnvelope<T> {
 function withTimeout(signal: AbortSignal | undefined): {
   signal: AbortSignal
   done: () => void
+  timedOut: () => boolean
 } {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  let expired = false
+  const timer = setTimeout(() => {
+    expired = true
+    controller.abort()
+  }, TIMEOUT_MS)
   const onAbort = () => controller.abort(signal?.reason)
   if (signal) {
     if (signal.aborted) controller.abort(signal.reason)
@@ -53,6 +69,7 @@ function withTimeout(signal: AbortSignal | undefined): {
       clearTimeout(timer)
       signal?.removeEventListener('abort', onAbort)
     },
+    timedOut: () => expired,
   }
 }
 
@@ -73,6 +90,7 @@ async function callAction<T>(
     if (signal?.aborted) throw cause
     throw new CkanError(
       'Could not reach the City of Boston assessment records. Check your connection and try again.',
+      guard.timedOut() ? 'timeout' : 'unreachable',
     )
   } finally {
     guard.done()
@@ -81,6 +99,8 @@ async function callAction<T>(
   if (!response.ok) {
     throw new CkanError(
       `The City of Boston assessment records returned an error (HTTP ${response.status}).`,
+      'http',
+      response.status,
     )
   }
 
@@ -217,13 +237,25 @@ function writeCache(resource: AssessmentResource): void {
 /** In-flight de-duplication, so a burst of lookups discovers the table once. */
 let pending: Promise<AssessmentResource> | null = null
 
-async function discover(): Promise<AssessmentResource> {
-  const pkg = await callAction<{ resources?: PackageResource[] }>('package_show', { id: DATASET })
-
-  const candidates = (pkg.resources ?? [])
+/**
+ * Every queryable assessment table the city publishes, one entry per
+ * resource, with the fiscal year each is read as. Not cached: a caller that
+ * must establish which years exist (the agent tool registry) asks each time.
+ */
+export async function listAssessmentResources(signal?: AbortSignal): Promise<AssessmentResource[]> {
+  const pkg = await callAction<{ resources?: PackageResource[] }>(
+    'package_show',
+    { id: DATASET },
+    signal,
+  )
+  return (pkg.resources ?? [])
     .filter((resource) => resource.datastore_active)
     .map((resource) => ({ resourceId: resource.id, fiscalYear: fiscalYearOf(resource) }))
     .filter((entry): entry is AssessmentResource => entry.fiscalYear !== null)
+}
+
+async function discover(): Promise<AssessmentResource> {
+  const candidates = await listAssessmentResources()
 
   if (candidates.length === 0) {
     throw new CkanError(
@@ -298,10 +330,7 @@ export interface DatastoreQuery {
   offset?: number
 }
 
-export async function datastoreSearch(
-  query: DatastoreQuery,
-  signal?: AbortSignal,
-): Promise<DatastoreResult> {
+function searchParams(query: DatastoreQuery): Record<string, string> {
   const params: Record<string, string> = { resource_id: query.resourceId }
   if (query.q) params.q = query.q
   if (query.filters && Object.keys(query.filters).length > 0) {
@@ -310,13 +339,51 @@ export async function datastoreSearch(
   if (query.fields && query.fields.length > 0) params.fields = query.fields.join(',')
   if (query.limit !== undefined) params.limit = String(query.limit)
   if (query.offset !== undefined) params.offset = String(query.offset)
+  return params
+}
 
-  const result = await callAction<Partial<DatastoreResult>>('datastore_search', params, signal)
+export async function datastoreSearch(
+  query: DatastoreQuery,
+  signal?: AbortSignal,
+): Promise<DatastoreResult> {
+  const result = await callAction<Partial<DatastoreResult>>('datastore_search', searchParams(query), signal)
   return {
     total: result.total ?? 0,
     fields: result.fields ?? [],
     records: result.records ?? [],
   }
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/**
+ * As datastoreSearch, for a search whose emptiness will be read as an answer.
+ *
+ * datastoreSearch treats a missing `total` or `records` as an empty page,
+ * which is harmless for a search box but would let a malformed response prove
+ * that a parcel does not exist. Here the response must state, explicitly and
+ * consistently, what it holds: a result object; `records` an array of
+ * objects; `total` a non-negative whole number no smaller than the page; and
+ * `fields` an array of named columns. Anything else is a CkanError
+ * ('response'), never an empty result.
+ */
+export async function datastoreSearchStrict(
+  query: DatastoreQuery,
+  signal?: AbortSignal,
+): Promise<DatastoreResult> {
+  const result: unknown = await callAction<unknown>('datastore_search', searchParams(query), signal)
+  const malformed = (why: string) => new CkanError(`The datastore answered with a malformed result: ${why}.`)
+  if (!isPlainObject(result)) throw malformed('no result object')
+  const { total, records, fields } = result
+  if (!Array.isArray(records) || !records.every(isPlainObject)) throw malformed('records missing or not rows')
+  if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw malformed('total missing or invalid')
+  if (records.length > total) throw malformed('more records than the stated total')
+  if (query.limit !== undefined && records.length > query.limit) throw malformed('more records than were asked for')
+  if (!Array.isArray(fields) || !fields.every((f) => isPlainObject(f) && typeof f.id === 'string')) {
+    throw malformed('fields missing or invalid')
+  }
+  return { total, fields: fields as DatastoreField[], records: records as DatastoreRecord[] }
 }
 
 /** The datastore caps a single page; stay under it and page instead. */
