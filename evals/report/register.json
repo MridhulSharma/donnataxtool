@@ -1,0 +1,49 @@
+{
+  "updated": "2026-12-04",
+  "defects": [
+    {
+      "id": "D-07-1",
+      "severity": "serious",
+      "status": "open",
+      "area": "Assisted-mode transcript (B-03)",
+      "owner": "Mridhul",
+      "summary": "<ol role=\"log\"> replaces the list role, so its <li> items are list items outside a list (axe listitem)",
+      "foundBy": "C-07 axe check (allowance in assist.spec.ts)"
+    },
+    {
+      "id": "D-07-2",
+      "severity": "moderate",
+      "status": "open",
+      "area": "App.tsx and lib/router.ts",
+      "owner": "Mridhul",
+      "summary": "The skip link's #main is read by the hash router as a route, so on Assisted mode, About and Review it opens the step-by-step tool",
+      "foundBy": "C-07 expected failure in assist.spec.ts"
+    },
+    {
+      "id": "D-07-3",
+      "severity": "moderate",
+      "status": "open",
+      "area": "consoles/FindProperty.tsx",
+      "owner": "Mridhul",
+      "summary": "When the bundled records fail to load, a search never finishes, although the page says searching still works",
+      "foundBy": "C-07 expected failure in manual.spec.ts"
+    },
+    {
+      "id": "D-07-4",
+      "severity": "serious",
+      "status": "open",
+      "area": "consoles/Assessment.tsx, consoles/Estimate.tsx",
+      "owner": "Mridhul",
+      "summary": "A <p> hint inside a <dl> group, where only <dt> and <dd> are allowed (axe definition-list)",
+      "foundBy": "C-07 axe check (allowance in manual.spec.ts)"
+    }
+  ],
+  "limitations": [
+    "Assisted mode is tested against the B-02 synthetic mock backend until B-06 connects the live backend.",
+    "The agent harness replays recordings or runs a mock agent until A-07 exists; its cost and latency are not the real agent's.",
+    "Runtime limits (tool-call cap, correction attempts, investigation timeout, spend cap) are evaluated on mock runs; the enforcement tests are pending until A-06/A-07.",
+    "The C-03 code rule guard is a best-effort floor; meaning-level checks are the semantic provider's job (A-06).",
+    "Production session isolation and A-08 publication authorization are not tested; where tests say \"not published\" they use their own approximation.",
+    "No real homeowner data is used: fixtures, synthetic cases and public records only."
+  ]
+}
