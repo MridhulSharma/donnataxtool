@@ -400,9 +400,10 @@ describe('C-02: deadlines, timelines and fees are recomputed from src/lib', () =
     expect(reasonsFor(claim({ ...base, claimId: 'clm_test_feb', milestone: 'deemed-denial', date: '2027-05-01', countedFrom: 'filing-date' }), state)).toEqual(['invalid-date'])
   })
 
-  it('A-03: a petition deadline counted from a RECEIVED denial is never verified; the deemed-denial date still is', () => {
+  it('A-03: with a RECEIVED denial on the timeline, no appeal milestone is verified', () => {
     // G.L. c. 59, s. 65 counts from the date of the decision. Contract 0.2 records the day
-    // the denial was received, which can be later, so the derived date can be too late.
+    // the denial was received, which can be later, so the receipt-counted petition date can
+    // be too late, and the deemed-denial date presumes an inaction the notice contradicts.
     const t = evidence('ev_f11_timeline')
     const pid = (t.scope as Json).parcelId as string
     const bent = clone(t) as unknown as Json
@@ -413,8 +414,28 @@ describe('C-02: deadlines, timelines and fees are recomputed from src/lib', () =
     const store: TrustedEvidenceStore = { get: (id) => (id === 'ev_f11_timeline' ? (bent as unknown as Evidence) : STORE.get(id)) }
     const state = caseFor(pid, 2027, '2027-03-10')
     const base = { evidenceIds: ['ev_f11_timeline'], type: 'appeal-timeline', parcelId: pid, fiscalYear: 2027, timeZone: 'America/New_York' }
-    expect(reasonsFor(claim({ ...base, claimId: 'clm_test_rcvd', milestone: 'atb-petition-deadline', date: '2027-06-01', countedFrom: 'written-denial' }), state, store)).toContain('unsupported-conclusion')
-    expect(reasonsFor(claim({ ...base, claimId: 'clm_test_dd2', milestone: 'deemed-denial', date: data.deemedDeniedOn as string, countedFrom: 'filing-date' }), state, store)).toEqual([])
+    expect(reasonsFor(claim({ ...base, claimId: 'clm_test_rcvd', milestone: 'atb-petition-deadline', date: '2027-06-01', countedFrom: 'written-denial' }), state, store)).toEqual(['unsupported-conclusion'])
+    expect(reasonsFor(claim({ ...base, claimId: 'clm_test_dd2', milestone: 'deemed-denial', date: '2027-04-20', countedFrom: 'filing-date' }), state, store)).toEqual(['unsupported-conclusion'])
+  })
+
+  it('A-03: the petition date moves past a Sunday or legal holiday (G.L. c. 4, s. 9), and C-02 recomputes it', () => {
+    const t = evidence('ev_f11_timeline')
+    const pid = (t.scope as Json).parcelId as string
+    const bent = clone(t) as unknown as Json
+    const data = bent.data as Json
+    // Filed 2027-01-05: deemed denied 2027-04-05; three months later is Monday 2027-07-05,
+    // the observed Independence Day, so the last day is Tuesday 2027-07-06.
+    data.filedOn = '2027-01-05'
+    data.deemedDeniedOn = '2027-04-05'
+    data.atbPetitionBy = '2027-07-06'
+    const store: TrustedEvidenceStore = { get: (id) => (id === 'ev_f11_timeline' ? (bent as unknown as Evidence) : STORE.get(id)) }
+    const state = caseFor(pid, 2027, '2027-01-21')
+    const base = { evidenceIds: ['ev_f11_timeline'], type: 'appeal-timeline', parcelId: pid, fiscalYear: 2027, timeZone: 'America/New_York', milestone: 'atb-petition-deadline', countedFrom: 'deemed-denial' }
+    expect(reasonsFor(claim({ ...base, claimId: 'clm_test_jul6', date: '2027-07-06' }), state, store)).toEqual([])
+    // The unadjusted holiday is refused, in the claim and in the evidence.
+    expect(reasonsFor(claim({ ...base, claimId: 'clm_test_jul5', date: '2027-07-05' }), state, store)).toEqual(['invalid-date'])
+    data.atbPetitionBy = '2027-07-05'
+    expect(reasonsFor(claim({ ...base, claimId: 'clm_test_jul5b', date: '2027-07-05' }), state, store)).toEqual(['invalid-date'])
   })
 
   it('timeline evidence that disagrees with the law is caught, even if the claim copies it', () => {

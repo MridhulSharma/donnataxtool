@@ -279,15 +279,28 @@ describe('appealTimeline: from the filing date, never from the deadline', () => 
     expect(e.type === 'appeal-timeline' && e.data).toMatchObject({ writtenDenialOn: null, atbCountedFrom: 'deemed-denial' })
   })
 
-  it('A-03: a denial dated after the deemed denial does not restart the clock (G.L. c. 59, ss. 64-65)', async () => {
-    // Filed 2027-01-20, deemed denied 2027-04-20. A decision dated 2027-05-03 would put the
-    // petition deadline at 2027-08-03, after the true one, 2027-07-20.
+  it('A-03 round 2: a notice received after the deemed-denial date is kept, never dropped for an assumed inaction', async () => {
+    // Filed 2027-01-20 (deemed denied 2027-04-20 if the assessors did nothing). A notice
+    // RECEIVED 2027-05-03 may carry a decision dated, say, 2027-03-01, whose true petition
+    // deadline is 2027-06-01. Round 1 dropped the notice and published 2027-07-20.
     const s = session('2201042000', {
       ...current,
       asOf: '2027-05-10',
       homeownerStatements: [stm(1, '2201042000', 'filed-on', { date: '2027-01-20' }, '2027-01-21'), stm(2, '2201042000', 'written-denial-on', { date: '2027-05-03' }, '2027-05-05')],
     })
-    const e = principal(await s.exec('appealTimeline'))
-    expect(e.type === 'appeal-timeline' && e.data).toEqual({ status: 'computed', filedOn: '2027-01-20', deemedDeniedOn: '2027-04-20', writtenDenialOn: null, atbPetitionBy: '2027-07-20', atbCountedFrom: 'deemed-denial' })
+    const o = await s.exec('appealTimeline')
+    const e = principal(o)
+    // The contract's receipt-counted arithmetic: 2027-08-03 is a Tuesday, so no roll.
+    expect(e.type === 'appeal-timeline' && e.data).toEqual({ status: 'computed', filedOn: '2027-01-20', deemedDeniedOn: '2027-04-20', writtenDenialOn: '2027-05-03', atbPetitionBy: '2027-08-03', atbCountedFrom: 'written-denial' })
+    expect(o.issued.map((x) => x.type)).toEqual(['appeal-timeline', 'homeowner-statement', 'homeowner-statement'])
+    // Neither milestone can be verified from it.
+    const base = { evidenceIds: [e.evidenceId], type: 'appeal-timeline', parcelId: '2201042000', fiscalYear: 2027, timeZone: 'America/New_York' }
+    for (const c of [
+      { ...base, claimId: 'clm_tools0101', milestone: 'atb-petition-deadline', date: '2027-08-03', countedFrom: 'written-denial' },
+      { ...base, claimId: 'clm_tools0102', milestone: 'deemed-denial', date: '2027-04-20', countedFrom: 'filing-date' },
+    ]) {
+      const r = checkClaim(c as never, s.store(), s.state())
+      expect([r.verdict, r.reasons]).toEqual(['reject', ['unsupported-conclusion']])
+    }
   })
 })

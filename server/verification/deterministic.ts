@@ -43,7 +43,7 @@ import {
   type RejectionReason,
   type TrustedEvidenceStore,
 } from '../../shared/contracts'
-import { appealTimeline, filingDeadlineForFiscalYear, nextFilingDeadline, parseISO, toISO, type CalendarDay } from '../../src/lib/deadline'
+import { appealTimeline, filingDeadlineForFiscalYear, nextFilingDeadline, parseISO, reportedDenialArithmetic, toISO, type CalendarDay } from '../../src/lib/deadline'
 import { atbEntryFee, FILING_CUTOFF_HOUR_ET } from '../../src/lib/legal'
 
 export const VERIFIER_VERSION = 'c02-0.2.0'
@@ -295,24 +295,30 @@ export function checkClaim(claim: Claim, store: TrustedEvidenceStore, state: Cas
           reject('unsupported-conclusion')
           break
         }
-        // Recompute from the filing date (never from February 1) and compare.
+        // Recompute from the filing date (never from February 1) and compare,
+        // with the same core functions the registry used.
         const filedOn = day(t.filedOn)
-        const deniedOn = t.writtenDenialOn ? day(t.writtenDenialOn) : null
-        const law = filedOn ? appealTimeline({ filedOn, deniedOn }) : null
+        const reportedOn = t.writtenDenialOn ? day(t.writtenDenialOn) : null
+        let law: { deemedDeniedOn: string; atbPetitionBy: string; atbCountedFrom: string } | null = null
+        if (filedOn && reportedOn) {
+          const r = reportedDenialArithmetic(filedOn, reportedOn)
+          law = { deemedDeniedOn: toISO(r.deemedDeniedOn), atbPetitionBy: toISO(r.atbPetitionBy), atbCountedFrom: 'written-denial' }
+        } else if (filedOn && !t.writtenDenialOn) {
+          const c = appealTimeline({ filedOn })
+          if (c.deemedDeniedOn && c.atbPetitionBy && c.atbCountedFrom) {
+            law = { deemedDeniedOn: toISO(c.deemedDeniedOn), atbPetitionBy: toISO(c.atbPetitionBy), atbCountedFrom: c.atbCountedFrom }
+          }
+        }
         const lawful =
-          law !== null &&
-          law.deemedDeniedOn !== null &&
-          law.atbPetitionBy !== null &&
-          toISO(law.deemedDeniedOn) === t.deemedDeniedOn &&
-          toISO(law.atbPetitionBy) === t.atbPetitionBy &&
-          law.atbCountedFrom === t.atbCountedFrom
+          law !== null && law.deemedDeniedOn === t.deemedDeniedOn && law.atbPetitionBy === t.atbPetitionBy && law.atbCountedFrom === t.atbCountedFrom
         if (!lawful) reject('invalid-date')
-        // The appeal runs from the DATE OF THE DECISION (G.L. c. 59, s. 65), but
-        // contract 0.2 records a written denial as the day it was RECEIVED. A
-        // petition deadline counted from receipt can be later than the true one,
-        // so it is never verified (docs/A03_DEADLINES.md, dependency D-2). The
-        // deemed-denial date, which depends only on the filing date, still is.
-        if (claim.milestone === 'atb-petition-deadline' && t.atbCountedFrom === 'written-denial') reject('unsupported-conclusion')
+        // A reported written denial is the day a notice was RECEIVED (contract
+        // 0.2), while the appeal runs from the DATE OF THE DECISION (G.L. c. 59,
+        // s. 65), which may be earlier. With a notice on record neither milestone
+        // is established: the petition date counted from receipt can be later
+        // than the true one, and the deemed-denial date presumes an inaction the
+        // notice contradicts. Fail closed (docs/A03_DEADLINES.md, D-2).
+        if (t.writtenDenialOn !== null) reject('unsupported-conclusion')
         const want =
           claim.milestone === 'deemed-denial'
             ? { date: t.deemedDeniedOn, countedFrom: 'filing-date' }

@@ -5,16 +5,15 @@
 import type { Evidence } from '../../../shared/contracts'
 import {
   BOSTON_TZ,
-  addMonths,
   appealTimeline as appealTimelineCore,
   daysBetween,
   filingDeadlineForFiscalYear,
   nextFilingDeadline as nextFilingDeadlineCore,
   parseISO,
+  reportedDenialArithmetic,
   toISO,
   type CalendarDay,
 } from '../../../src/lib/deadline'
-import { ASSESSORS_MONTHS } from '../../../src/lib/legal'
 import { FILING_CUTOFF_HOUR_ET } from '../../../src/lib/legal'
 import type { AdapterOutput, CaseContext, ToolContext } from '../types'
 import { latestStatement, legalRef, statementEvidence } from './common'
@@ -109,17 +108,25 @@ export async function appealTimeline(ctx: ToolContext<'appealTimeline'>): Promis
     }
   }
   const denial = latestStatement(ctx, 'written-denial-on', parcelId)
-  // A denial dated after the deemed-denial date does not restart the appeal
-  // clock (deadline.ts): the deemed denial governs. Contract 0.2 cannot record a
-  // written denial that is not counted from (docs/LEVEL_DONNA_AUDIT.md C-1), so
-  // such a denial is left out and the timeline counts from the deemed denial,
-  // the earlier and operative date.
-  const deemed = toISO(addMonths(day(filed.value.date), ASSESSORS_MONTHS))
-  const usableDenial = denial && denial.value.date >= filed.value.date && denial.value.date <= ctx.asOf && denial.value.date <= deemed ? denial : null
+  // A reported denial is the day a notice was RECEIVED (contract 0.2). It is
+  // never dropped: a notice means the assessors acted, so neither the
+  // deemed-denial assumption of inaction nor a petition date counted from
+  // receipt is established. The timeline records the notice and the contract's
+  // receipt-counted arithmetic (reportedDenialArithmetic), and C-02 refuses
+  // every milestone claim on such a timeline (docs/A03_DEADLINES.md, D-2).
+  const usableDenial = denial && denial.value.date >= filed.value.date && denial.value.date <= ctx.asOf ? denial : null
+  const filedOn = day(filed.value.date)
 
-  // Never a fallback date: only the reported filing.
-  const t = appealTimelineCore({ filedOn: day(filed.value.date), deniedOn: usableDenial ? day(usableDenial.value.date) : null })
-  if (!t.filedOn || !t.deemedDeniedOn || !t.atbPetitionBy || !t.atbCountedFrom || t.projected) throw new Error('timeline was not computed from a filing date')
+  let dates: { deemedDeniedOn: string; writtenDenialOn: string | null; atbPetitionBy: string; atbCountedFrom: 'written-denial' | 'deemed-denial' }
+  if (usableDenial) {
+    const r = reportedDenialArithmetic(filedOn, day(usableDenial.value.date))
+    dates = { deemedDeniedOn: toISO(r.deemedDeniedOn), writtenDenialOn: usableDenial.value.date, atbPetitionBy: toISO(r.atbPetitionBy), atbCountedFrom: 'written-denial' }
+  } else {
+    // No notice reported: the deemed denial governs. Never a fallback date: only the reported filing.
+    const t = appealTimelineCore({ filedOn })
+    if (!t.filedOn || !t.deemedDeniedOn || !t.atbPetitionBy || t.atbCountedFrom !== 'deemed-denial' || t.projected) throw new Error('timeline was not computed from a filing date')
+    dates = { deemedDeniedOn: toISO(t.deemedDeniedOn), writtenDenialOn: null, atbPetitionBy: toISO(t.atbPetitionBy), atbCountedFrom: 'deemed-denial' }
+  }
 
   const statements = [statementEvidence(ctx, filed), ...(usableDenial ? [statementEvidence(ctx, usableDenial)] : [])]
   const timeline = {
@@ -127,14 +134,7 @@ export async function appealTimeline(ctx: ToolContext<'appealTimeline'>): Promis
     type: 'appeal-timeline',
     scope,
     provenance: provenance(statements.map((s) => s.evidenceId)),
-    data: {
-      status: 'computed',
-      filedOn: toISO(t.filedOn),
-      deemedDeniedOn: toISO(t.deemedDeniedOn),
-      writtenDenialOn: t.deniedOn ? toISO(t.deniedOn) : null,
-      atbPetitionBy: toISO(t.atbPetitionBy),
-      atbCountedFrom: t.atbCountedFrom,
-    },
+    data: { status: 'computed', filedOn: filed.value.date, ...dates },
   } as Evidence
   const evidence = [timeline, ...statements]
   return { result: { status: 'success', evidence: evidence as never }, evidence }
