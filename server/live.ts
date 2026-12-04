@@ -4,6 +4,19 @@ import { parseEnv } from 'node:util'
 import { createDemoApplication } from './bootstrap'
 import { anthropicTransport, loadApiKey, loadProviderConfig, openRouterTransport, verifyOpenRouterCatalogue, type ProviderObservation } from './provider'
 
+/** Explicit OpenRouter command defaults; each model can still be configured independently. */
+export function openRouterDemoEnvironment(env: Readonly<Record<string, string | undefined>>) {
+  if (env.DONNA_AGENT_PROVIDER && env.DONNA_AGENT_PROVIDER !== 'openrouter') throw new Error('Conflicting explicit provider')
+  return { ...env, DONNA_AGENT_PROVIDER: 'openrouter',
+    DONNA_AGENT_GENERATION_MODEL: env.DONNA_AGENT_GENERATION_MODEL ?? 'anthropic/claude-sonnet-5.5',
+    DONNA_AGENT_CRITIC_MODEL: env.DONNA_AGENT_CRITIC_MODEL ?? 'anthropic/claude-sonnet-5.5',
+    DONNA_AGENT_PRICING_VERSION: env.DONNA_AGENT_PRICING_VERSION ?? 'openrouter-2026-12-04',
+    DONNA_AGENT_SESSION_MAX_USD_MICROS: env.DONNA_AGENT_SESSION_MAX_USD_MICROS ?? '1000000',
+    DONNA_AGENT_MAX_INPUT_TOKENS: env.DONNA_AGENT_MAX_INPUT_TOKENS ?? '60000',
+    DONNA_AGENT_MAX_OUTPUT_TOKENS: env.DONNA_AGENT_MAX_OUTPUT_TOKENS ?? '4000',
+    DONNA_AGENT_EFFORT: env.DONNA_AGENT_EFFORT ?? 'low' }
+}
+
 export function liveConfiguration(env: Readonly<Record<string, string | undefined>>) {
   if (env.NODE_ENV === 'production') throw new Error('Local demo only')
   if (env.DONNA_AGENT_PROVIDER !== 'openrouter' && env.DONNA_AGENT_PROVIDER !== 'anthropic') throw new Error('Explicit provider required')

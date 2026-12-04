@@ -18,6 +18,7 @@
     "eval:agent": "vite-node evals/harness/run.ts --",
     "dev:agent:demo": "node --import tsx server/main.ts --synthetic-demo",
     "dev:agent:live": "node --import tsx server/main.ts --live-synthetic-demo",
+    "dev:agent:openrouter": "node --import tsx server/main.ts --openrouter-synthetic-demo",
     "eval:agent:live": "node --import tsx server/live-evaluation.ts",
     "benchmark:valuation": "node --import tsx evals/valuation/run.ts"
   },

@@ -47,7 +47,7 @@ export async function evaluateLiveBatch(argv: string[]) {
     const server = await app.start(0), address = server.address()
     if (!address || typeof address === 'string') throw new Error('No local listener')
     const url = `http://127.0.0.1:${address.port}/api/agent`, attemptId = randomUUID()
-    const report: { attemptId: string; before: typeof before; scenarios: unknown[]; after?: typeof before; batchSpentUsd?: number } = { attemptId, before, scenarios: [] }
+    const report: { attemptId: string; before: typeof before; scenarios: unknown[]; after?: typeof before; batchSpentUsd?: number; providerReportedCostUsd?: number; observedKeyDeltaUsd?: number; keyAccountingPending?: boolean } = { attemptId, before, scenarios: [] }
     try {
       for (const [parcelId, expected] of [['9900010101', 'above-range'], ['9900010102', 'within-range'], ['9900020101', 'insufficient-evidence']] as const) {
         const events: AgentEvent[] = [], begun = performance.now(), startCall = observation.length
@@ -90,7 +90,15 @@ export async function evaluateLiveBatch(argv: string[]) {
       }
     } finally {
       server.closeAllConnections(); await new Promise<void>(r => server.close(() => r()))
-      report.after = await readOpenRouterKeyStatus(key); report.batchSpentUsd = report.after.usageUsd - baseline.usageUsd
+      report.after = await readOpenRouterKeyStatus(key)
+      const completed = [...ends, ...observation.filter(e => e.phase === 'completed')]
+      report.providerReportedCostUsd = completed.reduce((n, e) => {
+        if (typeof e.costUsd !== 'number' || !Number.isFinite(e.costUsd) || e.costUsd < 0) throw new Error('Missing billed cost')
+        return n + e.costUsd
+      }, 0)
+      report.observedKeyDeltaUsd = report.after.usageUsd - baseline.usageUsd
+      report.batchSpentUsd = Math.max(report.providerReportedCostUsd, report.observedKeyDeltaUsd)
+      report.keyAccountingPending = Math.abs(report.providerReportedCostUsd - report.observedKeyDeltaUsd) > .000001
       await writeFile(resolve(dir, `attempt-${attemptId}.json`), JSON.stringify(report, null, 2) + '\n', { mode: 0o600 })
       await appendFile(resolve(dir, 'attempts.jsonl'), JSON.stringify({ attemptId, scenarios: report.scenarios.length, before: report.before, after: report.after }) + '\n', { mode: 0o600 })
     }

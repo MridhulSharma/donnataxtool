@@ -1,17 +1,19 @@
 /** Local synthetic runtime: offline by default, live only with an explicit flag/provider. */
 import { createDemoApplication } from './bootstrap'
 import { createOfflineDemoTransport, offlineDemoConfig } from './demo/offline-transport'
-import { createLiveDemoApplication } from './live'
+import { createLiveDemoApplication, openRouterDemoEnvironment } from './live'
 
 async function main() {
   const flag = process.argv.slice(2).join(' ')
-  if (flag !== '--synthetic-demo' && flag !== '--live-synthetic-demo') throw new Error('Explicit demo mode required')
-  const live = flag === '--live-synthetic-demo'
-  const app = live ? (await createLiveDemoApplication(process.env)).app
+  if (flag !== '--synthetic-demo' && flag !== '--live-synthetic-demo' && flag !== '--openrouter-synthetic-demo') throw new Error('Explicit demo mode required')
+  const live = flag !== '--synthetic-demo'
+  const liveApp = live ? await createLiveDemoApplication(flag === '--openrouter-synthetic-demo' ? openRouterDemoEnvironment(process.env) : process.env) : null
+  const app = liveApp ? liveApp.app
     : createDemoApplication({ mode: 'synthetic-demo', config: offlineDemoConfig(), transport: createOfflineDemoTransport() })
   const port = process.env.DONNA_AGENT_PORT === undefined ? 5174 : Number(process.env.DONNA_AGENT_PORT)
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid local port')
   const server = await app.start(port)
+  if (liveApp) console.log(`Provider ${liveApp.config.provider}; generation ${liveApp.config.generationModel}; critic ${liveApp.config.criticModel}; session cap $${liveApp.config.sessionMaxUsdMicros / 1000000}.`)
   console.log(`${live ? 'Live-model' : 'Offline'} synthetic agent listening at http://127.0.0.1:${port}/api/agent. Public deployment is disabled.`)
   const close = () => { server.close(); server.closeIdleConnections() }
   process.once('SIGINT', close); process.once('SIGTERM', close)

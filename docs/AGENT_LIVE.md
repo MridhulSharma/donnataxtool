@@ -5,6 +5,17 @@ is explicitly live: it uses the same registry, investigation loop, verifiers and
 publication coordinator. Production mode is refused and only loopback is bound.
 Real records and homeowner prose remain prohibited. Public assisted mode stays off.
 
+## Quick start
+
+```sh
+DONNA_OPENROUTER_ENV_FILE="$HOME/live-tracker/.env" npm run dev:agent:openrouter
+# Separate terminal: npm run dev
+```
+
+The command explicitly selects OpenRouter and supplies the conservative configuration
+below; existing generation/critic overrides remain independent. The credential path
+is explicit and contains no key. No file is copied. A conflicting provider is refused.
+
 ## Configuration
 
 Use Node >=22.5 and `npm ci`. These are server-only variables, never `VITE_` secrets:
@@ -103,3 +114,10 @@ Offline SDK-boundary and composed-runtime tests cover tool/results, structured
 critic output, malformed data, actual billed-cost settlement, routing, cancellation,
 provider errors, budget exhaustion, persistent batch authorization and privacy.
 Live results must be recorded separately; offline passes are not live acceptance.
+
+## Accepted live smoke
+
+See AGENT_LIVE_RESULTS.md for the actual paid results, all failed attempts, tokens,
+cost reconciliation and final validation. No further paid tests are needed to start
+the local demonstration. Future use still consumes credits; the live command is not
+the offline demo command.

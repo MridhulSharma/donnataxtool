@@ -1,0 +1,119 @@
+{
+  "generationModel": "anthropic/claude-sonnet-5.5",
+  "criticModel": "anthropic/claude-sonnet-5.5",
+  "approvedBatchUsd": 5,
+  "initialKeyUsageUsd": "0.1982868",
+  "investigations": [
+    {
+      "attemptId": "4b433d49-07cb-4e20-8f95-9dc3db69a1c4",
+      "parcelId": "9900010101",
+      "passed": false,
+      "inputTokens": 45434,
+      "outputTokens": 745,
+      "costUsd": "0.098318",
+      "latencySeconds": 11.826424500000002,
+      "paidCalls": 4,
+      "terminal": "investigation-failed",
+      "verification": null
+    },
+    {
+      "attemptId": "e58e5e40-3ad0-4d6a-9d4e-63871570b5f0",
+      "parcelId": "9900010101",
+      "passed": false,
+      "inputTokens": 45370,
+      "outputTokens": 523,
+      "costUsd": "0.095970",
+      "latencySeconds": 8.507225209,
+      "paidCalls": 4,
+      "terminal": "investigation-failed",
+      "verification": null
+    },
+    {
+      "attemptId": "71a14109-9bf3-43a3-9f5c-7c23ebab2f6f",
+      "parcelId": "9900010101",
+      "passed": true,
+      "inputTokens": 28423,
+      "outputTokens": 392,
+      "costUsd": "0.060766",
+      "latencySeconds": 6.248064082999999,
+      "paidCalls": 3,
+      "terminal": "verified-result",
+      "verification": {
+        "deterministic": "pass",
+        "semantic": "pass",
+        "publication": true,
+        "claimTypes": [
+          "assessment-position",
+          "assessed-value"
+        ]
+      }
+    },
+    {
+      "attemptId": "71a14109-9bf3-43a3-9f5c-7c23ebab2f6f",
+      "parcelId": "9900010102",
+      "passed": true,
+      "inputTokens": 28291,
+      "outputTokens": 400,
+      "costUsd": "0.060582",
+      "latencySeconds": 5.7828722919999995,
+      "paidCalls": 3,
+      "terminal": "verified-result",
+      "verification": {
+        "deterministic": "pass",
+        "semantic": "pass",
+        "publication": true,
+        "claimTypes": [
+          "assessment-position",
+          "assessed-value"
+        ]
+      }
+    },
+    {
+      "attemptId": "71a14109-9bf3-43a3-9f5c-7c23ebab2f6f",
+      "parcelId": "9900020101",
+      "passed": true,
+      "inputTokens": 25565,
+      "outputTokens": 385,
+      "costUsd": "0.054980",
+      "latencySeconds": 6.96986275,
+      "paidCalls": 3,
+      "terminal": "verified-result",
+      "verification": {
+        "deterministic": "pass",
+        "semantic": "pass",
+        "publication": true,
+        "claimTypes": [
+          "insufficient-evidence",
+          "assessed-value"
+        ]
+      }
+    }
+  ],
+  "paidCalls": 17,
+  "inputTokens": 173083,
+  "outputTokens": 2445,
+  "providerReportedTotalUsd": "0.370616",
+  "projectedRemainingUsd": "49.4310972",
+  "keyMetadataMayLag": true,
+  "keyStatusAfter": {
+    "limit": 50,
+    "limit_remaining": 49.431097199999996,
+    "usage": 0.5689028,
+    "usage_daily": 0.370616,
+    "usage_weekly": 0.370616,
+    "usage_monthly": 0.370616,
+    "limit_reset": null,
+    "expires_at": "2026-12-19T04:59:59.000Z"
+  },
+  "keyAccountingPending": false,
+  "liveEvaluatedCommits": [
+    "1dd4515f749c3ab588e069e71eef52a8562db248",
+    "006b2dc256d65539a56d3f8b90f6a99e88d8eeb3",
+    "13ed6b8540cb51fddada6c6b5069bb0b24f67dce"
+  ],
+  "artifactSha256": {
+    "attempt-4b433d49-07cb-4e20-8f95-9dc3db69a1c4.json": "f9b46a77e7d53544517b958a7d8adc1e84c8889063a999fc960623cb4f79fd4c",
+    "attempt-71a14109-9bf3-43a3-9f5c-7c23ebab2f6f.json": "4ae25735ce35d1da089e083ab8e915c5186254fd8bf39eb541904b6554d172b6",
+    "attempt-e58e5e40-3ad0-4d6a-9d4e-63871570b5f0.json": "b4a128bb9a91f7f8c10aef72803d70e557339f3c156bf4d182ab27e4bd634740"
+  }
+}
