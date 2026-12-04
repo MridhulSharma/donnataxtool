@@ -1,6 +1,6 @@
 /**
- * Massachusetts legal holidays, and the day a municipal payment due date
- * rolls to when it falls on a closed day.
+ * Massachusetts legal holidays, and the day a deadline rolls to when it falls
+ * on one.
  *
  * Source: G.L. c. 4, s. 7, clause Eighteenth (checked 2026-12-04).
  *   https://malegislature.gov/Laws/GeneralLaws/PartI/TitleI/Chapter4/Section7
@@ -10,14 +10,17 @@
  * the third Monday in January, February and April; the last Monday in May;
  * the first Monday in September; the second Monday in October; and
  * Thanksgiving Day. A fixed-date holiday that falls on a SATURDAY is not moved
- * by the statute, and it is a closed day anyway.
+ * by the statute: the Saturday itself is the legal holiday.
  *
- * Evacuation Day (March 17) and Bunker Hill Day (June 17) are legal holidays
- * in Suffolk County only, but the same clause requires state and municipal
- * offices in Suffolk County to be "open for business and appropriately
- * staffed" on them. Boston City Hall is therefore open, and a due date on
- * either day does NOT roll. Rolling on them would show a later date than the
- * true one, which is the unsafe direction.
+ * SUFFOLK COUNTY. "'Legal holiday' shall also include, with respect to Suffolk
+ * county only, Evacuation Day, on March seventeenth, and Bunker Hill Day, on
+ * June seventeenth, or the day following when said days occur on Sunday;
+ * provided, however, that all state and municipal agencies ... located in
+ * Suffolk county shall be open for business". The proviso keeps offices open;
+ * it does not take away the days' status as legal holidays. A deadline rule
+ * that rolls for a "legal holiday" therefore rolls for them in Suffolk County,
+ * which is where Boston's Board of Assessors sits (see `bostonClosedReason`).
+ * (A-03 round 1 wrongly treated them as ordinary days.)
  *
  * Thanksgiving Day is named without a date. It is set by proclamation; this
  * file uses the fourth Thursday in November, the date proclaimed in every
@@ -80,10 +83,7 @@ export function massachusettsLegalHolidays(year: number): LegalHoliday[] {
   return list.sort((a, b) => a.date.month - b.date.month || a.date.day - b.date.day)
 }
 
-/**
- * Suffolk County's two extra legal holidays. Listed so that tests and
- * documentation can show they are deliberately NOT treated as closed days.
- */
+/** Suffolk County's two additional legal holidays (Sunday dates move to Monday). */
 export function suffolkOnlyHolidays(year: number): LegalHoliday[] {
   return [
     { name: 'Evacuation Day', date: fixed(year, 3, 17) },
@@ -93,15 +93,57 @@ export function suffolkOnlyHolidays(year: number): LegalHoliday[] {
 
 const same = (a: CalendarDay, b: CalendarDay) => a.year === b.year && a.month === b.month && a.day === b.day
 
-/** The statewide legal holiday on this day, if there is one. */
-export function legalHolidayOn(d: CalendarDay): LegalHoliday | null {
-  return massachusettsLegalHolidays(d.year).find((h) => same(h.date, d)) ?? null
+/** Where a holiday must be observed: statewide only, or in Suffolk County (Boston). */
+export type HolidayPlace = 'statewide' | 'suffolk'
+
+/** The legal holiday on this day, if there is one, for the given place. */
+export function legalHolidayOn(d: CalendarDay, place: HolidayPlace = 'statewide'): LegalHoliday | null {
+  const list = place === 'suffolk' ? [...massachusettsLegalHolidays(d.year), ...suffolkOnlyHolidays(d.year)] : massachusettsLegalHolidays(d.year)
+  return list.find((h) => same(h.date, d)) ?? null
 }
 
-/** Why a day is closed for the purpose of a municipal payment deadline, or null when it is open. */
-export function closedReason(d: CalendarDay): 'saturday' | 'sunday' | 'legal-holiday' | null {
+export type ClosedReason = 'saturday' | 'sunday' | 'legal-holiday'
+
+/**
+ * Why a day does not count as the last day for a BOSTON property-tax payment,
+ * and so for the abatement deadline tied to it, or null when it does.
+ *
+ * G.L. c. 59, s. 57C: a last day that "occurs on a Saturday, Sunday or legal
+ * holiday" moves to "the next day on which a municipal office is open". The
+ * assessors are in Suffolk County, so Suffolk's legal holidays count.
+ */
+export function bostonClosedReason(d: CalendarDay): ClosedReason | null {
   const dow = weekday(d.year, d.month, d.day)
   if (dow === 6) return 'saturday'
   if (dow === 0) return 'sunday'
-  return legalHolidayOn(d) ? 'legal-holiday' : null
+  return legalHolidayOn(d, 'suffolk') ? 'legal-holiday' : null
+}
+
+
+/**
+ * Why the last day of the Appellate Tax Board petition period moves, or null
+ * when it does not. Deliberately NOT the s. 57C rule.
+ *
+ * The three months are set by statute (G.L. c. 59, s. 65), so G.L. c. 4, s. 9
+ * governs: an act whose last day "falls on Sunday or a legal holiday" may be
+ * performed "on the next succeeding business day". It names no Saturday.
+ * 831 CMR 1.36 also rolls a Saturday, but only for periods "prescribed or
+ * allowed by these Rules", which this period is not. A plain Saturday
+ * therefore does not move the date (the earlier, conservative reading; a USPS
+ * postmark that Saturday is timely under 831 CMR 1.11). A statewide legal
+ * holiday that falls on a Saturday does move it.
+ *
+ * Suffolk-only holidays are not applied: whether the Board's Boston location
+ * makes them count for a statewide tribunal is unresolved, so the earlier
+ * date is kept (docs/A03_DEADLINES.md).
+ */
+export function atbRollReason(d: CalendarDay): Exclude<ClosedReason, 'saturday'> | null {
+  if (weekday(d.year, d.month, d.day) === 0) return 'sunday'
+  return legalHolidayOn(d, 'statewide') ? 'legal-holiday' : null
+}
+
+/** True when the day is a business day for c. 4, s. 9: not a weekend, not a statewide legal holiday. */
+export function isStatewideBusinessDay(d: CalendarDay): boolean {
+  const dow = weekday(d.year, d.month, d.day)
+  return dow !== 0 && dow !== 6 && !legalHolidayOn(d, 'statewide')
 }

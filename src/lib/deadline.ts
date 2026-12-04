@@ -29,7 +29,7 @@
  *      decision dated after the deemed-denial date does not restart it.
  */
 import { useEffect, useState } from 'react'
-import { closedReason } from './holidays'
+import { atbRollReason, bostonClosedReason, isStatewideBusinessDay, type ClosedReason } from './holidays'
 import {
   ACTUAL_BILL_FIRST_INSTALLMENT,
   ACTUAL_BILL_MAIL_BY,
@@ -125,27 +125,44 @@ export function isFiscalYear(fy: unknown): fy is number {
 }
 
 /**
- * The next day a municipal office is open, counting `d` itself: Saturdays,
- * Sundays and Massachusetts legal holidays roll forward (G.L. c. 59, s. 57C;
- * holidays.ts). Emergency closures cannot be known and are not assumed.
+ * The next day a Boston municipal office is open, counting `d` itself:
+ * Saturdays, Sundays and legal holidays, Suffolk County's included, roll
+ * forward (G.L. c. 59, s. 57C; holidays.ts). This is the rule for the
+ * property-tax payment day and so for the abatement filing deadline. It is NOT
+ * the rule for the Appellate Tax Board petition (`rollAtbPetitionDay`).
+ * Emergency closures cannot be known and are not assumed.
  */
 export function rollToBusinessDay(d: CalendarDay): CalendarDay {
   let out = d
   // At most a weekend plus a Monday holiday; the bound only guards a bad table.
-  for (let i = 0; i < 7 && closedReason(out) !== null; i++) out = addDays(out, 1)
+  for (let i = 0; i < 7 && bostonClosedReason(out) !== null; i++) out = addDays(out, 1)
   return out
 }
 
 /** What each skipped day was, when rollToBusinessDay moved a date. */
-export function rollReasons(d: CalendarDay): ('saturday' | 'sunday' | 'legal-holiday')[] {
-  const out: ('saturday' | 'sunday' | 'legal-holiday')[] = []
+export function rollReasons(d: CalendarDay): ClosedReason[] {
+  const out: ClosedReason[] = []
   let day = d
   for (let i = 0; i < 7; i++) {
-    const why = closedReason(day)
+    const why = bostonClosedReason(day)
     if (why === null) break
     out.push(why)
     day = addDays(day, 1)
   }
+  return out
+}
+
+/**
+ * The last day to petition the Appellate Tax Board, given the unadjusted end
+ * of the three months (G.L. c. 4, s. 9; holidays.ts `atbRollReason`). A last
+ * day on a Sunday or a statewide legal holiday moves to the next business day:
+ * the next day that is not a Saturday, Sunday or statewide legal holiday. A
+ * last day on an ordinary Saturday does not move.
+ */
+export function rollAtbPetitionDay(d: CalendarDay): CalendarDay {
+  if (atbRollReason(d) === null) return d
+  let out = addDays(d, 1)
+  for (let i = 0; i < 7 && !isStatewideBusinessDay(out); i++) out = addDays(out, 1)
   return out
 }
 
@@ -465,9 +482,12 @@ export interface AppealTimeline {
   inconsistent: boolean
   /**
    * Last day to petition the Appellate Tax Board: three months from the
-   * denial, actual or deemed. Null until there is a filing date to count from.
+   * denial, actual or deemed, moved past a Sunday or legal holiday
+   * (`rollAtbPetitionDay`). Null until there is a filing date to count from.
    */
   atbPetitionBy: CalendarDay | null
+  /** The end of the three months before any Sunday or holiday adjustment. */
+  atbPetitionNominal: CalendarDay | null
   /** Which of the two denials the ATB date was counted from. */
   atbCountedFrom: 'written-denial' | 'deemed-denial' | null
   /** True while the dates are hypothetical because nothing has been filed. */
@@ -497,6 +517,7 @@ export function appealTimeline(input: {
     deemedDeniedOn: null,
     deniedOn,
     atbPetitionBy: null,
+    atbPetitionNominal: null,
     atbCountedFrom: null,
     projected: input.filedOn === null || input.filedOn === undefined,
     decisionAfterDeemedDenial: false,
@@ -515,7 +536,8 @@ export function appealTimeline(input: {
   // A decision dated after the deemed denial does not restart the clock.
   const decisionAfterDeemedDenial = deniedOn !== null && isBefore(deemedDeniedOn, deniedOn)
   const fromDecision = deniedOn !== null && !decisionAfterDeemedDenial
-  const atbPetitionBy = addMonths(fromDecision ? deniedOn : deemedDeniedOn, ATB_MONTHS)
+  const atbPetitionNominal = addMonths(fromDecision ? deniedOn : deemedDeniedOn, ATB_MONTHS)
+  const atbPetitionBy = rollAtbPetitionDay(atbPetitionNominal)
 
   return {
     filedOn,
@@ -523,10 +545,34 @@ export function appealTimeline(input: {
     deemedDeniedOn,
     deniedOn,
     atbPetitionBy,
+    atbPetitionNominal,
     atbCountedFrom: fromDecision ? 'written-denial' : 'deemed-denial',
     projected: input.filedOn === null || input.filedOn === undefined,
     decisionAfterDeemedDenial,
     inconsistent: false,
+  }
+}
+
+/**
+ * The arithmetic contract 0.2 attaches to a homeowner-REPORTED written denial
+ * (`written-denial-on`, the day a denial was RECEIVED): the deemed-denial date
+ * from the filing, and the petition date counted from the reported day.
+ *
+ * The petition date here is NOT the legal deadline. The appeal runs from the
+ * date of the decision (s. 65), which can be earlier than the day the notice
+ * arrived, so a date counted from receipt can be later than the true one. It
+ * exists only so that the agent's evidence and the C-02 verifier compute the
+ * same thing; C-02 never verifies a claim built on it (docs/A03_DEADLINES.md).
+ */
+export function reportedDenialArithmetic(filedOn: CalendarDay, reportedOn: CalendarDay): {
+  deemedDeniedOn: CalendarDay
+  atbPetitionBy: CalendarDay
+} {
+  assertDay(filedOn, 'filing date')
+  assertDay(reportedOn, 'reported denial date')
+  return {
+    deemedDeniedOn: addMonths(filedOn, ASSESSORS_MONTHS),
+    atbPetitionBy: rollAtbPetitionDay(addMonths(reportedOn, ATB_MONTHS)),
   }
 }
 

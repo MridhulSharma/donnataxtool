@@ -19,6 +19,7 @@ import {
   isCalendarDay,
   nextFilingDeadline,
   parseISO,
+  rollAtbPetitionDay,
   rollToBusinessDay,
   todayInBoston,
   toISO,
@@ -26,7 +27,7 @@ import {
   type CalendarDay,
   type FiscalYearDeadline,
 } from '../deadline'
-import { closedReason, legalHolidayOn, massachusettsLegalHolidays, suffolkOnlyHolidays } from '../holidays'
+import { atbRollReason, bostonClosedReason, legalHolidayOn, massachusettsLegalHolidays, suffolkOnlyHolidays } from '../holidays'
 
 const d = (iso: string): CalendarDay => {
   const parsed = parseISO(iso)
@@ -65,10 +66,18 @@ describe('G.L. c. 4, s. 7 cl. 18: Massachusetts legal holidays', () => {
     expect(legalHolidayOn(d('2022-06-19'))).toBeNull()
   })
 
-  it('does not close for the Suffolk-only days: offices there must be open', () => {
+  it('keeps the Suffolk-only days as legal holidays in Boston: the open-office proviso does not remove the status', () => {
+    // c. 4, s. 7 cl. 18: "'Legal holiday' shall also include, with respect to Suffolk county
+    // only, Evacuation Day ... and Bunker Hill Day ...; provided, however, that ... offices
+    // located in Suffolk county shall be open for business". A-03 round 2 correction.
     expect(suffolkOnlyHolidays(2027).map((h) => toISO(h.date))).toEqual(['2027-03-17', '2027-06-17'])
-    expect(closedReason(d('2027-03-17'))).toBeNull() // a Wednesday
-    expect(closedReason(d('2027-06-17'))).toBeNull() // a Thursday
+    expect(bostonClosedReason(d('2027-03-17'))).toBe('legal-holiday') // a Wednesday
+    expect(bostonClosedReason(d('2027-06-17'))).toBe('legal-holiday') // a Thursday
+    expect(legalHolidayOn(d('2027-06-17'), 'suffolk')?.name).toBe('Bunker Hill Day')
+    expect(legalHolidayOn(d('2027-06-17'), 'statewide')).toBeNull()
+    // On a Sunday they move to Monday: Bunker Hill Day 2029 is Sunday June 17.
+    expect(weekdayOf(d('2029-06-17'))).toBe(0)
+    expect(bostonClosedReason(d('2029-06-18'))).toBe('legal-holiday')
   })
 
   it('never falls on February 1-3 or May 1-3, so the February 1 and May 1 rules only ever roll for weekends', () => {
@@ -149,8 +158,10 @@ describe('s. 57C: an actual bill mailed after December 31', () => {
     expect(toISO(byMailing(2022, '2022-05-21').date)).toBe('2022-06-21')
   })
 
-  it('does not roll for Bunker Hill Day: City Hall is open', () => {
-    expect(toISO(byMailing(2027, '2027-05-18').date)).toBe('2027-06-17')
+  it('rolls past Bunker Hill Day, a Suffolk County legal holiday (s. 57C)', () => {
+    // 2027-05-18 + 30 = Thursday June 17, Bunker Hill Day → Friday June 18.
+    const x = byMailing(2027, '2027-05-18')
+    expect([toISO(x.nominal), toISO(x.date), x.rolledPast]).toEqual(['2027-06-17', '2027-06-18', ['legal-holiday']])
   })
 
   it('counts days across a leap February correctly', () => {
@@ -257,12 +268,13 @@ describe('what follows the filing: G.L. c. 59, ss. 63-65', () => {
   })
 
   it('a decision dated after the deemed denial does not restart the clock', () => {
+    // Counted from 2027-04-05: Monday 2027-07-05 is the observed Independence Day → 07-06.
     const t = appealTimeline({ filedOn: filed, deniedOn: d('2027-04-20') })
-    expect([iso(t.deemedDeniedOn), iso(t.atbPetitionBy), t.atbCountedFrom, t.decisionAfterDeemedDenial]).toEqual(['2027-04-05', '2027-07-05', 'deemed-denial', true])
+    expect([iso(t.deemedDeniedOn), iso(t.atbPetitionBy), t.atbCountedFrom, t.decisionAfterDeemedDenial]).toEqual(['2027-04-05', '2027-07-06', 'deemed-denial', true])
   })
 
   it('a decision on the deemed-denial day itself gives the same date either way', () => {
-    expect(iso(appealTimeline({ filedOn: filed, deniedOn: d('2027-04-05') }).atbPetitionBy)).toBe('2027-07-05')
+    expect(iso(appealTimeline({ filedOn: filed, deniedOn: d('2027-04-05') }).atbPetitionBy)).toBe('2027-07-06')
   })
 
   it('withholds the appeal date when the decision precedes the filing, but keeps the filing’s own date', () => {
@@ -273,6 +285,57 @@ describe('what follows the filing: G.L. c. 59, ss. 63-65', () => {
   it('clamps three months to a short February, in leap and common years', () => {
     expect(iso(appealTimeline({ filedOn: d('2027-11-30') }).deemedDeniedOn)).toBe('2028-02-29')
     expect(iso(appealTimeline({ filedOn: d('2026-11-30') }).deemedDeniedOn)).toBe('2027-02-28')
+  })
+})
+
+describe('the Appellate Tax Board petition day: G.L. c. 4, s. 9, not the s. 57C rule', () => {
+  // 831 CMR 1.36 rolls Saturdays too, but only for periods "prescribed or allowed by these
+  // Rules"; the three months are prescribed by G.L. c. 59, s. 65. Section 9 names only a
+  // Sunday or a legal holiday, and moves the act to the next business day.
+  const atb = (filed: string, decided?: string) => appealTimeline({ filedOn: d(filed), deniedOn: decided ? d(decided) : null })
+
+  it('a Sunday last day moves to Monday: decision 2026-08-29 → Sunday 2026-11-29 → 2026-11-30', () => {
+    const t = atb('2026-07-15', '2026-08-29')
+    expect([iso(t.atbPetitionNominal), iso(t.atbPetitionBy)]).toEqual(['2026-11-29', '2026-11-30'])
+  })
+
+  it('an observed holiday moves it: Monday 2027-07-05 (Independence Day observed) → 2027-07-06', () => {
+    expect(iso(atb('2027-01-05').atbPetitionBy)).toBe('2027-07-06')
+  })
+
+  it('an ordinary Saturday does NOT move it (the earlier reading; a USPS postmark that day is timely)', () => {
+    // Filed 2027-02-01 (deemed denied 2027-05-01); decision 2027-04-10 → Saturday 2027-07-10.
+    expect(weekdayOf(d('2027-07-10'))).toBe(6)
+    expect(iso(atb('2027-02-01', '2027-04-10').atbPetitionBy)).toBe('2027-07-10')
+    expect(atbRollReason(d('2027-07-10'))).toBeNull()
+  })
+
+  it('a statewide holiday on a Saturday moves it past the weekend: Saturday Juneteenth 2027 → Monday 06-21', () => {
+    // Decision 2027-03-19 → Saturday 2027-06-19, Juneteenth.
+    expect(atbRollReason(d('2027-06-19'))).toBe('legal-holiday')
+    expect(iso(atb('2027-01-05', '2027-03-19').atbPetitionBy)).toBe('2027-06-21')
+  })
+
+  it('consecutive closed days: Sunday 2027-05-30 then Memorial Day → Tuesday 2027-06-01', () => {
+    expect(iso(rollAtbPetitionDay(d('2027-05-30')))).toBe('2027-06-01')
+    // Through the timeline: filed 2026-11-30, deemed denied 2027-02-28, + 3 months = 2027-05-28,
+    // a Friday, so no roll; a decision dated 2027-02-28 gives the same.
+    expect(iso(atb('2026-11-30').atbPetitionBy)).toBe('2027-05-28')
+    // A Friday holiday rolls over the weekend: Veterans Day 2022 was Friday November 11.
+    expect(iso(rollAtbPetitionDay(d('2022-11-11')))).toBe('2022-11-14')
+    // Christmas on Sunday 2022: observed Monday 12-26, so Sunday 12-25 → Tuesday 12-27.
+    expect(iso(rollAtbPetitionDay(d('2022-12-25')))).toBe('2022-12-27')
+  })
+
+  it('does not apply the Suffolk-only days (unresolved for a statewide tribunal; the earlier date is kept)', () => {
+    expect(atbRollReason(d('2027-06-17'))).toBeNull()
+    expect(iso(rollAtbPetitionDay(d('2027-06-17')))).toBe('2027-06-17')
+  })
+
+  it('never moves the deemed-denial date itself, which is when an event happens, not an act', () => {
+    // Filed 2026-11-28: deemed denied 2027-02-28, a Sunday, and that date stays.
+    expect(weekdayOf(d('2027-02-28'))).toBe(0)
+    expect(iso(atb('2026-11-28').deemedDeniedOn)).toBe('2027-02-28')
   })
 })
 
