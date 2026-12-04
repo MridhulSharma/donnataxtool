@@ -105,12 +105,14 @@ test.describe('calendar export', () => {
 })
 
 test.describe('privacy and clearing a case', () => {
-  test('nothing leaves the browser on load, and only a filed case is kept, until it is forgotten', async ({ page }) => {
+  test('nothing leaves the browser on load, and only a filed case is kept, until it is forgotten', async ({ page, baseURL }) => {
+    if (!baseURL) throw new Error('The privacy test requires the configured application URL')
+    const appOrigin = new URL(baseURL).origin
     const external: string[] = []
     page.on('request', (r) => {
       const url = new URL(r.url())
       if (!/^https?:$/.test(url.protocol)) return // blob: and data: URLs never leave the browser
-      if (url.host !== '127.0.0.1:5173' && !/fonts\.(googleapis|gstatic)\.com$/.test(url.host)) external.push(r.url())
+      if (url.origin !== appOrigin && !/fonts\.(googleapis|gstatic)\.com$/.test(url.host)) external.push(r.url())
     })
     const stored = () => page.evaluate(() => ({ local: Object.keys(localStorage), session: sessionStorage.length }))
     await ckanDown(page)

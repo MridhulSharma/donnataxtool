@@ -25,7 +25,7 @@ Results go to `test-results/e2e-results.json` (raw output, not committed). The r
 | | Navigation and accessibility | Route to and from the manual tool, heading order, skip link, axe on idle, finished and question states |
 | `manual.spec.ts` | Keyboard path | Skip link; search typed and chosen by keyboard, focus moves to the record; no-match message |
 | | Calendar export | `.ics` before filing (one event, February 1) and after filing (three events counted from the filing date), with a pinned clock |
-| | Privacy and clearing a case | Nothing stored and no third-party request on load or calendar export; a filed case is kept only as `donna.case.v2`, and "Forget this case" leaves that store empty (`{version: 2, cases: []}`), so an older v1 record cannot come back |
+| | Privacy and clearing a case | Nothing stored initially; load/calendar-export requests limited to the configured application origin and Google Fonts; a filed case is kept only as `donna.case.v2`, and "Forget this case" leaves that store empty (`{version: 2, cases: []}`), so an older v1 record cannot come back |
 | | Failures | Local records unavailable (explained, no crash); malformed record file (no crash) |
 | | Layout and accessibility | No horizontal scrolling and axe at 375, 768, 1024 and 1440 px |
 
@@ -92,3 +92,14 @@ observes its abort and scoped cancellation, then deliberately attempts late deli
 cannot reappear. Chromium/Playwright may reject fulfillment of an aborted request; the test permits that only after an
 actual request failure, and checks the page remains cleared. This covers client invalidation, not server deletion or
 retention guarantees. Manual case storage/forgetting tests remain unchanged.
+
+
+## B-07 final integration
+
+The manual privacy test now derives its application origin from configured baseURL, so isolated-port application assets are correctly recognized while unexpected outbound requests remain failures. The accepted B-07 patch restores lost focus to the progress heading after a
+clarification panel disappears, without stealing meaningful focus or moving it on
+result publication. Assisted input borders use the stronger muted token. The
+separate mock (37 executable tests plus one dossier fixme) and actual offline-runtime
+(four tests) suites remain unchanged; both were rerun with fresh isolated servers.
+The 61 relevant accessibility tests also passed. Exact final counts, commands,
+artifact locations and remaining limitations are in `RESULTS.md`.
