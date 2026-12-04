@@ -138,11 +138,16 @@ export function Track({ subject, deadline, caseRecord, onChange }: Props) {
             </div>
             <div className="flex flex-col gap-1.5">
               <Label.Root htmlFor={decidedId} className="font-semibold text-[0.94rem]">
-                The date a decision arrived, if one has
+                The date of the decision, if one has arrived
               </Label.Root>
+              <p id={`${decidedId}-hint`} className="m-0 text-[0.84rem] text-muted">
+                Use the decision date printed on the notice, not the day it reached you. The
+                appeal deadline runs from the decision date.
+              </p>
               <input
                 id={decidedId}
                 type="date"
+                aria-describedby={`${decidedId}-hint`}
                 value={caseRecord?.decidedOn ?? ''}
                 onChange={(e) => update({ decidedOn: e.target.value || null })}
                 className="rounded-xl border border-lines bg-paper px-4 py-2.5 text-ink"
@@ -172,6 +177,24 @@ export function Track({ subject, deadline, caseRecord, onChange }: Props) {
                 ))}
               </div>
             </fieldset>
+          ) : null}
+
+          {status.timeline.inconsistent ? (
+            <Note tone="warn" title="The decision date is before the filing date" className="mt-5">
+              <p className="m-0">
+                A decision cannot come before the application it decides, so no appeal deadline is
+                shown. Check both dates against your paperwork.
+              </p>
+            </Note>
+          ) : status.timeline.decisionAfterDeemedDenial ? (
+            <Note tone="warn" title="Counted from the deemed denial, not the later decision" className="mt-5">
+              <p className="m-0">
+                The decision is dated after your application was already deemed denied. A later
+                decision does not restart the three months, so the appeal deadline below is counted
+                from the deemed-denial date, the earlier and safer date. Speak to a navigator if you
+                agreed in writing to give the assessors more time.
+              </p>
+            </Note>
           ) : null}
 
           {status.timeline.filedOn ? (

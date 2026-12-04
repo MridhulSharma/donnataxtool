@@ -11,9 +11,9 @@
  * This is document preparation. The homeowner reads it, edits it, and signs.
  */
 import type { AssessmentResult } from './assess'
-import type { CalendarDay } from './deadline'
+import { documentDeadline, type CalendarDay } from './deadline'
 import { longDate, money, moneyCents, prettyDate, shortDate, titleCase } from './format'
-import { EVIDENCE_GUIDANCE, GROUNDS } from './legal'
+import { EVIDENCE_GUIDANCE, GROUNDS, LATE_BILL_EXPLANATION } from './legal'
 import type { Property } from './types'
 import type { ValuationResult } from './valuation'
 
@@ -113,7 +113,15 @@ export function buildCaseSummary(input: CaseInput): string {
   lines.push(`Fiscal year: ${subject.fy}`)
   lines.push(`Assessed value under appeal: ${money(subject.tv)}`)
   lines.push(`Assessment date: January 1, ${subject.fy - 1}`)
-  lines.push(`Filing deadline: ${longDate(deadline)}`)
+  const due = documentDeadline(subject.fy, deadline)
+  if (due.next) {
+    lines.push(`Filing deadline: ${longDate(due.own)} — PASSED for fiscal year ${subject.fy}`)
+    lines.push(
+      `The next filing deadline, ${longDate(due.next.date)}, is for the fiscal year ${due.next.fiscalYear} assessment, not the figures in this statement.`,
+    )
+  } else {
+    lines.push(`Filing deadline: ${longDate(due.own)}`)
+  }
   lines.push('')
   lines.push(
     `GROUND${draft ? ' (to be confirmed by the homeowner)' : ''}: ${
@@ -380,12 +388,22 @@ export function buildDeadlineDetails(input: {
     if (subject.pid) lines.push(`Parcel ID: ${subject.pid}`)
     lines.push(`Fiscal year: ${subject.fy}`)
   }
+  const due = subject ? documentDeadline(subject.fy, filingDeadline) : null
+  if (due?.next && subject) {
+    lines.push('')
+    lines.push(`NOTE: the fiscal year ${subject.fy} deadline was ${longDate(due.own)} and has`)
+    lines.push(`passed. The deadline below is for the fiscal year ${due.next.fiscalYear}`)
+    lines.push(`assessment: check that year's value on your actual tax bill.`)
+  }
   lines.push('')
-  lines.push(`1. FILE BY ${longDate(filingDeadline)}, 5:00 PM`)
+  lines.push(`1. FILE BY ${longDate(filingDeadline)}, 5:00 PM IN PERSON`)
   lines.push('   File State Tax Form 128 (Application for Abatement) with the')
   lines.push('   Board of Assessors. This is the due date of the first actual tax')
   lines.push('   bill. Missing it forfeits your appeal rights for the year.')
-  lines.push('   Confirm the exact date and time printed on your own bill.')
+  lines.push('   By mail: US Mail, first class, with a US Postal Service postmark')
+  lines.push('   dated on or before this day. A private courier must deliver it')
+  lines.push('   by this day.')
+  lines.push(`   ${LATE_BILL_EXPLANATION}`)
   lines.push('')
   lines.push('2. PAY YOUR TAX BILL AS BILLED')
   lines.push('   You must pay the tax as assessed, on time, to keep your right to')

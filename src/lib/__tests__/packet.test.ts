@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildCaseSummary, leadingGround } from '../caseSummary'
 import { buildEvidencePacket, explanationLines, formExplanation } from '../packet'
-import { decodeReview, encodeReview } from '../referral'
+import { buildReferral, decodeReview, encodeReview } from '../referral'
 import type { Property } from '../types'
 
 const subject: Property = {
@@ -174,5 +174,33 @@ describe('how comparables are presented to an assessor', () => {
     // The cheapest comparable must not be the one held up as typical.
     expect(summary).not.toContain('1 MEDIAN ST:')
     expect(summary).toContain('full list of 20 comparable properties')
+  })
+})
+
+describe('A-03: a document never pairs one year\'s figures with another year\'s deadline', () => {
+  // subject.fy is 2026; FY2026's deadline was Monday 2026-02-02 (February 1 2026 was a
+  // Sunday). The next deadline the app works to is FY2027's, 2027-02-01.
+  it('the statement gives FY2026 its own, passed deadline and names FY2027 as another year', () => {
+    const summary = buildCaseSummary(base)
+    expect(summary).toContain('Filing deadline: Monday, February 2, 2026 — PASSED for fiscal year 2026')
+    expect(summary).toContain('is for the fiscal year 2027 assessment')
+    expect(summary).not.toMatch(/Filing deadline: Monday, February 1, 2027/)
+  })
+
+  it('the packet and the reviewer referral say the same', () => {
+    const packet = buildEvidencePacket(base)
+    expect(packet).toContain('Monday, February 2, 2026, 5:00 PM — PASSED for FY2026')
+    const referral = buildReferral({ subject, valuation: null, equity: null, filingDeadline: deadline, recordFlags: [] })
+    expect(referral).toContain('PASSED for FY2026')
+    expect(referral).toContain("Check the owner's FY2027 bill")
+  })
+
+  it('a current-year document states the deadline with the in-person and postmark rules', () => {
+    const current = { ...base, subject: { ...subject, fy: 2027 } }
+    expect(buildCaseSummary(current)).toContain('Filing deadline: Monday, February 1, 2027')
+    const packet = buildEvidencePacket(current)
+    expect(packet).toContain('Monday, February 1, 2027, 5:00 PM in person')
+    expect(packet).toContain('US Postal Service postmark')
+    expect(packet).not.toContain('PASSED')
   })
 })

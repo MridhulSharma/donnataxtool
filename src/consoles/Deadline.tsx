@@ -21,10 +21,16 @@ import { Console } from '../components/Console'
 import { btnSecondary, CopyButton, Note } from '../components/ui'
 import { buildDeadlineDetails } from '../lib/caseSummary'
 import type { CaseRecord } from '../lib/caseTrack'
-import { appealTimeline, countdown, parseISO, type Countdown } from '../lib/deadline'
+import { appealTimeline, countdown, documentDeadline, parseISO, type Countdown } from '../lib/deadline'
 import { longDate, money, titleCase } from '../lib/format'
 import { buildIcs, downloadIcs } from '../lib/ics'
-import { atbEntryFee, ATB_MUNICIPAL_TRANSFER_FEE, EVIDENCE_GUIDANCE } from '../lib/legal'
+import {
+  atbEntryFee,
+  ATB_MUNICIPAL_TRANSFER_FEE,
+  EVIDENCE_GUIDANCE,
+  LATE_BILL_EXPLANATION,
+  POSTMARK_RULE,
+} from '../lib/legal'
 import type { Property } from '../lib/types'
 
 const TICK_MS = 1000
@@ -87,6 +93,8 @@ export function Deadline({ subject, caseRecord }: Props) {
   const filingDeadline = clock.deadline.date
   const filedOn = caseRecord?.filedOn ? parseISO(caseRecord.filedOn) : null
   const timeline = appealTimeline({ filedOn })
+  // The assessment on screen has its own fiscal year, and its deadline may have passed.
+  const assessmentYear = subject ? documentDeadline(subject.fy, filingDeadline) : null
   const [saved, setSaved] = useState(false)
   const timer = useRef<number | undefined>(undefined)
 
@@ -174,24 +182,43 @@ export function Deadline({ subject, caseRecord }: Props) {
         <p role="status" aria-live="polite" className="m-0 mt-4 text-[0.98rem]">
           {clock.daysLeft > 0
             ? `You have about ${clock.daysLeft} ${daysWord} left to file for fiscal year ${clock.deadline.fiscalYear}.`
-            : clock.passed
-              ? 'The 5:00 pm cut-off for this fiscal year has passed. Speak to a navigator about what remains open to you.'
-              : 'Today is the deadline for this fiscal year. File today, before 5:00 pm.'}
+            : clock.postmarkStillTimely
+              ? 'The 5:00 pm in-person cut-off for this fiscal year has passed. An application mailed today by US Mail, with a US Postal Service postmark dated today, is still on time.'
+              : 'Today is the deadline for this fiscal year. File in person before 5:00 pm, or mail it today with a US Postal Service postmark dated today.'}
         </p>
 
         {clock.deadline.rolled ? (
           <p className="m-0 mt-2 text-[0.9rem] text-muted">
-            February 1 falls on a weekend this year, so the due date moves to the next business
-            day.
+            The due date falls on a weekend or legal holiday this year, so it moves to the next
+            business day.
           </p>
         ) : null}
 
         <p className="m-0 mt-2 text-[0.9rem] text-muted">
-          Times are Boston time, wherever you are reading this. The 5:00 pm cut-off is the one
-          the city has used at City Hall — confirm the exact date and time printed on your own
-          bill, because that is what governs, not this page.
+          Times are Boston time, wherever you are reading this. 5:00 pm is when the Assessing
+          Department at City Hall closes, so it is the cut-off for filing in person. {POSTMARK_RULE}
+        </p>
+        <p className="m-0 mt-2 text-[0.9rem] text-muted">
+          {LATE_BILL_EXPLANATION} Confirm the date on your own bill, because that is what governs,
+          not this page.
         </p>
       </div>
+
+      {assessmentYear?.next ? (
+        <Note
+          tone="warn"
+          title={`These figures are for fiscal year ${subject?.fy}, whose deadline has passed`}
+          className="mt-5"
+        >
+          <p className="m-0">
+            The fiscal year {subject?.fy} filing deadline was {longDate(assessmentYear.own)}. It
+            has passed, and it cannot be reopened. The deadline above, {longDate(assessmentYear.next.date)},
+            is for the fiscal year {assessmentYear.next.fiscalYear} assessment. Before filing, check
+            the fiscal year {assessmentYear.next.fiscalYear} value on your actual tax bill: an
+            application must challenge that year’s value, not the figures on this page.
+          </p>
+        </Note>
+      ) : null}
 
       <Note tone="warn" title="Pay the bill as billed, on time" className="mt-5">
         <p className="m-0">

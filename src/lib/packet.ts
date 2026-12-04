@@ -13,7 +13,7 @@
  */
 import type { AssessmentResult } from './assess'
 import { buildCaseSummary, leadingGround, type CaseInput } from './caseSummary'
-import type { CalendarDay } from './deadline'
+import { documentDeadline, type CalendarDay } from './deadline'
 import { longDate, money, prettyDate, titleCase } from './format'
 import { ASSESSORS_OFFICE, EVIDENCE_GUIDANCE } from './legal'
 import type { Property } from './types'
@@ -317,7 +317,15 @@ export function buildEvidencePacket(input: PacketInput): string {
   lines.push(rule)
   lines.push('BEFORE I FILE')
   lines.push(rule)
-  lines.push(`  Deadline:  ${longDate(deadline)}, 5:00 PM`)
+  const due = documentDeadline(subject.fy, deadline)
+  if (due.next) {
+    lines.push(`  Deadline:  ${longDate(due.own)}, 5:00 PM — PASSED for FY${subject.fy}`)
+    lines.push(`             The next deadline, ${longDate(due.next.date)}, is for the FY${due.next.fiscalYear}`)
+    lines.push('             assessment, not the figures in this packet.')
+  } else {
+    lines.push(`  Deadline:  ${longDate(due.own)}, 5:00 PM in person, or mailed by US Mail`)
+    lines.push('             with a US Postal Service postmark dated that day or earlier.')
+  }
   lines.push(`  Where:     ${ASSESSORS_OFFICE.name}, ${ASSESSORS_OFFICE.room}`)
   lines.push(`             ${ASSESSORS_OFFICE.address}`)
   lines.push(`  Evidence:  ${EVIDENCE_GUIDANCE}`)

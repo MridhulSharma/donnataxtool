@@ -22,7 +22,11 @@ export interface CaseRecord {
   fiscalYear: number
   /** ISO date the application was filed. */
   filedOn: string | null
-  /** ISO date a written decision was received. */
+  /**
+   * ISO date of the assessors' written decision, as the notice states it
+   * (G.L. c. 59, s. 63). Not the day it arrived: the appeal runs from the
+   * decision date (s. 65). Records saved before A-03 may hold an arrival date.
+   */
   decidedOn: string | null
   decision: 'granted' | 'denied' | null
   /** Whether the assessors sent written notice of their inaction. */
