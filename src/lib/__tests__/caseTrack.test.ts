@@ -64,7 +64,8 @@ describe('where the case stands', () => {
   it('moves to deemed denied once those three months are up', () => {
     const status = caseStatus(filed(), { year: 2027, month: 4, day: 6 }, deadline)
     expect(status.stage).toBe('deemed-denied')
-    expect(status.nextDate).toEqual({ year: 2027, month: 7, day: 5 })
+    // 2027-07-05 is the observed Independence Day: the petition day moves to 2027-07-06.
+    expect(status.nextDate).toEqual({ year: 2027, month: 7, day: 6 })
   })
 
   it('counts from a written denial when one arrived', () => {

@@ -112,7 +112,7 @@ or screen-reader user is told the page changed.
 | 03 | **Your situation** | Five optional questions that decide which ground the application argues, and a ranking of the grounds with what each would need. |
 | 04 | **What your property is worth** | The sales comparison, with every adjustment in dollars, a range, and a confidence level. The equity comparison follows as supporting material. |
 | 05 | **Exemptions you may be owed** | A separate application with its own April deadline, often worth more than an abatement. |
-| 06 | **Your filing deadline** | Countdown in Boston time to the 5:00 pm cut-off, the dates that follow a filing, and a calendar export. |
+| 06 | **Your filing deadline** | Countdown in Boston time to the ordinary (presumed) deadline and its 5:00 pm in-person cut-off, the USPS postmark rule, the dates that follow a filing, and a calendar export. |
 | 07 | **Prepare your application** | The official Form 128 filled in the browser, an evidence packet, the statement of case, and the referral to a navigator. |
 | 08 | **Track your case** | The deemed-denial date and the Appellate Tax Board deadline, counted from the day you actually filed. |
 

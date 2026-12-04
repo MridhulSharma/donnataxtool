@@ -43,10 +43,10 @@ import {
   type RejectionReason,
   type TrustedEvidenceStore,
 } from '../../shared/contracts'
-import { appealTimeline, nextFilingDeadline, parseISO, rollToBusinessDay, toISO, type CalendarDay } from '../../src/lib/deadline'
+import { appealTimeline, filingDeadlineForFiscalYear, nextFilingDeadline, parseISO, reportedDenialArithmetic, toISO, type CalendarDay } from '../../src/lib/deadline'
 import { atbEntryFee, FILING_CUTOFF_HOUR_ET } from '../../src/lib/legal'
 
-export const VERIFIER_VERSION = 'c02-0.1.0'
+export const VERIFIER_VERSION = 'c02-0.2.0'
 
 type EvidenceType = Evidence['type']
 type Of<T extends EvidenceType> = Extract<Evidence, { type: T }>
@@ -100,8 +100,16 @@ export function supportingTypes(claim: Claim): readonly EvidenceType[] {
   }
 }
 
-/** February 1 of the fiscal year, rolled forward to a business day (deadline.ts). */
-const deadlineForYear = (fy: number): string => toISO(rollToBusinessDay({ year: fy, month: 2, day: 1 }))
+/**
+ * The fiscal year's presumed deadline (deadline.ts, basis presumed-february-1):
+ * the same function the deadline tool and the manual app use. Null outside the
+ * contract's fiscal-year range, which no lawful deadline can match.
+ */
+const deadlineForYear = (fy: number): string | null => {
+  if (!Number.isInteger(fy) || fy < 2000 || fy > 2100) return null
+  const d = filingDeadlineForFiscalYear(fy)
+  return d.status === 'determined' ? toISO(d.date) : null
+}
 const day = (iso: string): CalendarDay | null => parseISO(iso)
 
 /**
@@ -287,18 +295,38 @@ export function checkClaim(claim: Claim, store: TrustedEvidenceStore, state: Cas
           reject('unsupported-conclusion')
           break
         }
-        // Recompute from the filing date (never from February 1) and compare.
+        // Recompute from the filing date (never from February 1) and compare,
+        // with the same core functions the registry used.
         const filedOn = day(t.filedOn)
-        const deniedOn = t.writtenDenialOn ? day(t.writtenDenialOn) : null
-        const law = filedOn ? appealTimeline({ filedOn, deniedOn }) : null
+        const reportedOn = t.writtenDenialOn ? day(t.writtenDenialOn) : null
+        let law: { deemedDeniedOn: string; atbPetitionBy: string; atbCountedFrom: string } | null = null
+        let atbProvisional = false
+        if (filedOn && reportedOn) {
+          const r = reportedDenialArithmetic(filedOn, reportedOn)
+          law = { deemedDeniedOn: toISO(r.deemedDeniedOn), atbPetitionBy: toISO(r.atbPetitionBy), atbCountedFrom: 'written-denial' }
+        } else if (filedOn && !t.writtenDenialOn) {
+          const c = appealTimeline({ filedOn })
+          if (c.deemedDeniedOn && c.atbPetitionBy && c.atbCountedFrom) {
+            law = { deemedDeniedOn: toISO(c.deemedDeniedOn), atbPetitionBy: toISO(c.atbPetitionBy), atbCountedFrom: c.atbCountedFrom }
+            atbProvisional = c.atbPetitionUnresolved.length > 0
+          }
+        }
         const lawful =
-          law !== null &&
-          law.deemedDeniedOn !== null &&
-          law.atbPetitionBy !== null &&
-          toISO(law.deemedDeniedOn) === t.deemedDeniedOn &&
-          toISO(law.atbPetitionBy) === t.atbPetitionBy &&
-          law.atbCountedFrom === t.atbCountedFrom
+          law !== null && law.deemedDeniedOn === t.deemedDeniedOn && law.atbPetitionBy === t.atbPetitionBy && law.atbCountedFrom === t.atbCountedFrom
         if (!lawful) reject('invalid-date')
+        // A reported written denial is the day a notice was RECEIVED (contract
+        // 0.2), while the appeal runs from the DATE OF THE DECISION (G.L. c. 59,
+        // s. 65), which may be earlier. With a notice on record neither milestone
+        // is established: the petition date counted from receipt can be later
+        // than the true one, and the deemed-denial date presumes an inaction the
+        // notice contradicts. Fail closed (docs/A03_DEADLINES.md, D-2).
+        if (t.writtenDenialOn !== null) reject('unsupported-conclusion')
+        // A petition date on a plain Saturday or a Suffolk-only holiday is a
+        // conservative, PROVISIONAL last day: an unresolved reading could make
+        // the true one later. Contract 0.2 cannot mark a milestone provisional,
+        // so a claim stating it as THE last day is refused; the deemed-denial
+        // milestone is unaffected (docs/A03_DEADLINES.md, D-4).
+        if (claim.milestone === 'atb-petition-deadline' && atbProvisional) reject('unsupported-conclusion')
         const want =
           claim.milestone === 'deemed-denial'
             ? { date: t.deemedDeniedOn, countedFrom: 'filing-date' }

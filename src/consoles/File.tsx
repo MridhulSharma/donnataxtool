@@ -16,10 +16,10 @@ import { Console } from '../components/Console'
 import { btnPrimary, btnSecondary, CopyButton, ExternalLink, Note } from '../components/ui'
 import type { AssessmentResult } from '../lib/assess'
 import { buildCaseSummary } from '../lib/caseSummary'
-import type { CalendarDay } from '../lib/deadline'
+import { documentDeadline, type CalendarDay } from '../lib/deadline'
 import { downloadFile } from '../lib/ics'
-import { money } from '../lib/format'
-import { ASSESSORS_OFFICE, EVIDENCE_GUIDANCE, LINKS } from '../lib/legal'
+import { longDate, money } from '../lib/format'
+import { ASSESSORS_OFFICE, EVIDENCE_GUIDANCE, LINKS, PASSED_PRESUMED_NOTE } from '../lib/legal'
 import { buildEvidencePacket, fillForm128, packetFilename } from '../lib/packet'
 import type { RecordCheck } from '../lib/recordCheck'
 import {
@@ -177,6 +177,9 @@ export function FileAppeal({ subject, valuation, equity, checks, answers, deadli
     return `${base}#/review/${encodeReview(referral)}`
   }, [referral])
 
+  // The form is filled for the assessment's own fiscal year, whose deadline may have passed.
+  const assessmentYear = subject ? documentDeadline(subject.fy, deadline) : null
+
   return (
     <Console
       n="07"
@@ -184,6 +187,24 @@ export function FileAppeal({ subject, valuation, equity, checks, answers, deadli
       title="Prepare your application"
       lede="You file this yourself, on your own signature. This page fills the official form from the figures above, builds the evidence to go behind it, and hands the case to a person to check first."
     >
+      {assessmentYear?.next ? (
+        <Note
+          tone="warn"
+          title={`The ordinary fiscal year ${subject?.fy} filing deadline has passed`}
+          className="mb-6"
+        >
+          <p className="m-0">
+            The documents below are prepared from fiscal year {subject?.fy} figures, and that
+            year’s ordinary deadline was {longDate(assessmentYear.own)}. {PASSED_PRESUMED_NOTE}
+          </p>
+          <p className="m-0 mt-2">
+            The next ordinary deadline, {longDate(assessmentYear.next.date)}, is for the fiscal
+            year {assessmentYear.next.fiscalYear} assessment. An application for that year must
+            use the value on that year’s actual tax bill, not these figures. Have a navigator check
+            the figures before you file.
+          </p>
+        </Note>
+      ) : null}
       <h3 className="m-0 text-[1.1rem]">The official pages</h3>
       <ul className="m-0 mt-3 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2">
         {OFFICIAL.map((item) => (

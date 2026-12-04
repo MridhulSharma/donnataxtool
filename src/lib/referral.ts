@@ -17,7 +17,8 @@
  * The owner sends it. Nothing leaves the browser on its own.
  */
 import type { AssessmentResult } from './assess'
-import type { CalendarDay } from './deadline'
+import { documentDeadline, type CalendarDay } from './deadline'
+import { PASSED_PRESUMED_NOTE, PRESUMED_DEADLINE_NOTE } from './legal'
 import { longDate, money, moneyCents, pct, titleCase } from './format'
 import type { Property } from './types'
 import type { ValuationResult } from './valuation'
@@ -78,7 +79,17 @@ export function buildReferral(input: ReferralInput): string {
   lines.push(
     `Res. exemption ${subject.ex === 1 ? 'applied' : subject.ex === 0 ? 'NOT APPLIED' : 'unknown'}`,
   )
-  lines.push(`File by        ${longDate(filingDeadline)}, 5:00 pm`)
+  const due = documentDeadline(subject.fy, filingDeadline)
+  if (due.next) {
+    lines.push(`File by        ${longDate(due.own)} (ordinary deadline) — PASSED for FY${subject.fy}`)
+    lines.push(`               ${PASSED_PRESUMED_NOTE} Ask when the owner's FY${subject.fy} actual bill was mailed.`)
+    lines.push(
+      `               Next ordinary deadline ${longDate(due.next.date)} is for the FY${due.next.fiscalYear} assessment, not these figures. Check the owner's FY${due.next.fiscalYear} bill.`,
+    )
+  } else {
+    lines.push(`File by        ${longDate(due.own)}, 5:00 pm in person, or USPS postmark that day`)
+    lines.push(`               ${PRESUMED_DEADLINE_NOTE}`)
+  }
   lines.push('')
 
   if (input.contact && (input.contact.name || input.contact.email || input.contact.phone)) {

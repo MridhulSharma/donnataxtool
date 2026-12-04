@@ -221,6 +221,21 @@ describe('nextFilingDeadline', () => {
     expect(checkClaim(claim as never, s.store(), s.state()).verdict).toBe('pass')
     expect(checkClaim({ ...claim, date: '2027-03-15' } as never, s.store(), s.state()).verdict).toBe('reject')
   })
+
+  it('A-03: the agent and the manual app state the same deadline for every fiscal year', async () => {
+    const { filingDeadlineForFiscalYear, nextFilingDeadline, parseISO, toISO } = await import('../../../src/lib/deadline')
+    for (const asOf of ['2024-12-01', '2025-02-03', '2025-02-04', '2026-02-02', '2026-02-03', '2026-12-04', '2030-12-31', '2031-02-03']) {
+      const s = session('2201042000', { asOf, requestedFiscalYear: nextFilingDeadline(parseISO(asOf)!).fiscalYear, analysisMode: 'current-year' })
+      const e = principal(await s.exec('nextFilingDeadline'))
+      if (e.type !== 'filing-deadline') throw new Error('expected a deadline')
+      const core = nextFilingDeadline(parseISO(asOf)!)
+      const own = filingDeadlineForFiscalYear(core.fiscalYear)
+      expect([e.scope, e.data.deadline]).toEqual([{ kind: 'fiscal-year', fiscalYear: core.fiscalYear }, toISO(core.date)])
+      expect(own.status === 'determined' && toISO(own.date)).toBe(e.data.deadline)
+      // The presumed basis: the bill is never consulted, so it must still be confirmed.
+      expect(e.limitations).toEqual(expect.arrayContaining(['confirm-date-on-bill', 'holidays-not-modelled']))
+    }
+  })
 })
 
 describe('appealTimeline: from the filing date, never from the deadline', () => {
@@ -262,5 +277,30 @@ describe('appealTimeline: from the filing date, never from the deadline', () => 
     })
     const e = principal(await early.exec('appealTimeline'))
     expect(e.type === 'appeal-timeline' && e.data).toMatchObject({ writtenDenialOn: null, atbCountedFrom: 'deemed-denial' })
+  })
+
+  it('A-03 round 2: a notice received after the deemed-denial date is kept, never dropped for an assumed inaction', async () => {
+    // Filed 2027-01-20 (deemed denied 2027-04-20 if the assessors did nothing). A notice
+    // RECEIVED 2027-05-03 may carry a decision dated, say, 2027-03-01, whose true petition
+    // deadline is 2027-06-01. Round 1 dropped the notice and published 2027-07-20.
+    const s = session('2201042000', {
+      ...current,
+      asOf: '2027-05-10',
+      homeownerStatements: [stm(1, '2201042000', 'filed-on', { date: '2027-01-20' }, '2027-01-21'), stm(2, '2201042000', 'written-denial-on', { date: '2027-05-03' }, '2027-05-05')],
+    })
+    const o = await s.exec('appealTimeline')
+    const e = principal(o)
+    // The contract's receipt-counted arithmetic: 2027-08-03 is a Tuesday, so no roll.
+    expect(e.type === 'appeal-timeline' && e.data).toEqual({ status: 'computed', filedOn: '2027-01-20', deemedDeniedOn: '2027-04-20', writtenDenialOn: '2027-05-03', atbPetitionBy: '2027-08-03', atbCountedFrom: 'written-denial' })
+    expect(o.issued.map((x) => x.type)).toEqual(['appeal-timeline', 'homeowner-statement', 'homeowner-statement'])
+    // Neither milestone can be verified from it.
+    const base = { evidenceIds: [e.evidenceId], type: 'appeal-timeline', parcelId: '2201042000', fiscalYear: 2027, timeZone: 'America/New_York' }
+    for (const c of [
+      { ...base, claimId: 'clm_tools0101', milestone: 'atb-petition-deadline', date: '2027-08-03', countedFrom: 'written-denial' },
+      { ...base, claimId: 'clm_tools0102', milestone: 'deemed-denial', date: '2027-04-20', countedFrom: 'filing-date' },
+    ]) {
+      const r = checkClaim(c as never, s.store(), s.state())
+      expect([r.verdict, r.reasons]).toEqual(['reject', ['unsupported-conclusion']])
+    }
   })
 })
