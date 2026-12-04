@@ -40,13 +40,17 @@ function Started({ fy, mode, asOf }: { fy: number; mode: AnalysisMode; asOf: str
 
 export function Transcript({ entries }: { entries: readonly TranscriptEntry[] }) {
   return (
-    <ol role="log" aria-live="polite" aria-relevant="additions" aria-label="What Donna has done so far" className="m-0 flex list-none flex-col gap-2 p-0">
-      {entries.map((entry) => (
-        <li key={entry.key} className="rounded-xl border border-lines bg-paper px-4 py-3 text-[0.95rem]" data-entry={entry.key}>
-          <Entry entry={entry} entries={entries} />
-        </li>
-      ))}
-    </ol>
+    // The log role sits on a wrapper: on the <ol> itself it would replace the
+    // list role and leave every <li> outside a list.
+    <div role="log" aria-live="polite" aria-relevant="additions" aria-label="What Donna has done so far">
+      <ol className="m-0 flex list-none flex-col gap-2 p-0">
+        {entries.map((entry) => (
+          <li key={entry.key} className="rounded-xl border border-lines bg-paper px-4 py-3 text-[0.95rem]" data-entry={entry.key}>
+            <Entry entry={entry} entries={entries} />
+          </li>
+        ))}
+      </ol>
+    </div>
   )
 }
 
