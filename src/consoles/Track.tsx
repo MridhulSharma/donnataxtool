@@ -21,6 +21,7 @@ import {
   readCase,
   writeCase,
   type CaseRecord,
+  type ForgetOutcome,
 } from '../lib/caseTrack'
 import { parseISO, useToday, type CalendarDay } from '../lib/deadline'
 import { longDate, money } from '../lib/format'
@@ -52,6 +53,9 @@ export function Track({ subject, deadline, caseRecord, onChange }: Props) {
   const filedId = useId()
   const decidedId = useId()
   const [storageBlocked, setStorageBlocked] = useState(false)
+  // What the last "Forget this case" achieved, for which property; the page never claims more.
+  const [forgotten, setForgotten] = useState<{ pid: string; outcome: ForgetOutcome } | null>(null)
+  const forgot = forgotten && subject && forgotten.pid === subject.pid ? forgotten.outcome : null
 
   // Pick up a case stored on an earlier visit for this property.
   useEffect(() => {
@@ -71,6 +75,7 @@ export function Track({ subject, deadline, caseRecord, onChange }: Props) {
         updated: new Date().toISOString().slice(0, 10),
       }
       onChange(next)
+      setForgotten(null)
       setStorageBlocked(!writeCase(next))
     },
     [subject, caseRecord, onChange],
@@ -269,8 +274,10 @@ export function Track({ subject, deadline, caseRecord, onChange }: Props) {
               <button
                 type="button"
                 onClick={() => {
-                  clearCase(subject.pid)
-                  onChange(null)
+                  const outcome = clearCase(subject.pid)
+                  setForgotten({ pid: subject.pid, outcome })
+                  // A case that could not be removed stays on screen: it is still saved.
+                  if (outcome !== 'failed') onChange(null)
                 }}
                 className="underline underline-offset-2"
               >
@@ -278,6 +285,27 @@ export function Track({ subject, deadline, caseRecord, onChange }: Props) {
               </button>
               .
             </p>
+          ) : null}
+
+          {forgot === 'erased' ? (
+            <p className="m-0 mt-5 text-[0.88rem] text-muted">
+              Forgotten. Nothing about this case is left in this browser’s storage.
+            </p>
+          ) : forgot === 'hidden' ? (
+            <Note tone="warn" title="Forgotten here, but a copy may remain in this browser" className="mt-5">
+              <p className="m-0">
+                This page will not show or bring back that case again. But your browser would not
+                let it erase an older saved copy, which may still hold what you entered, including
+                any note. To erase it, clear this site’s data in your browser’s settings.
+              </p>
+            </Note>
+          ) : forgot === 'failed' ? (
+            <Note tone="warn" title="This case could not be forgotten" className="mt-5">
+              <p className="m-0">
+                Your browser would not let this page change what it has saved, so the case is still
+                saved here. Try again, or clear this site’s data in your browser’s settings.
+              </p>
+            </Note>
           ) : null}
         </div>
       )}

@@ -30,7 +30,18 @@ import type { IcsEvent } from './ics'
  * DECISION printed on the notice under `decidedOn`, and any arrival date under
  * `decisionReceivedOn`. A version 1 date is never read as a decision date: it
  * is migrated to `decisionReceivedOn`, and the owner is asked for the date on
- * the notice (see `migrateV1Record`). The version 1 key is left untouched.
+ * the notice (see `migrateV1Record`).
+ *
+ * AUTHORITY. Once a version 2 store exists it is the only record, and version
+ * 1 is never read again. Every build that has ever written version 2 merged
+ * every version 1 case into it first, so its existence proves the migration
+ * completed: a case absent from it was deleted, never "not yet migrated".
+ * That is what stops a forgotten case coming back from a legacy copy whose
+ * cleanup failed. After a completed migration the legacy key is emptied
+ * (`[]`, not removed, so an older build open in another tab reads no cases
+ * rather than an error); if emptying fails, the stale copy is inert and the
+ * next read retries. No per-case deletion markers are kept: nothing about a
+ * forgotten case is written anywhere. (docs/A03_DEADLINES.md, section 6.)
  */
 export const LEGACY_KEY_V1 = 'donna.case.v1'
 export const STORAGE_KEY = 'donna.case.v2'
@@ -140,83 +151,173 @@ function parse(raw: string | null): unknown {
   }
 }
 
-function getItem(key: string): string | null {
+/** A stored value, or `unreadable` when the browser refused to read it. */
+type Raw = { readable: true; value: string | null } | { readable: false }
+
+function rawGet(key: string): Raw {
   try {
-    return localStorage.getItem(key)
+    return { readable: true, value: localStorage.getItem(key) }
   } catch {
-    return null
+    return { readable: false }
   }
 }
 
-/** Version 2 cases, or null when there is no usable version 2 store. */
-function readV2(): CaseRecord[] | null {
-  const parsed = parse(getItem(STORAGE_KEY))
-  if (typeof parsed !== 'object' || parsed === null) return null
+/** Version 2 cases from a stored value; an unusable store holds no case. */
+function v2Cases(raw: string): CaseRecord[] {
+  const parsed = parse(raw)
+  if (typeof parsed !== 'object' || parsed === null) return []
   const store = parsed as { version?: unknown; cases?: unknown }
-  if (store.version !== STORAGE_VERSION || !Array.isArray(store.cases)) return null
+  if (store.version !== STORAGE_VERSION || !Array.isArray(store.cases)) return []
   return store.cases.flatMap((c) => sanitize(c) ?? [])
 }
 
 /** Version 1 cases, migrated. */
-function readV1(): CaseRecord[] {
-  const parsed = parse(getItem(LEGACY_KEY_V1))
+function legacyCases(): CaseRecord[] {
+  const raw = rawGet(LEGACY_KEY_V1)
+  const parsed = raw.readable ? parse(raw.value) : null
   return Array.isArray(parsed) ? parsed.flatMap((c) => migrateV1Record(c) ?? []) : []
 }
 
-function store(cases: CaseRecord[]): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: STORAGE_VERSION, cases }))
-}
-
-/**
- * Every case, version 2 first. Version 1 cases whose property has no version
- * 2 case are migrated in, so a case is never lost and never migrated twice.
- * The merged list is written back when storage allows; when it does not, the
- * migration still applies to what is returned.
- */
-export function readCases(): CaseRecord[] {
-  const v2 = readV2()
-  const known = new Set((v2 ?? []).map((c) => c.pid))
-  const migrated = readV1().filter((c) => !known.has(c.pid))
-  const all = [...(v2 ?? []), ...migrated]
-  if (migrated.length > 0 || (v2 === null && all.length > 0)) {
-    try {
-      store(all)
-    } catch {
-      // Blocked storage: the in-memory migration is still what the page uses.
-    }
-  }
-  return all
-}
-
-/** True when the case was written. False when storage refused it. */
-export function writeCase(record: CaseRecord): boolean {
+/** True when the version 2 store was written. */
+function store(cases: CaseRecord[]): boolean {
   try {
-    const others = readCases().filter((c) => c.pid !== record.pid)
-    store([...others, record])
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: STORAGE_VERSION, cases }))
     return true
   } catch {
     return false
   }
 }
 
+const EMPTY_LEGACY = '[]'
+
+/**
+ * Physical cleanup of a superseded version 1 store: only ever called once a
+ * version 2 store exists. Best effort; a failure leaves an inert copy that the
+ * next read tries again to empty.
+ */
+function retireLegacy(): void {
+  const raw = rawGet(LEGACY_KEY_V1)
+  if (!raw.readable || raw.value === null || raw.value === EMPTY_LEGACY) return
+  try {
+    localStorage.setItem(LEGACY_KEY_V1, EMPTY_LEGACY)
+  } catch {
+    // Inert: version 2 is the authority. Retried on the next read.
+  }
+}
+
+/**
+ * Where the cases came from:
+ *   current     a version 2 store exists and is the only authority
+ *   legacy      no version 2 store yet; version 1 cases, migrated in memory
+ *               (the browser refused to write the migration)
+ *   unreadable  the version 2 store could not be read, so whether one exists
+ *               is unknown; version 1 cases are shown, nothing is written
+ */
+type Authority = 'current' | 'legacy' | 'unreadable'
+
+function load(): { cases: CaseRecord[]; authority: Authority } {
+  const current = rawGet(STORAGE_KEY)
+  if (!current.readable) return { cases: legacyCases(), authority: 'unreadable' }
+  if (current.value !== null) {
+    retireLegacy()
+    return { cases: v2Cases(current.value), authority: 'current' }
+  }
+  // No version 2 store: the one-time migration. Written first, legacy emptied after.
+  const migrated = legacyCases()
+  if (migrated.length > 0 && store(migrated)) {
+    retireLegacy()
+    return { cases: migrated, authority: 'current' }
+  }
+  return { cases: migrated, authority: 'legacy' }
+}
+
+/**
+ * Every saved case. Version 1 cases are migrated once, when no version 2
+ * store exists; after that version 1 is never consulted. When storage refuses
+ * the migration, it still applies to what is returned.
+ */
+export function readCases(): CaseRecord[] {
+  return load().cases
+}
+
+/** True when the case was written. False when storage refused it, or could not be read safely. */
+export function writeCase(record: CaseRecord): boolean {
+  const { cases, authority } = load()
+  // Writing without knowing what version 2 holds could overwrite other cases.
+  if (authority === 'unreadable') return false
+  if (!store([...cases.filter((c) => c.pid !== record.pid), record])) return false
+  retireLegacy()
+  return true
+}
+
 export function readCase(pid: string): CaseRecord | null {
   return readCases().find((c) => c.pid === pid) ?? null
 }
 
-/** Forgets the case in both versions, so a legacy copy cannot bring it back. */
-export function clearCase(pid: string): void {
+/**
+ * What forgetting achieved. The page says which, and never claims more.
+ *   erased   the case is gone, and no copy of it is left in this browser's storage
+ *   hidden   the case is forgotten (never shown or restored again), but the
+ *            browser refused to erase an inert legacy copy, or would not let
+ *            the page check: what was entered may still be on this device
+ *   failed   the case could not be removed; it is still saved
+ */
+export type ForgetOutcome = 'erased' | 'hidden' | 'failed'
+
+/** Whether a stored value still holds a case for this property; null when that cannot be told. */
+function holds(key: string, pid: string): boolean | null {
+  const raw = rawGet(key)
+  if (!raw.readable) return null
+  if (raw.value === null) return false
+  const parsed = parse(raw.value)
+  if (parsed === null) return null
+  const list = Array.isArray(parsed) ? parsed : (parsed as { cases?: unknown }).cases
+  if (!Array.isArray(list)) return null
+  return list.some((c) => typeof c === 'object' && c !== null && (c as { pid?: unknown }).pid === pid)
+}
+
+/** Removes one property's entries from the version 1 store. True when it holds none afterwards. */
+function dropFromLegacy(pid: string): boolean {
+  const raw = rawGet(LEGACY_KEY_V1)
+  if (!raw.readable) return false
+  const parsed = parse(raw.value)
+  if (!Array.isArray(parsed)) return raw.value === null
   try {
-    store(readCases().filter((c) => c.pid !== pid))
-    const v1 = parse(getItem(LEGACY_KEY_V1))
-    if (Array.isArray(v1)) {
-      localStorage.setItem(
-        LEGACY_KEY_V1,
-        JSON.stringify(v1.filter((c) => !(typeof c === 'object' && c !== null && (c as { pid?: unknown }).pid === pid))),
-      )
-    }
+    localStorage.setItem(
+      LEGACY_KEY_V1,
+      JSON.stringify(parsed.filter((c) => !(typeof c === 'object' && c !== null && (c as { pid?: unknown }).pid === pid))),
+    )
+    return true
   } catch {
-    // Nothing to do: the case was never stored.
+    return false
   }
+}
+
+/**
+ * Forgets the case for a property.
+ *
+ * Logical deletion first: the version 2 store, the authority, is rewritten
+ * without the case. Only then is the legacy copy cleaned up, and a failure
+ * there cannot undo the deletion, because version 1 is never read once
+ * version 2 exists. Where no version 2 store exists and none can be written,
+ * version 1 is the record, so the case is removed from it directly. The result
+ * is then checked against what storage actually holds.
+ */
+export function clearCase(pid: string): ForgetOutcome {
+  const { cases, authority } = load()
+  // Whether version 2 exists is unknown: rewriting it could lose other cases.
+  if (authority === 'unreadable') return 'failed'
+  let logical = store(cases.filter((c) => c.pid !== pid))
+  if (logical) retireLegacy()
+  else if (authority === 'legacy') logical = dropFromLegacy(pid)
+  if (!logical) return 'failed'
+
+  const inCurrent = holds(STORAGE_KEY, pid)
+  if (inCurrent === true) return 'failed'
+  // A legacy copy left behind is inert once version 2 exists; try once more to remove it.
+  let inLegacy = holds(LEGACY_KEY_V1, pid)
+  if (inLegacy !== false && dropFromLegacy(pid)) inLegacy = holds(LEGACY_KEY_V1, pid)
+  return inCurrent === false && inLegacy === false ? 'erased' : 'hidden'
 }
 
 /* ------------------------------------------------------------------ *

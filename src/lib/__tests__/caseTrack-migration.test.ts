@@ -93,12 +93,14 @@ describe('Correction 1: version 1 arrival dates are migrated, never reinterprete
     expect(status.nextStep).toContain('Tuesday, March 10, 2026')
   })
 
-  it('writes a versioned store and leaves the version 1 key untouched', () => {
-    const legacy = JSON.stringify([v1()])
-    storage.map.set(LEGACY_KEY_V1, legacy)
+  // Round 3 (docs section 6): the superseded version 1 copy is emptied once version 2 is
+  // written, so no unused copy of the owner's note lingers. Round 2 left it untouched.
+  it('writes a versioned store first, then empties the superseded version 1 key', () => {
+    storage.map.set(LEGACY_KEY_V1, JSON.stringify([v1()]))
     readCases()
-    expect(JSON.parse(storage.map.get(STORAGE_KEY)!)).toMatchObject({ version: 2, cases: [{ pid: '0101010101', decidedOn: null, decisionReceivedOn: '2026-03-10' }] })
-    expect(storage.map.get(LEGACY_KEY_V1)).toBe(legacy)
+    expect(JSON.parse(storage.map.get(STORAGE_KEY)!)).toMatchObject({ version: 2, cases: [{ pid: '0101010101', decidedOn: null, decisionReceivedOn: '2026-03-10', note: 'Keep the envelope' }] })
+    expect(storage.map.get(LEGACY_KEY_V1)).toBe('[]')
+    expect(storage.setItem.mock.calls.map(([k]) => k)).toEqual([STORAGE_KEY, LEGACY_KEY_V1])
   })
 
   it('is idempotent: reading again, or migrating a migrated record, changes nothing', () => {
@@ -130,11 +132,15 @@ describe('Correction 1: version 1 arrival dates are migrated, never reinterprete
     expect([status.decision, status.timeline.atbPetitionBy]).toEqual(['inconsistent', null])
   })
 
-  it('keeps version 2 authoritative and only migrates properties it lacks', () => {
+  // Round 3 (docs section 6): every build that wrote version 2 merged version 1 into it
+  // first, so a version 1 entry that version 2 lacks was deleted, not missed.
+  // Round 2 migrated it, which is how a forgotten case came back.
+  it('once version 2 exists it is the only authority: an entry it lacks is never restored from version 1', () => {
     storage.map.set(STORAGE_KEY, JSON.stringify({ version: 2, cases: [{ ...v1(), decidedOn: '2026-03-01', decisionReceivedOn: '2026-03-10' }] }))
     storage.map.set(LEGACY_KEY_V1, JSON.stringify([v1(), v1({ pid: '0202020202', decidedOn: null, decision: null, filedOn: null })]))
     const all = readCases()
-    expect(all.map((c) => [c.pid, c.decidedOn])).toEqual([['0101010101', '2026-03-01'], ['0202020202', null]])
+    expect(all.map((c) => [c.pid, c.decidedOn])).toEqual([['0101010101', '2026-03-01']])
+    expect(storage.map.get(LEGACY_KEY_V1)).toBe('[]')
   })
 
   it('migrates in memory when storage refuses the write', () => {
@@ -154,7 +160,6 @@ describe('Correction 1: version 1 arrival dates are migrated, never reinterprete
   })
 
   it('survives malformed storage, field by field', () => {
-    storage.map.set(STORAGE_KEY, 'not json')
     storage.map.set(
       LEGACY_KEY_V1,
       JSON.stringify([
@@ -168,9 +173,13 @@ describe('Correction 1: version 1 arrival dates are migrated, never reinterprete
     expect(rest).toEqual([])
     expect(only).toMatchObject({ pid: '0303030303', filedOn: null, decidedOn: null, decisionReceivedOn: null, fiscalYear: null, decision: null, note: null })
     expect(caseStatus(only, d('2026-12-04'), d('2027-02-01')).stage).toBe('filing-year-unknown')
-    // A version 2 store of the wrong shape is ignored, not trusted.
-    storage.map.set(STORAGE_KEY, JSON.stringify({ version: 3, cases: [] }))
-    expect(readCases().map((c) => c.pid)).toEqual(['0303030303'])
+    // A version 2 store that is unusable holds no case, and is not trusted. Its
+    // existence still means the migration happened, so version 1 is not read.
+    for (const bad of ['not json', JSON.stringify({ version: 3, cases: [v1({ pid: '0404040404' })] })]) {
+      storage.map.set(STORAGE_KEY, bad)
+      storage.map.set(LEGACY_KEY_V1, JSON.stringify([v1()]))
+      expect(readCases()).toEqual([])
+    }
   })
 
   it('missing dates: a denial with no dates asks for the decision date; no decision means the deemed denial', () => {
