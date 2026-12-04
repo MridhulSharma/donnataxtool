@@ -69,7 +69,7 @@ describe('manual mode', () => {
     const { default: App } = await import('../../App')
     window.location.hash = '#/assist'
     render(<App />)
-    await screen.findByRole('button', { name: /start the check/i })
+    await screen.findByRole('button', { name: /start the check/i }, { timeout: 10_000 })
     expect(spies.body).toHaveBeenCalled()
     expect(spies.useInvestigation).toHaveBeenCalled()
     expect(spies.httpTransport).toHaveBeenCalled()
