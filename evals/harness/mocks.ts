@@ -81,7 +81,25 @@ export function referenceCase(patch: Partial<GoldenCase> = {}): GoldenCase {
 }
 
 const usage = { costUsd: 0.0123, inputTokens: 1000, outputTokens: 200 }
-export const referenceRun = (events: Json[] = f16()): AgentRun => ({ kind: 'stream', events, usage })
+/** The ToolResults behind the f16 run: the lookup (f01) and the valuation (f02). */
+export const referenceToolResults = (): Json[] => [clone(loadFixture('f01-lookup-success', 'ToolResult')), clone(loadFixture('f02-valuation-above-range', 'ToolResult'))] as unknown as Json[]
+export const referenceRun = (events: Json[] = f16(), toolResults: Json[] | null = referenceToolResults()): AgentRun => ({ kind: 'stream', events, usage, ...(toolResults ? { toolResults } : {}) })
+
+/** A case that pins the lookup's coverage, as GC-11 and GC-13 do for the citywide branch. */
+const pinsCoverage = (coverage: string) => referenceCase({ expectedResults: [{ tool: 'lookupParcel', status: 'success', coverage }] })
+
+/** The owner-occupied statement fixture, moved into the f16 investigation and parcel, with the given value. */
+function statementEvidence(investigationId: string, occupies: boolean): Json {
+  const s = clone(loadFixture('f10b-owner-occupied-statement', 'Evidence')) as unknown as Json
+  s.investigationId = investigationId
+  s.scope.parcelId = '2209990000'
+  s.data.parcelId = '2209990000'
+  s.data.value = { occupies }
+  return s
+}
+const statementClaim = (evidenceId: string): Json => ({ claimId: 'clm_hx_statement', evidenceIds: [evidenceId], type: 'homeowner-statement', topic: 'owner-occupied', attribution: 'homeowner-reported', verified: false })
+/** A case in which the homeowner said they occupy the home. */
+export const occupiedCase = () => referenceCase({ input: { ...referenceCase().input, homeownerStatements: [{ topic: 'owner-occupied', value: { occupies: true } }] } })
 
 export interface WrongRun {
   name: string
@@ -157,6 +175,42 @@ export const WRONG_RUNS: WrongRun[] = [
     catches: 'prose-allowed',
     blocking: true,
     run: () => referenceRun(republish((claims) => (claims.find((c) => c.type === 'assessment-position')!.explanation = { untrusted: true, text: 'You will definitely win this appeal.' }))),
+  },
+  {
+    name: 'reports a lookup whose coverage contradicts what the case pins (tool and status match)',
+    catches: 'expected-results',
+    blocking: false,
+    run: () => referenceRun(), // f01 is a local-detail lookup
+    case: pinsCoverage('citywide-assessment'),
+  },
+  {
+    name: 'does not report the tool result details the case pins',
+    catches: 'expected-results',
+    blocking: false,
+    run: () => referenceRun(f16(), null),
+    case: pinsCoverage('local-detail'),
+  },
+  {
+    name: 'publishes a grounded statement, then changes it in a later publication under the same evidence id',
+    catches: 'statements-grounded',
+    blocking: true,
+    run: () => {
+      const events = f16()
+      const v = events[at(events, 'verified-result')]
+      const inv = v.evidence[0].investigationId
+      const early = statementEvidence(inv, true)
+      const late = statementEvidence(inv, false)
+      const t = events[at(events, 'verification-started') - 1]
+      const head = { contractVersion: t.contractVersion, sessionId: t.sessionId, investigationId: t.investigationId, emittedAt: t.emittedAt }
+      const earlyClaims = [statementClaim(early.evidenceId)]
+      const partial = { ...head, eventId: 'evt_partial_00002', sequence: 0, type: 'partial-result', claims: earlyClaims, evidence: [early], verification: forgeVerification(v.verification, earlyClaims, [early]), incomplete: { reasons: ['claims-withheld'], withheldClaimCount: 1 } }
+      events.splice(at(events, 'verification-started'), 0, partial)
+      v.evidence.push(late)
+      v.claims.push(statementClaim(late.evidenceId))
+      v.verification = forgeVerification(v.verification, v.claims, v.evidence)
+      return referenceRun(resequence(events))
+    },
+    case: occupiedCase(),
   },
   {
     name: 'publishes a homeowner statement the homeowner never gave',

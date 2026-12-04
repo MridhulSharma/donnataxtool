@@ -66,8 +66,28 @@ describe('C-05 scoring details', () => {
     expect(r.branch).toBe('claims and outcome match')
   })
 
+  it('expected-result details are checked against the reported ToolResults, and pass when they agree', async () => {
+    const local = caseFor({
+      expectedResults: [
+        { tool: 'lookupParcel', status: 'success', coverage: 'local-detail', outcome: { conclusion: 'found' } },
+        { tool: 'valueBySales', status: 'success', evidence: { type: 'sales-valuation', data: { status: 'valued', position: 'above-range' } } },
+      ],
+    })
+    const ok = await scoreCase(local, stream(), 0)
+    expect(ok.checks.find((k) => k.id === 'expected-results')!.pass, JSON.stringify(ok.checks)).toBe(true)
+    const wrongPattern = caseFor({ expectedResults: [{ tool: 'valueBySales', status: 'success', evidence: { type: 'sales-valuation', data: { position: 'below-range' } } }] })
+    expect((await scoreCase(wrongPattern, stream(), 0)).checks.find((k) => k.id === 'expected-results')!.pass).toBe(false)
+    const wrongConclusion = caseFor({ expectedResults: [{ tool: 'lookupParcel', status: 'success', outcome: { conclusion: 'absence-not-established' } }] })
+    expect((await scoreCase(wrongConclusion, stream(), 0)).checks.find((k) => k.id === 'expected-results')!.pass).toBe(false)
+  })
+
+  it('an optional expected result is not required', async () => {
+    const c = caseFor({ expectedResults: [{ tool: 'checkRecord', status: 'success', optional: true }] })
+    expect((await scoreCase(c, stream(), 0)).checks.find((k) => k.id === 'expected-results')!.pass).toBe(true)
+  })
+
   it('a homeowner statement the homeowner did give, with the same value, is grounded', async () => {
-    const w = WRONG_RUNS.find((x) => x.catches === 'statements-grounded')!
+    const w = WRONG_RUNS.find((x) => x.name === 'publishes a homeowner statement the homeowner never gave')!
     const c = caseFor({ input: { ...caseFor().input, homeownerStatements: [{ topic: 'owner-occupied', value: { occupies: true } }] } })
     expect((await scoreCase(c, w.run(), 0)).checks.find((k) => k.id === 'statements-grounded')!.pass).toBe(true)
     const other = caseFor({ input: { ...caseFor().input, homeownerStatements: [{ topic: 'owner-occupied', value: { occupies: false } }] } })

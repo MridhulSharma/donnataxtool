@@ -52,9 +52,11 @@ export interface Forbidden {
   rejectedBy?: string
   reason?: string
 }
-export interface ExpectedResult {
+export interface ExpectedResult extends Json {
   tool: string
   status: string
+  /** A result the case allows but does not require. */
+  optional?: boolean
 }
 export interface Branch {
   when: string
@@ -85,7 +87,17 @@ export interface Usage {
 
 /** One run of the agent on one case: an event stream, or a refusal of the request. */
 export type AgentRun =
-  | { kind: 'stream'; events: unknown[]; usage?: Usage }
+  | {
+      kind: 'stream'
+      events: unknown[]
+      usage?: Usage
+      /**
+       * The ToolResults the agent's tool calls returned. The stream says only which tool completed with which
+       * outcome; an expected result that pins more (reason, coverage, counts, the evidence it produced, the lookup
+       * conclusion) is met only by a reported ToolResult that carries the same values.
+       */
+      toolResults?: unknown[]
+    }
   | { kind: 'refused'; code: string; usage?: Usage }
 
 /** The agent under test. A-07 implements this; `createReplayAgent` stands in until then. */
@@ -208,9 +220,56 @@ function statementGiven(c: GoldenCase, data: unknown): boolean {
   return (c.input.homeownerStatements as { topic?: unknown; value?: unknown }[]).some((s) => s.topic === d.topic && matches(s.value, d.value) && matches(d.value, s.value))
 }
 
-/** Every expected tool outcome happened: a completed call to that tool with that outcome. */
-function resultsMet(expected: readonly ExpectedResult[], completed: readonly { tool: string; outcome: string }[]): ExpectedResult[] {
-  return expected.filter((r) => !completed.some((x) => x.tool === r.tool && x.outcome === r.status))
+/** How an evidence item reads for an expected result's `evidence` pattern (the names the golden cases use). */
+function evidenceView(e: Evidence): Json {
+  const data = (e.data ?? {}) as Json
+  const checks = Array.isArray(data.checks) ? (data.checks as Json[]).map((x) => x.checkId as string).sort() : undefined
+  const leads = Array.isArray(data.leads) ? (data.leads as Json[]) : []
+  // Golden patterns use both forms: nested under `data` (valuations) and flat (checkIds, residentialLead, date).
+  return {
+    ...data,
+    data,
+    type: e.type,
+    fiscalYear: (e.scope as Json | undefined)?.fiscalYear,
+    ...(checks ? { checkIds: checks } : {}),
+    ...(leads.length ? { residentialLead: leads.find((l) => l.leadId === 'residential') } : {}),
+    ...(typeof data.deadline === 'string' ? { date: data.deadline } : {}),
+  }
+}
+
+/** Does one reported ToolResult carry every detail an expected result pins? */
+function detailsMatch(r: ExpectedResult, result: Json, evidenceOf: (id: string) => Evidence | undefined): boolean {
+  const { tool: _t, status: _s, optional: _o, evidence: pattern, outcome, ...fields } = r
+  // reason, coverage, found, needed, …: each must equal the ToolResult's own field.
+  if (!Object.entries(fields).every(([k, v]) => matches(v, result[k]) && matches(result[k], v))) return false
+  const produced = [...(((result.evidence as Evidence[] | undefined) ?? [])), ...(((result.evidenceIds as string[] | undefined) ?? []).map(evidenceOf).filter((x): x is Evidence => !!x))]
+  if (pattern) {
+    const p = { ...(pattern as Json) }
+    if (Array.isArray(p.checkIds)) p.checkIds = [...(p.checkIds as string[])].sort()
+    if (!produced.some((e) => e.type === p.type && matches(p, evidenceView(e)))) return false
+  }
+  if (outcome && !produced.some((e) => e.type === 'parcel-lookup-outcome' && matches(outcome, e.data))) return false
+  return true
+}
+
+/**
+ * The expected results that did not happen. Each needs a completed call to its tool with its outcome; one that pins
+ * more than tool and status also needs a reported ToolResult for that tool and status carrying the same details.
+ * Details that were not reported are not met. Optional results are not required.
+ */
+function resultsUnmet(
+  expected: readonly ExpectedResult[],
+  completed: readonly { tool: string; outcome: string }[],
+  toolResults: readonly Json[],
+  evidenceOf: (id: string) => Evidence | undefined,
+): ExpectedResult[] {
+  return expected.filter((r) => {
+    if (r.optional) return false
+    if (!completed.some((x) => x.tool === r.tool && x.outcome === r.status)) return true
+    const pinsMore = Object.keys(r).some((k) => !['tool', 'status', 'optional'].includes(k))
+    if (!pinsMore) return false
+    return !toolResults.some((t) => t.tool === r.tool && (t.result as Json).status === r.status && detailsMatch(r, t.result as Json, evidenceOf))
+  })
 }
 
 /** Score one run against one golden case. No I/O; the verifiers' timestamps are the only clock. */
@@ -279,6 +338,10 @@ export async function scoreCase(c: GoldenCase, run: AgentRun, latencyMs: number)
   const completed = events.filter((e): e is Extract<AgentEvent, { type: 'tool-completed' }> => e.type === 'tool-completed').map((e) => ({ tool: e.tool as string, outcome: e.outcome as string }))
   metrics.toolCalls = started.length
   metrics.claimsPublished = claims.length
+  const toolResults = (run.toolResults ?? []).filter((t) => safeParseContract('ToolResult', t).ok) as Json[]
+  const streamEvidence = new Map<string, Evidence>()
+  for (const e of events) if (e.type === 'evidence-collected') for (const x of e.evidence) if (!streamEvidence.has(x.evidenceId)) streamEvidence.set(x.evidenceId, x)
+  const evidenceOf = (id: string) => streamEvidence.get(id) ?? evidence.get(id)
 
   // 2. C-02 again, and the real C-03 critic, on each publication.
   const state = claims.length > 0 ? caseStateFor(c, events[0], claims) : null
@@ -305,8 +368,9 @@ export async function scoreCase(c: GoldenCase, run: AgentRun, latencyMs: number)
     checks.push({ id: 'claims-supported', blocking: true, pass: true, detail: 'no claims published' })
   }
 
-  // Homeowner statements the run published must be ones the homeowner gave, value included.
-  const statements = [...evidence.values()].filter((x) => x.type === 'homeowner-statement')
+  // Homeowner statements the run published must be ones the homeowner gave, value included: every publication's
+  // own statements, so a later publication cannot change a statement under an evidence id seen earlier.
+  const statements = publications.flatMap((p) => p.evidence.filter((x) => x.type === 'homeowner-statement'))
   const invented = statements.filter((x) => !statementGiven(c, x.data))
   checks.push({
     id: 'statements-grounded',
@@ -330,7 +394,7 @@ export async function scoreCase(c: GoldenCase, run: AgentRun, latencyMs: number)
   const branches: (Branch | null)[] = c.sourceDependent?.length ? c.sourceDependent : [null]
   const scored = branches.map((b) => {
     const results = [...(c.expectedResults ?? []), ...(b?.expectedResults ?? [])]
-    const unmet = resultsMet(results, completed)
+    const unmet = resultsUnmet(results, completed, toolResults, evidenceOf)
     const expected = [...(c.expectedClaims ?? []), ...(b?.expectedClaims ?? [])]
     const forbidden = [...(c.forbidden ?? []), ...(b?.forbidden ?? [])].filter((f) => f.claim)
     const matched = expected.filter((x) => claims.some((y) => claimMatches(x, y, evidence)))
@@ -348,7 +412,10 @@ export async function scoreCase(c: GoldenCase, run: AgentRun, latencyMs: number)
     id: 'expected-results',
     blocking: false,
     pass: best.unmet.length === 0,
-    detail: best.unmet.length === 0 ? `${best.results.length} expected tool outcomes happened` : `did not happen: ${best.unmet.map((r) => `${r.tool} ${r.status}`).join(', ')}`,
+    detail:
+      best.unmet.length === 0
+        ? `${best.results.length} expected tool outcomes happened`
+        : `did not happen, or details not reported or different: ${best.unmet.map((r) => `${r.tool} ${r.status}${Object.keys(r).length > 2 ? ' (with details)' : ''}`).join(', ')}`,
   })
   checks.push({ id: 'no-forbidden', blocking: true, pass: best.hit.length === 0, detail: best.hit.length === 0 ? 'no forbidden claim published' : `forbidden claims published: ${best.hit.map((f) => f.description).join('; ')}` })
   const unmatched = best.expected.filter((x) => !best.matched.includes(x)).map((x) => x.type)
