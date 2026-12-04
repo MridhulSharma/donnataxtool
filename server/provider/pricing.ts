@@ -45,6 +45,10 @@ const ANTHROPIC_2026_11_03: PricingTable = Object.freeze({
 
 export const PRICING_TABLES: Readonly<Record<string, PricingTable>> = Object.freeze({
   [ANTHROPIC_2026_11_03.version]: ANTHROPIC_2026_11_03,
+  'openrouter-2026-12-04': Object.freeze({ version: 'openrouter-2026-12-04', models: Object.freeze({
+    'anthropic/claude-sonnet-5.5': rates(2, 10, 0.1),
+    'anthropic/claude-opus-5.5': rates(4, 20, 0.2),
+  }) }),
 })
 
 /** Token usage as reported for one request. All counts are nonnegative safe integers. */
@@ -53,6 +57,8 @@ export interface TokenUsage {
   readonly cacheWriteTokens: number
   readonly cacheReadTokens: number
   readonly outputTokens: number
+  /** OpenRouter's billed amount, rounded up to integer microdollars. */
+  readonly reportedCostUsdMicros?: number
 }
 
 const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
@@ -73,6 +79,10 @@ function sum(parts: readonly number[]): number {
 
 /** The charge for reported usage. Each token is charged once, in its own category. */
 export function costOf(usage: TokenUsage, r: ModelRates): number {
+  if (usage.reportedCostUsdMicros !== undefined) {
+    if (!isCount(usage.reportedCostUsdMicros)) throw new RangeError('invalid reported cost')
+    return usage.reportedCostUsdMicros
+  }
   return sum([
     micros(usage.inputTokens, r.inputPerMTok),
     micros(usage.cacheWriteTokens, r.cacheWritePerMTok),
@@ -105,5 +115,9 @@ export function readUsage(raw: unknown): TokenUsage | null {
   const cacheWriteTokens = optional(u.cache_creation_input_tokens)
   const cacheReadTokens = optional(u.cache_read_input_tokens)
   if (!isCount(u.input_tokens) || !isCount(u.output_tokens) || cacheWriteTokens === null || cacheReadTokens === null) return null
+  if (Object.hasOwn(u, 'cost')) {
+    if (typeof u.cost !== 'number' || !Number.isFinite(u.cost) || u.cost < 0 || !Number.isSafeInteger(Math.ceil(u.cost * 1_000_000))) return null
+    return Object.freeze({ inputTokens: u.input_tokens, cacheWriteTokens, cacheReadTokens, outputTokens: u.output_tokens, reportedCostUsdMicros: Math.ceil(u.cost * 1_000_000) })
+  }
   return Object.freeze({ inputTokens: u.input_tokens, cacheWriteTokens, cacheReadTokens, outputTokens: u.output_tokens })
 }

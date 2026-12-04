@@ -11,13 +11,14 @@ export interface DemoApplicationOptions {
   config: ProviderConfig
   /** Required application-owned transport: tests and the local command use offline mocks. */
   transport: MessagesTransport
+  generationInstructions?: string
   investigation?: InvestigationOptions
 }
 
 export function createDemoApplication(options: DemoApplicationOptions) {
   if (process.env.NODE_ENV === 'production' || options.mode !== 'synthetic-demo') throw new Error('Local synthetic demo mode required')
   const registry = createDemoRegistry({ mode: options.mode })
-  const providers = createProviderFactory({ config: options.config, transport: options.transport })
+  const providers = createProviderFactory({ config: options.config, transport: options.transport, generationInstructions: options.generationInstructions })
   const histories = new Map<string, ReturnType<typeof createPublicationCoordinator>['history']>()
   const clock = options.investigation?.now ?? (() => new Date())
   const handler = createInvestigationHandler({ registry, providers, budget: budgetFromConfig(options.config), mode: options.mode,
