@@ -142,6 +142,39 @@ export function atbRollReason(d: CalendarDay): Exclude<ClosedReason, 'saturday'>
   return legalHolidayOn(d, 'statewide') ? 'legal-holiday' : null
 }
 
+/**
+ * An unresolved reading under which the last day to petition the Appellate
+ * Tax Board could be LATER than the day computed here:
+ *
+ *   plain-saturday   the day is a Saturday that is not a statewide legal
+ *                    holiday. c. 4, s. 9 names no Saturday; 831 CMR 1.36 rolls
+ *                    one only for periods set by the Board's own rules. Not
+ *                    settled for this statutory period.
+ *   suffolk-holiday  the day is Evacuation Day or Bunker Hill Day, a legal
+ *                    holiday in Suffolk County only. Whether it extends a
+ *                    petition to the statewide Board, which sits in Boston, is
+ *                    not settled.
+ *
+ * The computed day is then a conservative, PROVISIONAL last day: acting by it
+ * is safe, but its passing does not establish that the period has ended. No
+ * later date is derived from either reading (docs/A03_DEADLINES.md, section 3).
+ */
+export type AtbUnresolvedReading = 'plain-saturday' | 'suffolk-holiday'
+
+/** The Suffolk-only legal holiday on this day, if there is one. */
+export function suffolkOnlyHolidayOn(d: CalendarDay): LegalHoliday | null {
+  if (legalHolidayOn(d, 'statewide')) return null
+  return suffolkOnlyHolidays(d.year).find((h) => same(h.date, d)) ?? null
+}
+
+/** The unresolved readings that apply to an ATB petition's computed last day, in a fixed order. Empty when none does. */
+export function atbUnresolvedReadings(d: CalendarDay): AtbUnresolvedReading[] {
+  const out: AtbUnresolvedReading[] = []
+  if (weekday(d.year, d.month, d.day) === 6 && !legalHolidayOn(d, 'statewide')) out.push('plain-saturday')
+  if (suffolkOnlyHolidayOn(d)) out.push('suffolk-holiday')
+  return out
+}
+
 /** True when the day is a business day for c. 4, s. 9: not a weekend, not a statewide legal holiday. */
 export function isStatewideBusinessDay(d: CalendarDay): boolean {
   const dow = weekday(d.year, d.month, d.day)

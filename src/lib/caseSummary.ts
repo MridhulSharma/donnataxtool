@@ -380,6 +380,8 @@ export function buildDeadlineDetails(input: {
   filedOn: CalendarDay | null
   assessorsDecideBy: CalendarDay | null
   atbPetitionBy: CalendarDay | null
+  /** Why the petition date is provisional (caseTrack.atbProvisionalReason), or null when it is not. */
+  atbProvisional?: string | null
   /** Why no petition date is given although a filing date is known (caseTrack.caseTimeline). */
   atbWithheldBecause?: string | null
   atbFee: string
@@ -422,9 +424,10 @@ export function buildDeadlineDetails(input: {
     lines.push('   then, your application is "deemed denied" on that date.')
     lines.push('')
     if (atbPetitionBy) {
-      lines.push(`4. BY ${longDate(atbPetitionBy)} — Appellate Tax Board`)
+      lines.push(`4. BY ${longDate(atbPetitionBy)} — Appellate Tax Board${input.atbProvisional ? ' (PROVISIONAL DATE)' : ''}`)
       lines.push('   Three months from the denial, actual or deemed. This deadline is')
       lines.push('   jurisdictional: the Board cannot hear a late appeal.')
+      if (input.atbProvisional) lines.push(`   ${input.atbProvisional}`)
       lines.push(`   Entry fee for your assessed value: ${atbFee}`)
     } else if (input.atbWithheldBecause) {
       lines.push('4. APPELLATE TAX BOARD — no date given yet')

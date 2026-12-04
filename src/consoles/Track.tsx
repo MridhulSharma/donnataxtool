@@ -14,6 +14,7 @@ import { Console } from '../components/Console'
 import { btnSecondary, Chip, Note } from '../components/ui'
 import {
   appealCalendarEvents,
+  atbProvisionalReason,
   caseStatus,
   clearCase,
   newCase,
@@ -44,6 +45,7 @@ const STAGE_LABEL: Record<string, string> = {
   granted: 'Granted',
   denied: 'Denied',
   'atb-window-closed': 'Appeal window closed',
+  'atb-provisional-date-passed': 'Provisional appeal date passed',
 }
 
 export function Track({ subject, deadline, caseRecord, onChange }: Props) {
@@ -222,8 +224,17 @@ export function Track({ subject, deadline, caseRecord, onChange }: Props) {
                 <dd className="m-0 mt-1 font-display text-[1.05rem] font-semibold">
                   {status.timeline.atbPetitionBy ? longDate(status.timeline.atbPetitionBy) : '—'}
                 </dd>
+                {atbProvisionalReason(status.timeline) ? (
+                  <dd className="m-0 mt-1 text-[0.84rem] text-muted">Provisional date — see below</dd>
+                ) : null}
               </div>
             </dl>
+          ) : null}
+
+          {atbProvisionalReason(status.timeline) ? (
+            <Note tone="warn" title="This appeal date is provisional" className="mt-5">
+              <p className="m-0">{atbProvisionalReason(status.timeline)}</p>
+            </Note>
           ) : null}
 
           {status.timeline.atbPetitionBy ? (

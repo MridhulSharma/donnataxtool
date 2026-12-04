@@ -300,6 +300,7 @@ export function checkClaim(claim: Claim, store: TrustedEvidenceStore, state: Cas
         const filedOn = day(t.filedOn)
         const reportedOn = t.writtenDenialOn ? day(t.writtenDenialOn) : null
         let law: { deemedDeniedOn: string; atbPetitionBy: string; atbCountedFrom: string } | null = null
+        let atbProvisional = false
         if (filedOn && reportedOn) {
           const r = reportedDenialArithmetic(filedOn, reportedOn)
           law = { deemedDeniedOn: toISO(r.deemedDeniedOn), atbPetitionBy: toISO(r.atbPetitionBy), atbCountedFrom: 'written-denial' }
@@ -307,6 +308,7 @@ export function checkClaim(claim: Claim, store: TrustedEvidenceStore, state: Cas
           const c = appealTimeline({ filedOn })
           if (c.deemedDeniedOn && c.atbPetitionBy && c.atbCountedFrom) {
             law = { deemedDeniedOn: toISO(c.deemedDeniedOn), atbPetitionBy: toISO(c.atbPetitionBy), atbCountedFrom: c.atbCountedFrom }
+            atbProvisional = c.atbPetitionUnresolved.length > 0
           }
         }
         const lawful =
@@ -319,6 +321,12 @@ export function checkClaim(claim: Claim, store: TrustedEvidenceStore, state: Cas
         // than the true one, and the deemed-denial date presumes an inaction the
         // notice contradicts. Fail closed (docs/A03_DEADLINES.md, D-2).
         if (t.writtenDenialOn !== null) reject('unsupported-conclusion')
+        // A petition date on a plain Saturday or a Suffolk-only holiday is a
+        // conservative, PROVISIONAL last day: an unresolved reading could make
+        // the true one later. Contract 0.2 cannot mark a milestone provisional,
+        // so a claim stating it as THE last day is refused; the deemed-denial
+        // milestone is unaffected (docs/A03_DEADLINES.md, D-4).
+        if (claim.milestone === 'atb-petition-deadline' && atbProvisional) reject('unsupported-conclusion')
         const want =
           claim.milestone === 'deemed-denial'
             ? { date: t.deemedDeniedOn, countedFrom: 'filing-date' }

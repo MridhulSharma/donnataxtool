@@ -29,7 +29,7 @@
  *      decision dated after the deemed-denial date does not restart it.
  */
 import { useEffect, useState } from 'react'
-import { atbRollReason, bostonClosedReason, isStatewideBusinessDay, type ClosedReason } from './holidays'
+import { atbRollReason, atbUnresolvedReadings, bostonClosedReason, isStatewideBusinessDay, type AtbUnresolvedReading, type ClosedReason } from './holidays'
 import {
   ACTUAL_BILL_FIRST_INSTALLMENT,
   ACTUAL_BILL_MAIL_BY,
@@ -488,6 +488,14 @@ export interface AppealTimeline {
   atbPetitionBy: CalendarDay | null
   /** The end of the three months before any Sunday or holiday adjustment. */
   atbPetitionNominal: CalendarDay | null
+  /**
+   * Unresolved readings under which the true last day could be later than
+   * `atbPetitionBy` (holidays.ts `atbUnresolvedReadings`). Empty when the date
+   * rests only on established rules. When not empty, `atbPetitionBy` is a
+   * conservative, PROVISIONAL last day: safe to act by, but its passing does
+   * not establish that the period has ended. Never used to compute a later date.
+   */
+  atbPetitionUnresolved: AtbUnresolvedReading[]
   /** Which of the two denials the ATB date was counted from. */
   atbCountedFrom: 'written-denial' | 'deemed-denial' | null
   /** True while the dates are hypothetical because nothing has been filed. */
@@ -518,6 +526,7 @@ export function appealTimeline(input: {
     deniedOn,
     atbPetitionBy: null,
     atbPetitionNominal: null,
+    atbPetitionUnresolved: [],
     atbCountedFrom: null,
     projected: input.filedOn === null || input.filedOn === undefined,
     decisionAfterDeemedDenial: false,
@@ -546,6 +555,7 @@ export function appealTimeline(input: {
     deniedOn,
     atbPetitionBy,
     atbPetitionNominal,
+    atbPetitionUnresolved: atbUnresolvedReadings(atbPetitionBy),
     atbCountedFrom: fromDecision ? 'written-denial' : 'deemed-denial',
     projected: input.filedOn === null || input.filedOn === undefined,
     decisionAfterDeemedDenial,

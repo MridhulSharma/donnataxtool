@@ -20,7 +20,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Console } from '../components/Console'
 import { btnSecondary, CopyButton, Note } from '../components/ui'
 import { buildDeadlineDetails } from '../lib/caseSummary'
-import { appealCalendarEvents, atbWithheldReason, caseTimeline, type CaseRecord } from '../lib/caseTrack'
+import { appealCalendarEvents, atbProvisionalReason, atbWithheldReason, caseTimeline, type CaseRecord } from '../lib/caseTrack'
 import { countdown, documentDeadline, type Countdown } from '../lib/deadline'
 import { longDate, money, titleCase } from '../lib/format'
 import { buildIcs, downloadIcs, type IcsEvent } from '../lib/ics'
@@ -97,6 +97,7 @@ export function Deadline({ subject, caseRecord }: Props) {
   const { timeline, decision } = caseTimeline(caseRecord)
   const filedOn = timeline.filedOn
   const atbWithheldBecause = atbWithheldReason({ timeline, decision })
+  const atbProvisional = atbProvisionalReason(timeline)
   // The assessment on screen has its own fiscal year, and its deadline may have passed.
   const assessmentYear = subject ? documentDeadline(subject.fy, filingDeadline) : null
   const [saved, setSaved] = useState(false)
@@ -113,10 +114,11 @@ export function Deadline({ subject, caseRecord }: Props) {
         filedOn,
         assessorsDecideBy: timeline.assessorsDecideBy,
         atbPetitionBy: timeline.atbPetitionBy,
+        atbProvisional,
         atbWithheldBecause,
         atbFee: `${feeText} — ${fee.basis}`,
       }),
-    [subject, filingDeadline, filedOn, timeline, atbWithheldBecause, feeText, fee.basis],
+    [subject, filingDeadline, filedOn, timeline, atbProvisional, atbWithheldBecause, feeText, fee.basis],
   )
 
   const onCalendar = useCallback(() => {
@@ -249,7 +251,7 @@ export function Deadline({ subject, caseRecord }: Props) {
           ordinal="3"
           when={
             timeline.atbPetitionBy
-              ? `by ${longDate(timeline.atbPetitionBy)}`
+              ? `by ${longDate(timeline.atbPetitionBy)}${atbProvisional ? ' (provisional)' : ''}`
               : atbWithheldBecause
                 ? 'date not shown yet'
                 : 'three months after that'
@@ -263,6 +265,7 @@ export function Deadline({ subject, caseRecord }: Props) {
           {ATB_MUNICIPAL_TRANSFER_FEE} is not a taxpayer fee: it is what a municipality pays to
           move an appeal to the formal procedure.)
           {atbWithheldBecause ? <> {atbWithheldBecause}</> : null}
+          {atbProvisional ? <> {atbProvisional}</> : null}
         </Step>
         <Step ordinal="4" when="throughout" title="A person reviews your work">
           A navigator or clinic checks the application before it is filed, and complex cases are

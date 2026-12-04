@@ -21,6 +21,7 @@ import {
   type CalendarDay,
 } from './deadline'
 import { longDate } from './format'
+import { suffolkOnlyHolidayOn } from './holidays'
 import type { IcsEvent } from './ics'
 
 /**
@@ -74,6 +75,8 @@ export type CaseStage =
   | 'granted'
   | 'denied'
   | 'atb-window-closed'
+  /** A provisional (conservative) petition date has passed: whether the period has ended is not established. */
+  | 'atb-provisional-date-passed'
 
 export interface CaseStatus {
   stage: CaseStage
@@ -237,6 +240,7 @@ const withheld = (t: AppealTimeline, inconsistent = t.inconsistent): AppealTimel
   ...t,
   atbPetitionBy: null,
   atbPetitionNominal: null,
+  atbPetitionUnresolved: [],
   atbCountedFrom: null,
   decisionAfterDeemedDenial: false,
   inconsistent,
@@ -286,6 +290,43 @@ export function atbWithheldReason({ timeline, decision }: { timeline: AppealTime
 }
 
 /**
+ * Why the petition date shown is provisional, in plain words, or null when it
+ * rests only on established rules. Every surface that shows the date carries
+ * this (Track, the Deadline console, copied details, both calendar files).
+ * It names no later date: none is established.
+ */
+export function atbProvisionalReason(timeline: AppealTimeline): string | null {
+  const d = timeline.atbPetitionBy
+  if (!d || timeline.atbPetitionUnresolved.length === 0) return null
+  const parts: string[] = []
+  if (timeline.atbPetitionUnresolved.includes('plain-saturday')) {
+    parts.push(
+      `${longDate(d)} is a Saturday. The law that extends this deadline names Sundays and legal holidays, not Saturdays, and whether a Saturday extends it is not settled.`,
+    )
+  }
+  if (timeline.atbPetitionUnresolved.includes('suffolk-holiday')) {
+    const name = suffolkOnlyHolidayOn(d)?.name ?? 'a Suffolk County holiday'
+    parts.push(
+      `${longDate(d)} is ${name}, a legal holiday in Suffolk County only, and whether it extends a petition to the statewide Appellate Tax Board is not settled.`,
+    )
+  }
+  return `This is a provisional, conservative date. ${parts.join(' ')} Treat ${longDate(d)} as your last day; do not count on any later one.`
+}
+
+/** What to say once a provisional petition date has passed: never that the period has ended. */
+function provisionalPassed(timeline: AppealTimeline, extra: string): string {
+  const d = timeline.atbPetitionBy!
+  const why = timeline.atbPetitionUnresolved.includes('plain-saturday')
+    ? 'it fell on a Saturday, and whether a Saturday extends this deadline is not settled'
+    : `it fell on ${suffolkOnlyHolidayOn(d)?.name ?? 'a Suffolk County holiday'}, a legal holiday in Suffolk County only, and whether that extends this deadline is not settled`
+  return (
+    `The conservative last day to petition the Appellate Tax Board, ${longDate(d)}, has passed. ` +
+    `That date is provisional: ${why}. This page cannot tell you whether your appeal period has ended. ` +
+    `Contact a navigator or the Appellate Tax Board right away${extra}.`
+  )
+}
+
+/**
  * The calendar events for the dates that follow a filing, from the shared
  * decision context. Both the Track and the Deadline consoles export these, so
  * a calendar can never hold a date the page does not show.
@@ -306,11 +347,14 @@ export function appealCalendarEvents(
     })
   }
   if (timeline.atbPetitionBy) {
+    const provisional = atbProvisionalReason(timeline)
     events.push({
       date: timeline.atbPetitionBy,
-      title: 'Last day to petition the Appellate Tax Board',
+      title: provisional
+        ? 'Last day to petition the Appellate Tax Board (provisional date)'
+        : 'Last day to petition the Appellate Tax Board',
       remindDaysBefore: 21,
-      description: `Three months after the ${timeline.atbCountedFrom === 'written-denial' ? 'date of the decision' : 'deemed denial'}, moved past a Sunday or legal holiday. This limit is jurisdictional: the Board cannot hear a late appeal. Entry fee for your assessed value: ${feeText}.`,
+      description: `Three months after the ${timeline.atbCountedFrom === 'written-denial' ? 'date of the decision' : 'deemed denial'}, moved past a Sunday or legal holiday. ${provisional ? `${provisional} ` : ''}This limit is jurisdictional: the Board cannot hear a late appeal. Entry fee for your assessed value: ${feeText}.`,
     })
   }
   return events
@@ -441,15 +485,28 @@ export function caseStatus(
 
   const { deemedDeniedOn, atbPetitionBy } = timeline
 
+  const provisional = atbProvisionalReason(timeline)
+
   if (decision === 'decision-dated' && atbPetitionBy) {
     const daysUntil = daysBetweenDays(today, atbPetitionBy)
+    if (daysUntil < 0 && provisional) {
+      return {
+        stage: 'atb-provisional-date-passed',
+        timeline,
+        decision,
+        nextStep: provisionalPassed(timeline, ''),
+        nextDate: atbPetitionBy,
+        daysUntil,
+        urgent: true,
+      }
+    }
     return {
       stage: 'denied',
       timeline,
       decision,
       nextStep:
         daysUntil >= 0
-          ? 'Your application was denied. You have three months from the decision date to petition the Appellate Tax Board. This deadline is jurisdictional: the Board cannot hear a late appeal.'
+          ? `Your application was denied. You have three months from the decision date to petition the Appellate Tax Board. This deadline is jurisdictional: the Board cannot hear a late appeal.${provisional ? ` ${provisional}` : ''}`
           : 'The three months to petition the Appellate Tax Board have passed. A navigator can tell you whether anything remains open.',
       nextDate: atbPetitionBy,
       daysUntil,
@@ -473,6 +530,20 @@ export function caseStatus(
 
   if (atbPetitionBy) {
     const daysUntil = daysBetweenDays(today, atbPetitionBy)
+    if (daysUntil < 0 && provisional) {
+      return {
+        stage: 'atb-provisional-date-passed',
+        timeline,
+        decision,
+        nextStep: provisionalPassed(
+          timeline,
+          ', and ask too about the extension that can apply when the assessors never sent written notice',
+        ),
+        nextDate: atbPetitionBy,
+        daysUntil,
+        urgent: true,
+      }
+    }
     if (daysUntil < 0) {
       return {
         stage: 'atb-window-closed',
@@ -490,7 +561,7 @@ export function caseStatus(
       timeline,
       decision,
       nextStep:
-        'Three months have passed with no decision recorded here, so your application is deemed denied. You have three months from that date to petition the Appellate Tax Board. If a decision did arrive, enter the date printed on it.',
+        `Three months have passed with no decision recorded here, so your application is deemed denied. You have three months from that date to petition the Appellate Tax Board. If a decision did arrive, enter the date printed on it.${provisional ? ` ${provisional}` : ''}`,
       nextDate: atbPetitionBy,
       daysUntil,
       urgent: daysUntil <= 30,
