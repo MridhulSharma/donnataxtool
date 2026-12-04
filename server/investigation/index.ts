@@ -13,7 +13,8 @@ import { RUNTIME_DEFAULTS, type EventSink, type InvestigationDependencies,
   type ModelDecision, type ModelMessage, type SessionProvider, type StreamCompletion,
 } from '../agent/interfaces'
 import type { RegistryOutcome } from '../registry'
-import { createSemanticCritic } from '../verification/semantic'
+import type { PublicationCoordinator } from '../publication'
+import { types } from 'node:util'
 
 // Leave five seconds for final event delivery before the frontend's 30s idle cutoff.
 const PROGRESS_IDLE_MS = 25_000
@@ -43,8 +44,7 @@ interface Investigation {
   tools: number; turns: number; corrections: number; activeMs: number
   busy: boolean; terminal: boolean; cancelled: 'homeowner-request' | 'session-expired' | null
   controller?: AbortController; pending?: { kind: QuestionKind; candidates: Candidates }
-  issued: Map<VerificationResult['verificationId'], VerificationResult>
-  publishedIds: Set<string>; publishedClaims: Map<string, string>
+  publication?: PublicationCoordinator
 }
 class Stop extends Error {
   readonly code: ErrorCode
@@ -70,15 +70,26 @@ function freeze<T>(value: T): T {
   return value
 }
 
+function frozenPlain(input: unknown, depth = 0): boolean {
+  if (input === null || typeof input !== 'object') return input === null || ['string', 'number', 'boolean'].includes(typeof input)
+  if (depth > 32 || types.isProxy(input) || !Object.isFrozen(input)) return false
+  const proto = Object.getPrototypeOf(input)
+  if (proto !== Object.prototype && proto !== null && proto !== Array.prototype) return false
+  return Reflect.ownKeys(input).every(key => {
+    if (Array.isArray(input) && key === 'length') return true
+    if (typeof key !== 'string') return false
+    const d = Object.getOwnPropertyDescriptor(input, key)!
+    return 'value' in d && d.enumerable && frozenPlain(d.value, depth + 1)
+  })
+}
+
 /** No provider/network implementation; all external behavior is injected. */
 export function createInvestigationHandler(
   dependencies: InvestigationDependencies, options: InvestigationOptions = {},
 ): InvestigationHandler {
   const deps = { ...dependencies, budget: clone(dependencies.budget) }
   if (deps.mode !== 'synthetic-demo') throw new Error('Only synthetic-demo mode is supported')
-  if (deps.publication?.kind === 'test-only' && process.env.NODE_ENV !== 'test') {
-    throw new Error('Test publication gates are forbidden outside unit tests')
-  }
+  if (deps.publication !== undefined && typeof deps.publication !== 'function') throw new Error('Invalid publication factory')
   const now = options.now ?? (() => new Date())
   const mono = options.monotonicNow ?? (() => performance.now())
   const ttl = options.sessionTtlMs ?? 30 * 60_000
@@ -187,10 +198,19 @@ export function createInvestigationHandler(
       if (!inv || inv.busy) return error('internal-error')
       inv.busy = true
       const current = inv
-      let used = false
+      let used = false, abandoned = false
+      const abandon = () => {
+        if (used) return
+        abandoned = true; current.busy = false; current.terminal = true
+        update(current, { status: 'cancelled' })
+      }
+      context.signal.addEventListener('abort', abandon, { once: true })
+      if (context.signal.aborted) abandon()
       return { kind: 'stream', run: async sink => {
         if (used) throw new Error('Investigation streams are single-use')
         used = true
+        context.signal.removeEventListener('abort', abandon)
+        if (abandoned) return { kind: 'disconnected' }
         return run(current, request, context.signal, sink)
       } }
     } catch { return error('internal-error', inv?.state.investigationId ?? null) }
@@ -201,7 +221,8 @@ export function createInvestigationHandler(
       state: freeze(state), session, provider: session.provider.forInvestigation(state.investigationId),
       query: request.parcelQuery, messages: [],
       sequence: 0, lastEmitted: 0, tools: 0, turns: 0, corrections: 0, activeMs: 0,
-      busy: false, terminal: false, cancelled: null, issued: new Map(), publishedIds: new Set(), publishedClaims: new Map(),
+      busy: false, terminal: false, cancelled: null,
+      publication: deps.publication?.({ investigationId: state.investigationId, store: deps.registry.store(state.investigationId) }),
     }
     session.investigations.set(state.investigationId, inv)
     return inv
@@ -233,16 +254,18 @@ export function createInvestigationHandler(
       try { const result = await Promise.race([Promise.resolve().then(() => { guard(); return operation() }), abort]); guard(); return result }
       finally { signal.removeEventListener('abort', rejectAbort) }
     }
-    async function emit(payload: EventPayload, final = false, allowStopped = false) {
-      if (!final && !allowStopped) guard()
+    function prepare(payload: EventPayload, notBefore = 0): AgentEvent {
       if (inv.terminal) throw new Stop('internal-error')
-      const time = Math.max(stamp(), inv.lastEmitted)
+      const time = Math.max(stamp(), inv.lastEmitted, notBefore)
       const event = safeParseContract('AgentEvent', { ...payload, contractVersion: CONTRACT_VERSION,
         sessionId: inv.state.sessionId, investigationId: inv.state.investigationId,
         eventId: mint('evt'), sequence: inv.sequence, emittedAt: new Date(time).toISOString(),
       })
       if (!event.ok || utf8ByteLength(JSON.stringify(event.value)) > LIMITS.messageBytes) throw new Stop('internal-error')
-      inv.sequence++; inv.lastEmitted = time
+      return freeze(event.value)
+    }
+    async function deliver(event: AgentEvent, final = false) {
+      inv.sequence++; inv.lastEmitted = Date.parse(event.emittedAt)
       if (final) inv.terminal = true
       // A backpressured transport must not hold the lifecycle lock indefinitely.
       // Cancellation/failure may still be delivered after the WORK signal aborts.
@@ -258,11 +281,15 @@ export function createInvestigationHandler(
       try {
         await Promise.race([Promise.resolve().then(() => {
           if (deliverySignal.aborted) throw new Stop('timeout')
-          return sink.emit(freeze(event.value))
+          return sink.emit(event)
         }), interrupted])
       } catch { sinkFailed = true; controller.abort(); throw new Stop('internal-error') }
       finally { deliverySignal.removeEventListener('abort', onAbort); clearTimeout(deliveryTimer) }
       if (!final) { resetProgressTimer(); guard() }
+    }
+    async function emit(payload: EventPayload, final = false, allowStopped = false) {
+      if (!final && !allowStopped) guard()
+      await deliver(prepare(payload), final)
     }
     async function ask(kind: QuestionKind, candidates: Candidates = []) {
       const question = { questionId: mint('qst'), kind, blocking: true }
@@ -339,13 +366,24 @@ export function createInvestigationHandler(
         if (inv.turns >= RUNTIME_DEFAULTS.modelTurns) throw new Stop('tool-not-permitted')
         inv.turns++
         const control = { signal, timeoutMs: Math.max(1, Math.min(RUNTIME_DEFAULTS.providerTimeoutMs, remaining(), idleRemaining())) }
-        const response = await wait(() => inv.provider.generate(freeze(clone({ instructions: 'Gather evidence using allowed tools. Propose only evidence-backed claims. Never confirm a parcel or year, provide legal advice, or publish a result. Historical analysis cannot authorize historical filing.' + (inv.feedback ? `\nApplication verification feedback: ${JSON.stringify(inv.feedback)}` : ''),
-          context: { caseState: inv.state, evidence: deps.registry.store(inv.state.investigationId).list() }, messages: inv.messages,
-        })), control))
+        const response = await wait(() => inv.provider.generate(Object.freeze({ instructions: 'Gather evidence using allowed tools. Propose only evidence-backed claims. Never confirm a parcel or year, provide legal advice, or publish a result. Historical analysis cannot authorize historical filing.' + (inv.feedback ? `\nApplication verification feedback: ${JSON.stringify(inv.feedback)}` : ''),
+          context: freeze(clone({ caseState: inv.state, evidence: deps.registry.store(inv.state.investigationId).list() })), messages: Object.freeze(inv.messages.map(m => m.role === 'assistant' ? Object.freeze({ ...m }) : freeze(clone(m)))),
+        }), control))
         if (response.kind !== 'decision') throw new Stop(response.code === 'timeout' || response.code === 'aborted' ? 'timeout' : response.code === 'budget-exceeded' ? 'rate-limited' : response.code === 'invalid-response' ? 'invalid-schema' : 'source-unavailable')
         const decision = Decision.safeParse(clone(response.decision))
         if (!decision.success || utf8ByteLength(JSON.stringify(decision.data)) > LIMITS.messageBytes) throw new Stop('invalid-schema')
-        inv.messages.push({ role: 'assistant', decision: decision.data as ModelDecision })
+        // Validate independently for authority; retain identity ONLY for immutable plain
+        // normalized transcript data, so A-06 can replay its private original blocks.
+        if (decision.data.kind === 'tools') for (const call of decision.data.calls) {
+          if (!safeParseContract('ToolCallRequest', { contractVersion: CONTRACT_VERSION, sessionId: inv.state.sessionId, investigationId: inv.state.investigationId, toolCallId: 'call_validate0001', tool: call.tool, args: call.args }).ok) throw new Stop('invalid-schema')
+        }
+        if (decision.data.kind === 'claims') for (const claim of decision.data.claims) {
+          if (!claim || typeof claim !== 'object' || Object.hasOwn(claim, 'claimId') || !safeParseContract('Claim', { ...claim, claimId: 'clm_validate0001' }).ok) throw new Stop('invalid-schema')
+        }
+        const original = response.decision
+        const retained = frozenPlain(original) && contentDigest(original) === contentDigest(decision.data)
+          ? original : freeze(decision.data as ModelDecision)
+        inv.messages.push(Object.freeze({ role: 'assistant', decision: retained }))
         if (decision.data.kind === 'stop') throw new Stop('verification-unavailable')
         if (decision.data.kind === 'clarification') {
           const question = decision.data.question
@@ -377,24 +415,15 @@ export function createInvestigationHandler(
         update(inv, { status: 'verifying' })
         await emit({ type: 'verification-started', claimCount: claims.length })
         const store = deps.registry.store(inv.state.investigationId)
-        const det = safeParseContract('VerificationResult', deps.deterministicVerifier({ claims, caseState: inv.state, store }))
+        if (!inv.publication) throw new Stop('internal-error')
+        const semanticControl = { signal, timeoutMs: Math.max(1, Math.min(remaining(), idleRemaining(), RUNTIME_DEFAULTS.providerTimeoutMs)) }
+        const checked = safeParseContract('VerificationResult', await wait(() => inv.publication!.verify(
+          { claims, caseState: inv.state },
+          { provider: inv.provider.critic(semanticControl), timeoutMs: semanticControl.timeoutMs },
+        )))
         guard()
-        if (!det.ok || det.value.investigationId !== inv.state.investigationId || inv.issued.has(det.value.verificationId)) throw new Stop('verification-unavailable')
-        let verification = det.value
-        if (verification.deterministic.status === 'unavailable') throw new Stop('verification-unavailable')
-        if (verification.deterministic.status === 'pass') {
-          const semanticControl = { signal, timeoutMs: Math.max(1, Math.min(remaining(), idleRemaining(), RUNTIME_DEFAULTS.providerTimeoutMs)) }
-          const semantic = await wait(() => createSemanticCritic({ provider: inv.provider.critic(semanticControl), timeoutMs: semanticControl.timeoutMs })({ claims, deterministicResult: verification, caseState: inv.state, store }))
-          guard()
-          const result = safeParseContract('VerificationResult', { ...verification,
-            status: semantic.status === 'unavailable' ? 'unavailable' : semantic.status === 'reject' ? 'reject' : 'pass',
-            semantic: { status: semantic.status, criticVersion: semantic.criticVersion },
-            findings: [...verification.findings.filter(f => f.layer === 'deterministic'), ...semantic.findings],
-          })
-          if (!result.ok) throw new Stop('verification-unavailable')
-          verification = result.value
-        }
-        inv.issued.set(verification.verificationId, freeze(clone(verification)))
+        if (!checked.ok || checked.value.investigationId !== inv.state.investigationId) throw new Stop('verification-unavailable')
+        const verification = checked.value
         if (verification.status === 'unavailable') throw new Stop('verification-unavailable')
         if (verification.status === 'reject') {
           if (inv.corrections >= RUNTIME_DEFAULTS.correctionAttempts) throw new Stop('verification-unavailable')
@@ -408,17 +437,17 @@ export function createInvestigationHandler(
         if (evidence.some(e => !e)) throw new Stop('verification-unavailable')
         const selected = evidence as Evidence[]
         guard()
-        if (!deps.publication) throw new Stop('internal-error')
-        const approved = deps.publication.gate({ verificationId: verification.verificationId, claims, evidence: selected }, {
-          issued: new Map(inv.issued), store, production: deps.publication.kind !== 'test-only',
-          published: { verificationIds: new Set(inv.publishedIds), claimDigests: new Map(inv.publishedClaims) },
-        })
+        // Validate the FULL event and byte cap before consuming authorization.
+        const prepared = prepare({ type: 'verified-result', claims, evidence: selected, verification }, Date.parse(verification.checkedAt))
         guard()
-        if (!approved.ok) throw new Stop('verification-unavailable')
-        // Record authorization before output; no re-publication after a disconnect.
-        inv.publishedIds.add(verification.verificationId)
-        for (const c of claims) inv.publishedClaims.set(c.claimId, contentDigest(c))
-        await emit({ type: 'verified-result', claims, evidence: selected, verification }, true)
+        // Synchronous commit follows the final lifecycle check with no await.
+        const committed = inv.publication.commit({ verificationId: verification.verificationId, claims, evidence: selected })
+        if (!committed.ok) throw new Stop('verification-unavailable')
+        // Only coordinator-owned immutable content may become outgoing claims.
+        const outgoing = { ...prepared, ...committed.publication }
+        const event = safeParseContract('AgentEvent', outgoing)
+        if (!event.ok || utf8ByteLength(JSON.stringify(event.value)) > LIMITS.messageBytes) throw new Stop('internal-error')
+        await deliver(freeze(event.value), true)
         update(inv, { status: 'complete' })
         return { kind: 'terminal' }
       }

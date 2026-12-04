@@ -1,11 +1,12 @@
 /** Internal A-06/A-07 seam. Not a wire contract; shared contracts remain 0.2. */
 import type {
   AgentEvent, ApiErrorResponse, CaseState, Claim, ClientRequest,
-  DeterministicVerifier, Evidence, InvestigationId, PublicationGate,
+  Evidence, InvestigationId, PublicationGate, TrustedEvidenceStore,
   QuestionKind, SessionId, ToolCallRequest,
 } from '../../shared/contracts'
 import type { RegistryOutcome, ToolRegistry } from '../registry'
 import type { CriticProvider } from '../verification/semantic'
+import type { PublicationCoordinator } from '../publication'
 
 export const RUNTIME_DEFAULTS = Object.freeze({
   toolAttempts: 12,
@@ -134,6 +135,7 @@ export type InvestigationHandler = (
   context: { signal: AbortSignal },
 ) => Promise<InvestigationResponse>
 
+/** Legacy test helper type only; a pure gate is no longer an investigation dependency. */
 export type PublicationAuthorization =
   | { kind: 'application'; gate: PublicationGate }
   | { kind: 'test-only'; gate: PublicationGate }
@@ -142,9 +144,11 @@ export type PublicationAuthorization =
 export interface InvestigationDependencies {
   registry: ToolRegistry
   providers: ProviderFactory
-  deterministicVerifier: DeterministicVerifier
-  /** Missing means fail closed; test-only gates must be refused outside tests. */
-  publication?: PublicationAuthorization
+  /** One retained application coordinator per investigation; missing fails closed. */
+  publication?: (input: {
+    investigationId: InvestigationId
+    store: TrustedEvidenceStore
+  }) => PublicationCoordinator
   budget: { maxUsdMicros: number; callLimits: ProviderCallLimits }
   mode: 'synthetic-demo'
 }

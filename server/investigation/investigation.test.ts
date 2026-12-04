@@ -3,7 +3,8 @@ import { createInvestigationHandler, type InvestigationOptions } from '.'
 import { scriptedProvider, type ScriptStep, type ScriptOptions } from './scripted-provider'
 import { createDonnaRegistry, ADAPTERS, type ToolRegistry } from '../registry'
 import { fakeCitywide, cityProperty } from '../registry/testkit'
-import { createDeterministicVerifier } from '../verification/deterministic'
+import type { DeterministicVerifier } from '../../shared/contracts'
+import { createPublicationCoordinator } from '../publication'
 import { safeParseContract, contentDigest, type AgentEvent, type ClientRequest, type VerificationResult, ParcelId, CalendarDate } from '../../shared/contracts'
 import type { InvestigationDependencies, InvestigationHandler, InvestigationResponse, ModelOutcome, ModelRequest, ModelDecision, ProposedClaim, PublicationAuthorization } from '../agent/interfaces'
 
@@ -18,14 +19,30 @@ const start = (patch: Partial<Extract<ClientRequest, { type: 'start-investigatio
 })
 function fixture(steps: readonly ScriptStep[] = [], config: {
   registry?: ToolRegistry; options?: InvestigationOptions; publication?: PublicationAuthorization | null;
-  script?: Partial<ScriptOptions>; verifier?: InvestigationDependencies['deterministicVerifier']; budget?: number;
+  script?: Partial<ScriptOptions>; verifier?: DeterministicVerifier; budget?: number;
 } = {}) {
   const clock = config.options?.now ?? (() => new Date(DATE))
   const provider = scriptedProvider({ steps, ...config.script })
   const registry = config.registry ?? createDonnaRegistry({ citywide: null })
-  const verifier = config.verifier ?? createDeterministicVerifier({ newVerificationId: () => `ver_loop${String(++serial).padStart(8, '0')}`, now: () => clock().toISOString() })
-  const handler = createInvestigationHandler({ registry, providers: provider, deterministicVerifier: verifier,
-    publication: config.publication === null ? undefined : config.publication ?? accept,
+  const handler = createInvestigationHandler({ registry, providers: provider,
+    publication: config.publication === null ? undefined : ({ investigationId, store }) => {
+      const actual = createPublicationCoordinator({ investigationId, store,
+        verifier: { newVerificationId: () => `ver_loop${String(++serial).padStart(8, '0')}`, now: () => clock().toISOString() },
+        critic: { provider: { version: 'unconfigured', review: async () => { throw new Error('Current critic required') } } },
+      })
+      let last: VerificationResult | undefined
+      return { ...actual,
+        async verify(input, critic) {
+          last = config.verifier ? config.verifier({ ...input, store }) : await actual.verify(input, critic)
+          return last
+        },
+        commit(candidate) {
+          const probe = config.publication?.gate(candidate, { issued: new Map(last ? [[last.verificationId, last]] : []), store,
+            published: { verificationIds: new Set(), claimDigests: new Map() }, production: true })
+          return probe && !probe.ok ? probe : actual.commit(candidate)
+        },
+      }
+    },
     mode: 'synthetic-demo', budget: { maxUsdMicros: config.budget ?? 100, callLimits: { maxInputTokens: 10000, maxOutputTokens: 4000 } },
   }, { now: clock, ...config.options })
   return { handler, provider, registry }
@@ -195,9 +212,9 @@ describe('actual registry, verifier and publication integration', () => {
     const providers = scriptedProvider({ steps: [] })
     vi.stubEnv('NODE_ENV', 'production')
     expect(() => createInvestigationHandler({ registry: createDonnaRegistry({ citywide: null }), providers,
-      deterministicVerifier: () => { throw new Error('Never reached') }, publication: accept,
+      publication: accept as unknown as InvestigationDependencies['publication'],
       mode: 'synthetic-demo', budget: { maxUsdMicros: 10, callLimits: { maxInputTokens: 1000, maxOutputTokens: 1000 } },
-    })).toThrow('Test publication gates')
+    })).toThrow('Invalid publication factory')
   })
   for (const [label, patch, reason] of [
     ['wrong parcel', { parcelId: '2201162000' }, 'wrong-parcel'],
@@ -493,7 +510,7 @@ it('openSession configuration failure returns a redacted pre-stream error', asyn
   const providers = scriptedProvider({ steps: [] })
   providers.openSession = () => { throw new Error('ProviderConfigurationError: secret value') }
   const handler = createInvestigationHandler({ registry: createDonnaRegistry({ citywide: null }), providers,
-    deterministicVerifier: () => { throw new Error('Never reached') }, mode: 'synthetic-demo',
+    mode: 'synthetic-demo',
     budget: { maxUsdMicros: 100, callLimits: { maxInputTokens: 1000, maxOutputTokens: 1000 } },
   }, { now: () => new Date(DATE) })
   const result = await handler(start(), { signal: noopSignal() })

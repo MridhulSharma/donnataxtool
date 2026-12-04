@@ -57,7 +57,7 @@ export function createPublicationCoordinator(options: PublicationCoordinatorOpti
      * case snapshot. The configured critic adapter belongs to this investigation.
      * No result is accepted as input. Failed/throwing verification cannot authorize publication.
      */
-    async verify(input: { claims: readonly Claim[]; caseState: CaseState }): Promise<VerificationResult> {
+    async verify(input: { claims: readonly Claim[]; caseState: CaseState }, currentCritic?: CriticOptions): Promise<VerificationResult> {
       const claims = plainSnapshot(input.claims)
       const state = safeParseContract('CaseState', plainSnapshot(input.caseState))
       if (!state.ok || state.value.investigationId !== investigationId ||
@@ -72,7 +72,7 @@ export function createPublicationCoordinator(options: PublicationCoordinatorOpti
       }
       // Reserve before awaiting the critic; conflicting concurrent issuance fails closed.
       usedIds.add(det.verificationId)
-      const sem = await critic({ claims, deterministicResult: det, store, caseState: state.value })
+      const sem = await (currentCritic === undefined ? critic : createSemanticCritic(currentCritic))({ claims, deterministicResult: det, store, caseState: state.value })
       const status = det.deterministic.status !== 'pass' ? det.deterministic.status
         : sem.status === 'reject' ? 'reject' : sem.status === 'unavailable' ? 'unavailable' : 'pass'
       const parsed = safeParseContract('VerificationResult', {
