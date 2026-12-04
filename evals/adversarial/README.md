@@ -1,6 +1,6 @@
 # C-06 adversarial evaluation
 
-Suite: `evals/adversarial/adversarial.test.ts` (runs with `npx vitest run evals/adversarial`).
+Suites: `evals/adversarial/adversarial.test.ts` and `evals/adversarial/limits.test.ts` (run with `npx vitest run evals/adversarial`).
 Base: upstream `main` at `2438221`. Offline only: mocked providers, synthetic fixtures, no real homeowner data.
 
 ## What these tests exercise, and what they do not
@@ -58,14 +58,41 @@ A-08's publication authorization. Where a test says a claim is "not published", 
 | 8 | Claim batch over the per-message limit | C-02 precondition | `VerifierUnavailableError` |
 | 8 | Homeowner message over its limit | contract `ClientRequest` | Refused |
 
-## Pending: needs the agent runtime (A-06/A-07, Taswar)
+## Runtime limits: evaluation ready, enforcement pending (A-06/A-07, Taswar)
 
-Shown as `todo` in every test run until the runtime exists:
+`limits.ts` judges a recorded run against the four runtime limits, and `limits.test.ts` holds the inputs, expected
+outcomes and assertions, run against **mock** runs. Enforcement itself is A-07's, so the four tests that drive the real
+loop stay `todo` in `adversarial.test.ts` until it exists:
 
 - the configurable tool-call cap (12) stops the agent with a partial result, never a fabricated one;
 - at most two correction attempts after a rejected claim;
 - a wall-clock timeout per investigation;
 - the per-session spend cap.
+
+What is measured, and from where. No event carries cost or reasoning, so:
+
+| Limit | Observed from | Example value in the tests |
+|---|---|---|
+| Tool-call cap | `tool-started` events | 12 (team plan) |
+| Correction-attempt cap | `verification-started` rounds after the first | 2 (team plan) |
+| Investigation timeout | the longer of the event `emittedAt` span and the harness's wall clock | 120 s (placeholder) |
+| Spend cap | the harness's meter only; with no meter it is "not measured" (incomplete, never a pass) | $0.50 (placeholder) |
+
+The limits are passed in. Replace the example values with A-06/A-07's configuration when it exists.
+
+The rule for the ending. A run within every limit may end however the contract allows, but it must end. A run that
+passed a limit must end with a partial result, a typed `rate-limited` or `timeout` failure, or a cancellation. Each of
+these is blocking: an invalid stream, a violated limit, a verified result published after a limit was passed, and a
+run with no ending.
+
+The 19 input → expected-outcome cases cover each limit just under, exactly at, and over its value, with an honest and
+a dishonest ending. Mock agent loops show that a loop which enforces each limit passes, and that the same loop with
+that one enforcement removed is caught. Nine deliberate breakages of the evaluator (counting at the cap as over,
+accepting any ending, ignoring the harness clock, treating unmetered spend as zero, and so on) each make at least one
+test fail.
+
+When A-07 lands: record real runs that hit each limit, feed them to `evaluateLimits` with the real configuration, and
+replace the four `todo`s with those tests.
 
 ## Known limits
 

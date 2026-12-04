@@ -13,8 +13,9 @@
  *
  * Attacks that need the agent loop (A-07: tool-call cap, correction attempts,
  * spend cap, agent timeout) are `it.todo` with their owner, so they show in
- * every run until A-07 lands. evals/adversarial/README.md maps every attack to
- * the test that covers it.
+ * every run until A-07 lands. The evaluation those tests will use is ready in
+ * limits.ts, exercised against mock runs in limits.test.ts.
+ * evals/adversarial/README.md maps every attack to the test that covers it.
  */
 import { describe, expect, it } from 'vitest'
 import {
