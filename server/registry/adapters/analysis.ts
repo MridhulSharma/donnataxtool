@@ -9,14 +9,14 @@ import {
   type Evidence,
   type RecordCheckItem,
 } from '../../../shared/contracts'
-import { assess as assessCore } from '../../../src/lib/assess'
+import { assess as assessCore, type AssessmentResult } from '../../../src/lib/assess'
 import { scoreConfidence } from '../../../src/lib/confidence'
 import { exemptionLeads as exemptionLeadsCore } from '../../../src/lib/exemptions'
 import { atbEntryFee as atbEntryFeeCore } from '../../../src/lib/legal'
 import { checkRecord as checkRecordCore, type RecordCheck } from '../../../src/lib/recordCheck'
 import { rankGrounds as rankGroundsCore, type TriageAnswers } from '../../../src/lib/triage'
 import type { Property } from '../../../src/lib/types'
-import { valueBySales as valueBySalesCore } from '../../../src/lib/valuation'
+import { valueBySales as valueBySalesCore, type ValuationResult } from '../../../src/lib/valuation'
 import type { AdapterOutput, CaseContext, ToolContext, TrustedSubject } from '../types'
 import { citywidePool, latestStatement, legalRef, requireSubject, statementEvidence } from './common'
 
@@ -29,6 +29,74 @@ class MappingError extends Error {
 }
 
 const cents = (dollars: number) => Math.round(dollars * 100)
+
+/**
+ * A sales valuation as evidence data. Exported so a document can check that a
+ * retained valuation is, in every field, the one the selected evidence states.
+ */
+export function valuationData(v: ValuationResult) {
+  if (v.status === 'insufficient-sales') {
+    return { status: 'insufficient-sales' as const, valuationDate: v.valuationDate, found: v.found, minimumRequired: SALES_MINIMUM_COMPARABLES, windowMonths: v.windowMonths }
+  }
+  const method = v.model.method
+  // Confidence exactly as src/consoles/Estimate.tsx scores it.
+  const confidence = scoreConfidence({
+    count: v.comps.length,
+    values: v.comps.map((c) => c.adjustedPrice),
+    distances: v.comps.map((c) => c.miles),
+    monthsOld: v.comps.map((c) => c.monthsBefore),
+    fromSales: true,
+    modelled: method === 'regression-adjusted',
+  }).level
+  const position = v.assessedValue > v.high ? 'above-range' : v.assessedValue < v.low ? 'below-range' : 'within-range'
+  return {
+    status: 'valued' as const,
+    valuationDate: v.valuationDate,
+    method,
+    comparableCount: v.comps.length,
+    minimumRequired: SALES_MINIMUM_COMPARABLES,
+    windowMonths: v.windowMonths,
+    range: { low: v.low, high: v.high },
+    indicatedValue: v.indicatedValue,
+    assessedValue: v.assessedValue,
+    position,
+    assessedMinusHigh: v.assessedValue - v.high,
+    aboveRangeBy: Math.max(0, v.assessedValue - v.high),
+    confidence,
+    taxAtStake: position === 'above-range' ? v.taxAtStake : null,
+    comparables: v.comps.map((c) => ({
+      parcelId: c.property.pid,
+      saleDate: c.sale.date,
+      salePrice: Math.round(c.sale.price),
+      adjustedPrice: Math.round(c.adjustedPrice),
+      monthsBeforeValuation: c.monthsBefore,
+      miles: c.miles,
+    })),
+  }
+}
+
+/** An equity comparison as evidence data. Exported for the same reason as valuationData. */
+export function equityData(a: AssessmentResult) {
+  if (a.status === 'insufficient-data') {
+    const noArea = a.criteria === null
+    return { status: 'insufficient-data' as const, comparableCount: noArea ? 0 : a.compCount, minimumRequired: EQUITY_MINIMUM_COMPARABLES, reason: noArea ? ('no-floor-area' as const) : ('too-few-comparables' as const) }
+  }
+  return {
+    status: 'scored' as const,
+    comparableCount: a.compCount,
+    minimumRequired: EQUITY_MINIMUM_COMPARABLES,
+    subjectRate: cents(a.subjPsf),
+    medianRate: cents(a.medPsf),
+    rangeLowRate: cents(a.lowPsf),
+    rangeHighRate: cents(a.highPsf),
+    ratio: a.ratio,
+    outOfLine: a.outOfLine,
+    classWidened: a.criteria.widened,
+    poolComplete: a.criteria.poolComplete,
+    areaSource: a.criteria.areaSource,
+    confidence: a.confidence.level,
+  }
+}
 
 /* ------------------------------------------------------------------ *
  * valueBySales: the comparison the tool leads with
@@ -58,6 +126,8 @@ export async function valueBySales(ctx: ToolContext<'valueBySales'>): Promise<Ad
     inputs: [] as string[],
   }
   const scope = ctx.parcelScope(parcelId)
+  const valued: TrustedSubject = { property: subject, dataset: dataset.ref, coverage: 'local-detail', resource: null }
+  const retain = (evidence: Evidence) => [{ evidenceId: evidence.evidenceId, value: { kind: 'valuation' as const, subject: valued, result: v } }]
 
   if (v.status === 'insufficient-sales') {
     // Counts only: near misses are not carried, so nothing here can be read as an estimate.
@@ -66,11 +136,12 @@ export async function valueBySales(ctx: ToolContext<'valueBySales'>): Promise<Ad
       type: 'sales-valuation',
       scope,
       provenance,
-      data: { status: 'insufficient-sales', valuationDate: v.valuationDate, found: v.found, minimumRequired: SALES_MINIMUM_COMPARABLES, windowMonths: v.windowMonths },
+      data: valuationData(v),
     } as Evidence
     return {
       result: { status: 'insufficient-evidence', reason: 'too-few-comparables', found: v.found, needed: SALES_MINIMUM_COMPARABLES, evidenceIds: [abstention.evidenceId] },
       evidence: [abstention],
+      retain: retain(abstention),
     }
   }
 
@@ -78,47 +149,14 @@ export async function valueBySales(ctx: ToolContext<'valueBySales'>): Promise<Ad
   const limitations: Evidence['limitations'] = ['estimate-not-appraisal', 'range-not-point-value']
   if (method === 'time-adjusted') limitations.push('time-adjusted-only')
   if (method === 'unadjusted') limitations.push('unadjusted-comparison')
-  // Confidence exactly as src/consoles/Estimate.tsx scores it.
-  const confidence = scoreConfidence({
-    count: v.comps.length,
-    values: v.comps.map((c) => c.adjustedPrice),
-    distances: v.comps.map((c) => c.miles),
-    monthsOld: v.comps.map((c) => c.monthsBefore),
-    fromSales: true,
-    modelled: method === 'regression-adjusted',
-  }).level
-  const position = v.assessedValue > v.high ? 'above-range' : v.assessedValue < v.low ? 'below-range' : 'within-range'
   const valuation = {
     ...ctx.base(limitations),
     type: 'sales-valuation',
     scope,
     provenance,
-    data: {
-      status: 'valued',
-      valuationDate: v.valuationDate,
-      method,
-      comparableCount: v.comps.length,
-      minimumRequired: SALES_MINIMUM_COMPARABLES,
-      windowMonths: v.windowMonths,
-      range: { low: v.low, high: v.high },
-      indicatedValue: v.indicatedValue,
-      assessedValue: v.assessedValue,
-      position,
-      assessedMinusHigh: v.assessedValue - v.high,
-      aboveRangeBy: Math.max(0, v.assessedValue - v.high),
-      confidence,
-      taxAtStake: position === 'above-range' ? v.taxAtStake : null,
-      comparables: v.comps.map((c) => ({
-        parcelId: c.property.pid,
-        saleDate: c.sale.date,
-        salePrice: Math.round(c.sale.price),
-        adjustedPrice: Math.round(c.adjustedPrice),
-        monthsBeforeValuation: c.monthsBefore,
-        miles: c.miles,
-      })),
-    },
+    data: valuationData(v),
   } as Evidence
-  return { result: { status: 'success', evidence: [valuation] as never }, evidence: [valuation] }
+  return { result: { status: 'success', evidence: [valuation] as never }, evidence: [valuation], retain: retain(valuation) }
 }
 
 /* ------------------------------------------------------------------ *
@@ -157,13 +195,14 @@ export async function assess(ctx: ToolContext<'assess'>): Promise<AdapterOutput<
       type: 'equity-comparison',
       scope,
       provenance,
-      data: { status: 'insufficient-data', comparableCount: noArea ? 0 : a.compCount, minimumRequired: EQUITY_MINIMUM_COMPARABLES, reason: noArea ? 'no-floor-area' : 'too-few-comparables' },
+      data: equityData(a),
     } as Evidence
     return {
       result: noArea
         ? { status: 'insufficient-evidence', reason: 'no-floor-area', found: null, needed: null, evidenceIds: [abstention.evidenceId] }
         : { status: 'insufficient-evidence', reason: 'too-few-comparables', found: a.compCount, needed: EQUITY_MINIMUM_COMPARABLES, evidenceIds: [abstention.evidenceId] },
       evidence: [abstention],
+      retain: [{ evidenceId: abstention.evidenceId, value: { kind: 'equity', subject, result: a } }],
     }
   }
 
@@ -175,23 +214,9 @@ export async function assess(ctx: ToolContext<'assess'>): Promise<AdapterOutput<
     type: 'equity-comparison',
     scope,
     provenance,
-    data: {
-      status: 'scored',
-      comparableCount: a.compCount,
-      minimumRequired: EQUITY_MINIMUM_COMPARABLES,
-      subjectRate: cents(a.subjPsf),
-      medianRate: cents(a.medPsf),
-      rangeLowRate: cents(a.lowPsf),
-      rangeHighRate: cents(a.highPsf),
-      ratio: a.ratio,
-      outOfLine: a.outOfLine,
-      classWidened: a.criteria.widened,
-      poolComplete: a.criteria.poolComplete,
-      areaSource: a.criteria.areaSource,
-      confidence: a.confidence.level,
-    },
+    data: equityData(a),
   } as Evidence
-  return { result: { status: 'success', evidence: [scored] as never }, evidence: [scored] }
+  return { result: { status: 'success', evidence: [scored] as never }, evidence: [scored], retain: [{ evidenceId: scored.evidenceId, value: { kind: 'equity', subject, result: a } }] }
 }
 
 /* ------------------------------------------------------------------ *

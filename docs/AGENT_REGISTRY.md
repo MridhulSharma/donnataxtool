@@ -142,14 +142,32 @@ their evidence has `hasSalePrices: false` and `citywide-record-no-sales`, and
 | `buildCaseSummary` | implemented | `caseSummary.ts` | see below |
 | `buildEvidencePacket` | implemented | `packet.ts` | owner name, phone, opinion of value passed as null |
 
-**Documents.** Built from trusted data, not from the selected evidence's values: the
-subject is read again from its source; a selected valuation or equity comparison is
-recomputed and must agree with what was selected, or nothing is built; purchases and
-record errors enter only through selected homeowner statements; the deadline is the
-requested year's. Every selected id must be in this investigation's store and scoped to
-the case's parcel and year. A selection without the parcel's property record is
-`insufficient-evidence: no-evidence-selected`. Every document has the signature and the
-opinion of value left blank and `requiresHumanReview: true`. Donna files nothing.
+**Documents.** Every property-specific fact a document states is one its selected
+evidence states:
+
+- The subject is the snapshot retained with the selected property record, never
+  whatever a later lookup established; it must map back exactly to that record's
+  data and dataset. Two selected records that disagree are refused
+  (`invalid-input` naming the second).
+- A selected valuation or equity comparison is rendered from the result retained
+  with it (the same comparables, adjustments and figures), must map back field
+  for field to the selected evidence (`valuationData`, `equityData`), and must
+  have been computed on the selected record; otherwise it is refused. Nothing
+  unselected is drawn on.
+- Purchases, wrong records and the homeowner's view of the value enter only
+  through selected homeowner statements.
+- Documents are drafts (`draft` in `caseSummary.ts`; the browser does not set it
+  and is unchanged). Without a selected `value-too-high: believes` statement, the
+  homeowner's view of the value and the relief asked for are bracketed prompts
+  for them to complete. A request never names a figure: that is the opinion of
+  value, left blank. Payment is stated as the legal requirement, never as
+  something the homeowner is doing. The packet says the form is not included and
+  is the homeowner's to complete and sign. Inspections are left to the homeowner.
+- Every selected id must be in this investigation's store and scoped to the case's
+  parcel and year. A selection without the parcel's property record is
+  `insufficient-evidence: no-evidence-selected`. The document cites only the items
+  it drew on. Signature and opinion of value are blank, `requiresHumanReview: true`,
+  and Donna files nothing.
 
 ## Where 0.2 has no variant (reported, not worked around in the contract)
 

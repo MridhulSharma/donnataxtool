@@ -220,7 +220,11 @@ export function buildEvidencePacket(input: PacketInput): string {
   lines.push(rule)
   lines.push('')
   lines.push('WHAT IS IN THIS PACKET')
-  lines.push('  1. State Tax Form 128, filled in and signed by me')
+  lines.push(
+    input.draft
+      ? '  1. State Tax Form 128 (not included: the homeowner completes and signs it)'
+      : '  1. State Tax Form 128, filled in and signed by me',
+  )
   lines.push('  2. This statement of my case')
   lines.push('  3. The comparable properties and the arithmetic')
   lines.push('  4. The record the city holds for my property')

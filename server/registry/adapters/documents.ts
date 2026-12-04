@@ -2,45 +2,54 @@
  * buildCaseSummary and buildEvidencePacket.
  *
  * The text is written by Donna's own functions (caseSummary.ts, packet.ts),
- * never by a model. Their input is rebuilt from trusted data, not taken from
- * the selected evidence's values and not from the request:
+ * never by a model, and every property-specific fact in it is one the selected
+ * evidence states:
  *
- *   - the subject is the confirmed parcel's record, read again from the source;
- *   - a selected sales valuation or equity comparison is recomputed with the
- *     same function and pool, and must agree with the evidence selected;
- *     if it does not, nothing is built;
- *   - a purchase or a wrong record enters only through a selected
- *     homeowner-statement item;
- *   - the deadline is the requested year's, from deadline.ts.
+ *   - The subject is the snapshot the registry froze when the selected
+ *     property record was issued, never whatever a later lookup established.
+ *     It must map back to exactly the record's data and dataset.
+ *   - A selected sales valuation or equity comparison is rendered from the
+ *     result frozen when it was issued: the same comparables, adjustments and
+ *     figures. It must map back, field for field, to the selected evidence, and
+ *     must have been computed on the selected record. Nothing unselected is
+ *     drawn on.
+ *   - A purchase, a wrong record, and the homeowner's own view of the value
+ *     enter only through selected homeowner-statement items.
+ *   - The deadline is the requested year's.
  *
- * Owner name, telephone and opinion of value are passed as null: the
- * homeowner adds them in the browser, signs, and files. Donna files nothing.
- * Every document says a human must review it first.
+ * Documents are drafts (`draft` in caseSummary.ts): no valuation position the
+ * homeowner has not stated, no payment the homeowner has not reported, no
+ * signed or filed form. Owner name, telephone and opinion of value are null;
+ * the homeowner adds them in the browser, signs, and files. Donna files nothing.
  *
- * A selection must include the parcel's property record for the requested
- * year. Without one, or when nothing selected can be drawn on, the result is
- * insufficient-evidence: no-evidence-selected.
+ * A selection without the parcel's property record is insufficient-evidence:
+ * no-evidence-selected. Selected items that disagree with one another (two
+ * records saying different things, a valuation computed on another record) are
+ * refused as invalid input naming the item; a snapshot that no longer matches
+ * its own evidence is an internal error.
  */
 import { LIMITS, type Evidence, type HomeownerStatement } from '../../../shared/contracts'
-import { assess as assessCore, type AssessmentResult } from '../../../src/lib/assess'
+import type { AssessmentResult } from '../../../src/lib/assess'
 import { buildCaseSummary as summaryCore, type CaseInput } from '../../../src/lib/caseSummary'
 import { rollToBusinessDay } from '../../../src/lib/deadline'
 import { buildEvidencePacket as packetCore } from '../../../src/lib/packet'
-import { valueBySales as valueBySalesCore, type ValuationResult } from '../../../src/lib/valuation'
-import type { AdapterOutput, ToolContext } from '../types'
-import { citywidePool, requireSubject } from './common'
+import type { ValuationResult } from '../../../src/lib/valuation'
+import type { AdapterOutput, Retained, ToolContext, TrustedSubject } from '../types'
+import { equityData, valuationData } from './analysis'
+import { recordData } from './common'
 
 type DocTool = 'buildCaseSummary' | 'buildEvidencePacket'
+type Result = AdapterOutput<DocTool>['result']
 
-/** Thrown when selected evidence no longer agrees with the data it came from. Reported as internal-error. */
-class StoreDisagreement extends Error {
+/** A retained snapshot that no longer maps back to its own evidence. Reported as internal-error. */
+class SnapshotDisagreement extends Error {
   constructor(what: string) {
-    super(`Selected evidence disagrees with trusted data: ${what}`)
-    this.name = 'StoreDisagreement'
+    super(`A retained snapshot disagrees with its evidence: ${what}`)
+    this.name = 'SnapshotDisagreement'
   }
 }
 
-/** The words a record-wrong statement's field is written with in the summary. */
+/** The words a record-wrong statement's field is written with. */
 const FIELD_WORDS: Readonly<Record<string, string>> = Object.freeze({
   'floor-area': 'The floor area on the record is wrong.',
   bedrooms: 'The number of bedrooms on the record is wrong.',
@@ -51,78 +60,98 @@ const FIELD_WORDS: Readonly<Record<string, string>> = Object.freeze({
   other: 'Something else on the record is wrong.',
 })
 
-type Selection =
-  | { ok: true; items: Evidence[] }
-  | { ok: false; result: AdapterOutput<DocTool>['result'] }
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const conflict = (index: number): Result => ({ status: 'invalid-input', code: 'invalid-schema', field: `args.evidenceIds.${index}` })
+
+type Picked = { index: number; item: Evidence }
 
 /** Resolve every selected id in this investigation's store, for this parcel and year. */
-function select(ctx: ToolContext<DocTool>): Selection {
+function select(ctx: ToolContext<DocTool>): { ok: true; picked: Picked[] } | { ok: false; result: Result } {
   const { parcelId, fiscalYear, evidenceIds } = ctx.request.args
-  const items: Evidence[] = []
+  const picked: Picked[] = []
   const seen = new Set<string>()
-  for (const [i, id] of evidenceIds.entries()) {
+  for (const [index, id] of evidenceIds.entries()) {
     if (seen.has(id)) continue
     seen.add(id)
     const e = ctx.store.get(id)
-    const field = `args.evidenceIds.${i}`
+    const field = `args.evidenceIds.${index}`
     if (!e) return { ok: false, result: { status: 'invalid-input', code: 'invalid-schema', field } }
     if (e.scope.kind === 'parcel' && e.scope.parcelId !== parcelId) return { ok: false, result: { status: 'invalid-input', code: 'parcel-mismatch', field } }
     if (e.scope.kind !== 'general' && e.scope.fiscalYear !== fiscalYear) return { ok: false, result: { status: 'invalid-input', code: 'fiscal-year-mismatch', field } }
     if (e.provenance.kind === 'public-record' && e.provenance.dataset.source === 'synthetic-fixture') {
       return { ok: false, result: { status: 'invalid-input', code: 'tool-not-permitted', field } }
     }
-    items.push(e)
+    picked.push({ index, item: e })
   }
-  return { ok: true, items }
+  return { ok: true, picked }
 }
 
-const last = <T>(list: T[]): T | null => (list.length ? list[list.length - 1] : null)
+function retainedAs<K extends Retained['kind']>(ctx: ToolContext<DocTool>, e: Evidence, kind: K): Extract<Retained, { kind: K }> {
+  const value = ctx.retained(e.evidenceId)
+  if (!value || value.kind !== kind) throw new SnapshotDisagreement(`no ${kind} snapshot for ${e.type}`)
+  return value as Extract<Retained, { kind: K }>
+}
+
+/** The record data and dataset a subject yields: what a property-record item states. */
+const statedBy = (s: TrustedSubject) => ({ data: recordData(s.property, s.dataset.valuationDate), dataset: s.dataset })
 
 async function build(ctx: ToolContext<DocTool>, kind: 'case-summary' | 'evidence-packet'): Promise<AdapterOutput<DocTool>> {
-  const { parcelId, fiscalYear } = ctx.request.args
+  const { fiscalYear } = ctx.request.args
   const selection = select(ctx)
   if (!selection.ok) return { result: selection.result, evidence: [] }
-  const items = selection.items
+  const picked = selection.picked
+  const used: Evidence['evidenceId'][] = []
 
-  if (!items.some((e) => e.type === 'property-record')) {
+  // 1. The property record. Every selected record must state the same facts.
+  const records = picked.filter((p) => p.item.type === 'property-record')
+  if (records.length === 0) {
     return { result: { status: 'insufficient-evidence', reason: 'no-evidence-selected', found: null, needed: null, evidenceIds: [] }, evidence: [] }
   }
-
-  const subject = await requireSubject(ctx, parcelId)
-  const record = last(items.filter((e): e is Extract<Evidence, { type: 'property-record' }> => e.type === 'property-record'))!
-  if (record.data.assessedTotal !== Math.round(subject.property.tv) || record.provenance.dataset.datasetVersion !== subject.dataset.datasetVersion) {
-    throw new StoreDisagreement('property record')
+  let subject: TrustedSubject | null = null
+  for (const { index, item } of records) {
+    if (item.type !== 'property-record' || item.provenance.kind !== 'public-record') throw new SnapshotDisagreement('record shape')
+    const snap = retainedAs(ctx, item, 'subject').subject
+    if (!same(statedBy(snap), { data: item.data, dataset: item.provenance.dataset })) throw new SnapshotDisagreement('property record')
+    if (subject && !same(statedBy(subject), statedBy(snap))) return { result: conflict(index), evidence: [] }
+    subject ??= snap
+    used.push(item.evidenceId)
   }
+  if (!subject) throw new SnapshotDisagreement('no subject')
+  const stated = statedBy(subject)
 
-  // Recompute the analyses that were selected, and check them against what was selected.
+  // 2. Analyses: rendered from what they were computed from, which must be the selected record.
   let valuation: ValuationResult | null = null
-  const sales = last(items.filter((e): e is Extract<Evidence, { type: 'sales-valuation' }> => e.type === 'sales-valuation'))
-  if (sales) {
-    if (subject.coverage !== 'local-detail') throw new StoreDisagreement('a sales valuation without sale prices')
-    const ds = await ctx.dataset()
-    valuation = valueBySalesCore({ subject: subject.property, pool: ds.records, salesByPid: ds.salesByPid, valuationDate: ds.valuationDate, fiscalYear: ds.fiscalYear })
-    const agrees =
-      sales.data.status === 'valued'
-        ? valuation.status === 'valued' && valuation.low === sales.data.range.low && valuation.high === sales.data.range.high && valuation.indicatedValue === sales.data.indicatedValue && valuation.comps.length === sales.data.comparableCount
-        : valuation.status === 'insufficient-sales' && valuation.found === sales.data.found
-    if (!agrees) throw new StoreDisagreement('sales valuation')
-  }
-
   let equity: AssessmentResult | null = null
-  const comparison = last(items.filter((e): e is Extract<Evidence, { type: 'equity-comparison' }> => e.type === 'equity-comparison'))
-  if (comparison) {
-    const { pool, complete } = subject.coverage === 'local-detail' ? { pool: (await ctx.dataset()).records, complete: true } : await citywidePool(ctx, subject)
-    equity = assessCore(subject.property, pool, { poolComplete: complete })
-    const agrees =
-      comparison.data.status === 'scored'
-        ? equity.status === 'scored' && equity.compCount === comparison.data.comparableCount && Math.round(equity.medPsf * 100) === comparison.data.medianRate && equity.outOfLine === comparison.data.outOfLine
-        : equity.status === 'insufficient-data'
-    if (!agrees) throw new StoreDisagreement('equity comparison')
+  for (const { index, item } of picked) {
+    if (item.type !== 'sales-valuation' && item.type !== 'equity-comparison') continue
+    const snap = item.type === 'sales-valuation' ? retainedAs(ctx, item, 'valuation') : retainedAs(ctx, item, 'equity')
+    const mapped = snap.kind === 'valuation' ? valuationData(snap.result) : equityData(snap.result)
+    if (!same(mapped, item.data)) throw new SnapshotDisagreement(item.type)
+    if (!same(statedBy(snap.subject), stated)) return { result: conflict(index), evidence: [] }
+    if (snap.kind === 'valuation') {
+      if (valuation && !same(valuation, snap.result)) return { result: conflict(index), evidence: [] }
+      valuation = snap.result
+    } else {
+      if (equity && !same(equity, snap.result)) return { result: conflict(index), evidence: [] }
+      equity = snap.result
+    }
+    used.push(item.evidenceId)
   }
 
-  // Statements enter only when the homeowner-statement item was selected.
-  const statements = items.flatMap((e) => (e.type === 'homeowner-statement' ? [e.data as HomeownerStatement] : []))
-  const purchase = last(statements.filter((s): s is Extract<HomeownerStatement, { topic: 'purchase' }> => s.topic === 'purchase'))
+  // 3. What the homeowner said, only through selected statements.
+  const statements: HomeownerStatement[] = []
+  for (const { item } of picked) {
+    if (item.type !== 'homeowner-statement') continue
+    const s = item.data as HomeownerStatement
+    if (s.topic === 'purchase' || s.topic === 'record-wrong' || s.topic === 'value-too-high') {
+      statements.push(s)
+      used.push(item.evidenceId)
+    }
+  }
+  const latest = <T extends HomeownerStatement['topic']>(topic: T) =>
+    (statements.filter((s) => s.topic === topic).pop() ?? null) as Extract<HomeownerStatement, { topic: T }> | null
+  const purchase = latest('purchase')
+  const believes = latest('value-too-high')
   const recordErrors = [...new Set(statements.flatMap((s) => (s.topic === 'record-wrong' ? [FIELD_WORDS[s.value.field]] : [])))]
 
   const input: CaseInput = {
@@ -132,11 +161,11 @@ async function build(ctx: ToolContext<DocTool>, kind: 'case-summary' | 'evidence
     deadline: rollToBusinessDay({ year: fiscalYear, month: 2, day: 1 }),
     purchase: purchase && purchase.value.date ? { price: purchase.value.price, date: purchase.value.date } : null,
     recordErrors,
+    draft: { believesValueTooHigh: believes?.value.believes === true },
   }
   const text = kind === 'case-summary' ? summaryCore(input) : packetCore({ ...input, ownerName: null, phone: null, opinionOfValue: null })
-  if (text.length === 0 || text.length > LIMITS.documentChars) throw new StoreDisagreement('document length')
+  if (text.length === 0 || text.length > LIMITS.documentChars) throw new SnapshotDisagreement('document length')
 
-  const used = items.map((e) => e.evidenceId)
   return {
     result: {
       status: 'success',
