@@ -11,7 +11,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
 import { Transcript } from '../components/Transcript'
 import type { TranscriptEntry } from '../useInvestigation'
-import { started, toolStarted } from './support/events'
+import { clarification, started } from './support/events'
 
 beforeAll(() => {
   vi.stubGlobal(
@@ -30,7 +30,7 @@ describe('transcript', () => {
   it('keeps its items inside a list while the log is still a polite live region', () => {
     const entries: TranscriptEntry[] = [
       { key: 'e0', kind: 'event', event: started(0) },
-      { key: 'e1', kind: 'event', event: toolStarted(1) },
+      { key: 'e1', kind: 'event', event: clarification(1) },
     ]
     render(<Transcript entries={entries} />)
 

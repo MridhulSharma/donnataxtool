@@ -71,14 +71,16 @@ const log = () => screen.getByRole('log')
 const entries = () => within(log()).getAllByRole('listitem').filter((li) => li.hasAttribute('data-entry'))
 
 describe('assisted-mode intake', () => {
-  it('renders the full stream with one transcript entry per event, none twice', async () => {
+  it('renders the full stream: findings in the transcript, progress in the step list, none twice', async () => {
     const h = harness(fullStream())
     await mount(h.transport)
     fillAndStart('0109990000')
     h.runAll()
 
+    // Progress events (tools, checking) are in the step list, so the log does not announce them a second time.
+    const progress = new Set(['tool-started', 'tool-completed', 'verification-started'])
     const keys = entries().map((li) => li.getAttribute('data-entry'))
-    expect(keys).toEqual(fullStream().map((e) => `event-${e.sequence}`))
+    expect(keys).toEqual(fullStream().filter((e) => !progress.has(e.type)).map((e) => `event-${e.sequence}`))
     expect(new Set(keys).size).toBe(keys.length)
     expect(log().getAttribute('aria-live')).toBe('polite')
     expect(log().getAttribute('aria-relevant')).toBe('additions')
@@ -168,7 +170,9 @@ describe('assisted-mode intake', () => {
     fillAndStart('0109990000')
     h.runOne()
     h.runOne()
-    expect(entries()).toHaveLength(2)
+    const steps = () => within(screen.getByTestId('assist-progress')).getAllByRole('listitem')
+    expect(entries()).toHaveLength(1)
+    expect(steps()).toHaveLength(1)
 
     const cancel = screen.getByRole('button', { name: /cancel this check/i })
     cancel.focus()
@@ -176,7 +180,8 @@ describe('assisted-mode intake', () => {
     fireEvent.click(cancel)
     h.runAll()
 
-    expect(entries()).toHaveLength(2)
+    expect(entries()).toHaveLength(1)
+    expect(steps()).toHaveLength(1)
     expect(screen.getByTestId('assist-status').textContent).toMatch(/you cancelled/i)
     expect(screen.queryByRole('button', { name: /cancel this check/i })).toBeNull()
   })

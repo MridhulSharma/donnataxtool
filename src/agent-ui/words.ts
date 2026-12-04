@@ -11,12 +11,10 @@
  */
 import type {
   AnalysisMode,
-  ErrorCode,
   Evidence,
   EvidenceType,
   ProvenanceKind,
   QuestionKind,
-  ToolName,
 } from '../../shared/contracts'
 import {
   filingWindow,
@@ -28,31 +26,6 @@ import {
 import { count, fiscalYearLabel, longDate, valuationDateLabel } from '../lib/format'
 import { PASSED_PRESUMED_NOTE, PRESUMED_DEADLINE_NOTE } from '../lib/legal'
 import type { TransportErrorCode } from './transport'
-import type { ToolOutcome } from './types'
-
-export const TOOL_WORDS: Record<ToolName, string> = {
-  lookupParcel: 'Finding the property in the assessment records',
-  valueBySales: 'Comparing recent sales of similar homes',
-  assess: 'Comparing assessments of similar homes',
-  checkRecord: 'Checking the city’s record of the property',
-  rankGrounds: 'Weighing which ground fits',
-  exemptionLeads: 'Looking for exemptions worth checking',
-  atbEntryFee: 'Working out the Appellate Tax Board fee',
-  nextFilingDeadline: 'Working out the filing deadline',
-  appealTimeline: 'Working out the dates after filing',
-  buildCaseSummary: 'Preparing a case summary',
-  buildEvidencePacket: 'Preparing an evidence packet',
-}
-
-export const OUTCOME_WORDS: Record<ToolOutcome, string> = {
-  success: 'done',
-  'insufficient-evidence': 'not enough evidence to say',
-  'not-found': 'nothing found',
-  'year-mismatch': 'records are for a different year',
-  'invalid-input': 'could not use the details given',
-  unavailable: 'the source could not be reached',
-  'execution-error': 'something went wrong',
-}
 
 export const PROVENANCE_WORDS: Record<ProvenanceKind, string> = {
   'public-record': 'Public record',
@@ -86,27 +59,6 @@ export const QUESTION_WORDS: Record<QuestionKind, string> = {
   'provide-written-denial-date': 'What date is on the assessors’ written decision?',
   'provide-bill-due-date': 'What due date is printed on your tax bill?',
   'confirm-owner-occupancy': 'Do you live in this property as your main home?',
-}
-
-/** For an `investigation-failed` code. Plain words; never the code itself. */
-export const ERROR_WORDS: Record<ErrorCode, string> = {
-  'unsupported-contract-version': 'This version of Donna and the assisted service do not match.',
-  'invalid-json': 'The request could not be read.',
-  'invalid-schema': 'The request was not in a form the assisted service accepts.',
-  'payload-too-large': 'The request was too large.',
-  'invalid-parcel-id': 'The parcel ID was not recognised.',
-  'invalid-fiscal-year': 'The fiscal year was not recognised.',
-  'invalid-date': 'A date was not recognised.',
-  'parcel-not-confirmed': 'The property has to be confirmed first.',
-  'parcel-mismatch': 'The details given belong to a different property.',
-  'fiscal-year-mismatch': 'The details given are for a different fiscal year.',
-  'unknown-tool': 'The assisted service hit an internal problem.',
-  'tool-not-permitted': 'The assisted service hit an internal problem.',
-  'source-unavailable': 'A public records source could not be reached.',
-  'rate-limited': 'The assisted service is busy.',
-  timeout: 'The assisted service took too long.',
-  'verification-unavailable': 'Donna could not check its results, so it is not showing them.',
-  'internal-error': 'The assisted service hit an internal problem.',
 }
 
 /** For a transport failure: why the session stopped. */
