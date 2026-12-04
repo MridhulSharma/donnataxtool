@@ -8,7 +8,7 @@ import { safeParseContract, type AgentEvent, type ClientRequest } from '../share
 import type { ProviderObservation } from './provider'
 
 export async function readOpenRouterKeyStatus(key: string) {
-  const response = await fetch('https://openrouter.ai/api/v1/key', { method: 'GET', headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(10000), redirect: 'error' })
+  const response = await fetch('https://openrouter.ai/api/v1/key', { method: 'GET', headers: { Authorization: `Bearer ${key}`, Accept: 'application/json', 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(10000), redirect: 'error' })
   if (!response.ok) throw new Error('Key metadata unavailable')
   const json: unknown = await response.json()
   const data = (json as { data?: Record<string, unknown> })?.data

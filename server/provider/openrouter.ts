@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { performance } from 'node:perf_hooks'
 import { maximumCost, PRICING_TABLES, readUsage, type TokenUsage } from './pricing'
 import type { ProviderConfig } from './config'
+import { normalizeDecision } from './normalize'
 import type { MessageParams, MessagesTransport } from './transport'
 
 export interface ProviderObservation {
@@ -17,6 +18,8 @@ export interface ProviderObservation {
   costUsd: number | null
   reservationUsdMicros: number
   status: number | null
+  normalization: string | null
+  correctionReasons: readonly string[]
 }
 export interface OpenRouterTransportOptions {
   apiKey: string
@@ -42,10 +45,20 @@ export function openRouterTransport(options: OpenRouterTransportOptions): Messag
     if (charged + reserved + amount > cap) throw new Error('Batch budget exhausted')
     const number = ++attempt, started = performance.now()
     let usage: TokenUsage | null = null, cost: number | null = null, actualModel: string | null = null, settled = false
+    let normalization: string | null = null
+    const correctionReasons: string[] = []
+    if (typeof params.system === 'string') {
+      const feedback = params.system.split('Application verification feedback: ')[1]?.split('\n')[0]
+      if (feedback) try {
+        const parsed = JSON.parse(feedback) as { findings?: { reasons?: unknown[] }[] }
+        const allowed = new Set(['unknown-evidence', 'fabricated-source', 'mismatched-value', 'wrong-fiscal-year', 'wrong-parcel', 'unsupported-conclusion', 'inappropriate-legal-advice', 'invalid-date', 'insufficient-evidence', 'wrong-evidence-type'])
+        for (const f of parsed.findings ?? []) for (const reason of f.reasons ?? []) if (typeof reason === 'string' && allowed.has(reason)) correctionReasons.push(reason)
+      } catch { /* Diagnostics never affect verification. */ }
+    }
     const event = (phase: ProviderObservation['phase'], status: number | null = null) => {
       options.observe?.(Object.freeze({ phase, attempt: number, provider: 'openrouter', requestedModel: params.model, actualModel,
         kind: params.output_config?.format ? 'critic' : 'generation', latencyMs: performance.now() - started, usage, costUsd: cost,
-        reservationUsdMicros: amount, status }))
+        reservationUsdMicros: amount, status, normalization, correctionReasons }))
     }
     try { event('started') } catch { blocked = true; throw new Error('Observation unavailable') }
     reserved += amount
@@ -63,6 +76,7 @@ export function openRouterTransport(options: OpenRouterTransportOptions): Messag
       if (billed > amount || charged + reserved > cap) throw new Error('Provider exceeded reservation')
       const native = params.model.slice('anthropic/'.length).replaceAll('.', '-')
       if (actualModel !== params.model && actualModel !== native) throw new Error('Unexpected model identity')
+      if (!params.output_config?.format) { const normalized = normalizeDecision(response); normalization = normalized.ok ? 'valid' : normalized.code }
       event('completed', 200)
       return response
     } catch (error) {
