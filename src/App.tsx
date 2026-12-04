@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react'
 import { AssistPage } from './agent-ui/AssistPage'
 import { TopBar } from './components/TopBar'
 import { useLocation, useRouteEffects } from './lib/router'
@@ -5,15 +6,29 @@ import { AboutPage } from './pages/AboutPage'
 import { ReviewPage } from './pages/ReviewPage'
 import { ToolPage } from './pages/ToolPage'
 
+/**
+ * Move focus and the caret to the main content without touching the hash,
+ * which the router would otherwise read as an unknown route.
+ */
+function skipToMain(event: MouseEvent<HTMLAnchorElement>) {
+  const main = document.getElementById('main')
+  if (!main) return
+  event.preventDefault()
+  main.focus()
+  window.getSelection()?.collapse(main, 0)
+}
+
 export default function App() {
   const { route, payload } = useLocation()
   useRouteEffects(route)
 
   return (
     <>
-      {/* First focusable element on the page. */}
+      {/* First focusable element on the page. The href is the no-JS fallback;
+          with JS the click is handled here so the hash router never sees #main. */}
       <a
         href="#main"
+        onClick={skipToMain}
         className="sr-only-focusable absolute left-4 top-3 z-50 rounded-full bg-brand px-4 py-2 font-semibold text-[var(--surface)] no-underline"
       >
         Skip to content
@@ -24,7 +39,7 @@ export default function App() {
 
       <TopBar route={route} />
 
-      <main id="main" className="mx-auto max-w-content px-4 pb-20 pt-8 sm:px-6 sm:pt-12">
+      <main id="main" tabIndex={-1} className="mx-auto max-w-content px-4 pb-20 pt-8 sm:px-6 sm:pt-12">
         {route === 'about' ? (
           <AboutPage />
         ) : route === 'review' ? (

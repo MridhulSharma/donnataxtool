@@ -238,3 +238,46 @@ h1, h2, h3 {
     transform: none;
   }
 }
+
+/* Assisted mode: the progress step list (src/agent-ui/components/Progress.tsx).
+   The spinner is aria-hidden decoration; the state word beside it carries the meaning. */
+.step-item {
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+
+.step-icon,
+.step-spinner {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.15rem;
+  line-height: 1.1rem;
+  text-align: center;
+  font-weight: 700;
+}
+
+.step-spinner {
+  border: 2px solid var(--lines);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: step-spin 900ms linear infinite;
+}
+
+@keyframes step-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-list *,
+  .step-list *::before,
+  .step-list *::after {
+    transition: none !important;
+  }
+
+  .step-spinner {
+    animation: none;
+    border-top-color: var(--lines);
+  }
+}
