@@ -99,6 +99,13 @@ export function buildCaseSummary(input: CaseInput): string {
   /** True when the homeowner's own view of the value may be stated in the first person. */
   const ownView = draft === null || draft.believesValueTooHigh
   const valueDate = `January 1, ${subject.fy - 1}`
+  /**
+   * In a draft, an equity comparison that had to reach beyond the property's
+   * own class is described as such: its comparables are not all the same type.
+   */
+  const crossClass = draft !== null && equity?.status === 'scored' && equity.criteria.widened
+  const crossClassNote = (label: string | null) =>
+    `Too few properties of my property’s own type${label ? ` (${label.toLowerCase()})` : ''} were available, so this comparison also includes properties of other types, which makes it a weaker comparison.`
 
   lines.push('APPLICATION FOR ABATEMENT — SUPPORTING STATEMENT')
   lines.push(`Property: ${address}`)
@@ -129,9 +136,15 @@ export function buildCaseSummary(input: CaseInput): string {
 
     if (purchase && purchase.price > 0) {
       lines.push('WHAT I PAID FOR THE PROPERTY')
-      lines.push(
-        `  I bought this property on ${prettyDate(purchase.date)} for ${money(purchase.price)} in an open-market transaction.`,
-      )
+      if (draft) {
+        // The statement gives a date and a price, and nothing about how the sale was made.
+        lines.push(`  As I have reported, I bought this property on ${prettyDate(purchase.date)} for ${money(purchase.price)}.`)
+        lines.push(`  ${toComplete('whether this purchase was an arm’s-length sale between unrelated parties, and anything unusual about it.')}`)
+      } else {
+        lines.push(
+          `  I bought this property on ${prettyDate(purchase.date)} for ${money(purchase.price)} in an open-market transaction.`,
+        )
+      }
       if (purchase.price < subject.tv) {
         lines.push(
           `  The assessed value is ${money(subject.tv - purchase.price)} above that price.`,
@@ -247,7 +260,9 @@ export function buildCaseSummary(input: CaseInput): string {
   if (ground === 'equity' && equity?.status === 'scored') {
     lines.push(
       ownView
-        ? `I believe my property is assessed at a higher proportion of fair cash value than comparable properties of the same type in my neighbourhood.`
+        ? crossClass
+          ? 'I believe my property is assessed at a higher proportion of fair cash value than comparable properties in my neighbourhood.'
+          : `I believe my property is assessed at a higher proportion of fair cash value than comparable properties of the same type in my neighbourhood.`
         : toComplete('whether you believe your property is assessed at a higher proportion of its value than comparable properties, and why. The comparison below is the evidence.'),
     )
     lines.push('')
@@ -262,11 +277,12 @@ export function buildCaseSummary(input: CaseInput): string {
       `  I identified ${equity.compCount} comparable ${
         equity.compCount === 1 ? 'property' : 'properties'
       }${
-        equity.criteria.landUseLabel
+        equity.criteria.landUseLabel && !crossClass
           ? ` of the same type (${equity.criteria.landUseLabel.toLowerCase()})`
           : ''
       }, each within 25% of my floor area${subject.yr ? ' and within 15 years of its year built' : ''}.`,
     )
+    if (crossClass) lines.push(`  ${crossClassNote(equity.criteria.landUseLabel)}`)
     lines.push(`  Median assessed value per square foot: ${moneyCents(equity.medPsf)}`)
     lines.push(
       `  Range across those properties: ${moneyCents(equity.lowPsf)} to ${moneyCents(equity.highPsf)}`,
@@ -325,8 +341,11 @@ export function buildCaseSummary(input: CaseInput): string {
     lines.push('')
     lines.push('SUPPORTING: COMPARISON WITH SIMILAR ASSESSMENTS')
     lines.push(
-      `  My property is assessed at ${moneyCents(equity.subjPsf)} per square foot. The median for ${equity.compCount} comparable properties of the same type nearby is ${moneyCents(equity.medPsf)}, in a range of ${moneyCents(equity.lowPsf)} to ${moneyCents(equity.highPsf)}.`,
+      `  My property is assessed at ${moneyCents(equity.subjPsf)} per square foot. The median for ${equity.compCount} comparable properties${
+        crossClass ? '' : ' of the same type'
+      } nearby is ${moneyCents(equity.medPsf)}, in a range of ${moneyCents(equity.lowPsf)} to ${moneyCents(equity.highPsf)}.`,
     )
+    if (crossClass) lines.push(`  ${crossClassNote(equity.criteria.landUseLabel)}`)
     lines.push(
       '  I offer this as supporting context for the valuation above rather than as a separate ground.',
     )

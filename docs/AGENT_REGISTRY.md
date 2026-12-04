@@ -172,6 +172,9 @@ evidence states:
   value, left blank. Payment is stated as the legal requirement, never as
   something the homeowner is doing. The packet says the form is not included and
   is the homeowner's to complete and sign. Inspections are left to the homeowner.
+  A purchase is attributed to the homeowner, with no claim that it was an
+  open-market sale. An equity comparison widened across property classes is
+  described as including other types, never as "of the same type".
 - Every selected id must be in this investigation's store and scoped to the case's
   parcel and year. A selection without the parcel's property record is
   `insufficient-evidence: no-evidence-selected`. The document cites only the items

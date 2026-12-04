@@ -295,7 +295,11 @@ export function buildEvidencePacket(input: PacketInput): string {
     lines.push('COMPARABLE ASSESSMENTS')
     lines.push(rule)
     lines.push(
-      `  ${equity.compCount} properties of the same type, within 25% of my floor area.`,
+      input.draft && equity.criteria.widened
+        ? `  ${equity.compCount} properties within 25% of my floor area, of more than one property type: too few of my property’s own type${
+            equity.criteria.landUseLabel ? ` (${equity.criteria.landUseLabel.toLowerCase()})` : ''
+          } were available.`
+        : `  ${equity.compCount} properties of the same type, within 25% of my floor area.`,
     )
     lines.push('')
     lines.push(`  ${'Address'.padEnd(34)}${'Assessed'.padStart(12)}${'Sq ft'.padStart(9)}${'Per sq ft'.padStart(11)}`)

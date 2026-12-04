@@ -204,6 +204,56 @@ describe('a changed citywide record after the one selected', () => {
   })
 })
 
+describe('round 3: purchase statements and cross-class equity', () => {
+  it('a selected purchase is attributed to the homeowner, without calling it an open-market sale', async () => {
+    const s = localCase([stm(1, LOCAL, 'purchase', { price: 700000, date: '2025-01-01' }, '2026-01-10')])
+    const record = await s.lookup()
+    const statement = (await s.run('rankGrounds')).issued.find((e) => e.type === 'homeowner-statement' && e.data.topic === 'purchase')!
+    for (const tool of TOOLS) {
+      const text = (await s.text(tool, [record.evidenceId, statement.evidenceId])).text
+      expect(text).not.toMatch(/open-market (transaction|sale)/i)
+      expect(text).toContain('As I have reported, I bought this property on January 1, 2025 for $700,000.')
+      expect(text).toContain('whether this purchase was an arm’s-length sale between unrelated parties')
+    }
+  })
+
+  function crossClass(sameType: boolean) {
+    const PID = '0303456000'
+    const subject = cityProperty(PID, 2027, { tv: 900000, yr: 1910, lu: 'R1', luDesc: 'SINGLE FAM DWELLING' })
+    const pool = Array.from({ length: 8 }, (_, i) =>
+      cityProperty(`03034580${String(i).padStart(2, '0')}`, 2027, sameType ? { tv: 400000 + i * 1000, yr: 1910 } : { lu: 'R2', luDesc: 'TWO FAM DWELLING', tv: 400000 + i * 1000, yr: 1910 }),
+    )
+    const source = fakeCitywide({ resources: [RESOURCE_2027], byParcelId: () => ({ status: 'found', property: subject }), cohort: () => ({ pool, scope: 'zip-wide', complete: true }) })
+    return session(PID, { asOf: '2027-01-05', requestedFiscalYear: 2027, analysisMode: 'current-year' }, source, sameType ? 'same' : 'wide')
+  }
+
+  it('a class-widened comparison is described as including other types, in both documents', async () => {
+    const s = crossClass(false)
+    const record = await s.lookup()
+    const equity = (await s.run('assess')).issued[0]
+    expect(equity.type === 'equity-comparison' && equity.data.status === 'scored' && equity.data.classWidened).toBe(true)
+    expect(equity.limitations).toEqual(expect.arrayContaining(['class-widened', 'equity-not-overvaluation', 'disproportionate-high-legal-bar']))
+    for (const tool of TOOLS) {
+      const text = (await s.text(tool, [record.evidenceId, equity.evidenceId])).text
+      expect(text).not.toMatch(/of the same type/i)
+      expect(text).toContain('Too few properties of my property’s own type (single fam dwelling) were available, so this comparison also includes properties of other types')
+      if (tool === 'buildEvidencePacket') expect(text).toContain('properties within 25% of my floor area, of more than one property type')
+    }
+  })
+
+  it('a same-class comparison keeps its same-type wording', async () => {
+    const s = crossClass(true)
+    const record = await s.lookup()
+    const equity = (await s.run('assess')).issued[0]
+    expect(equity.type === 'equity-comparison' && equity.data.status === 'scored' && equity.data.classWidened).toBe(false)
+    for (const tool of TOOLS) {
+      const text = (await s.text(tool, [record.evidenceId, equity.evidenceId])).text
+      expect(text).toContain('of the same type (single fam dwelling)')
+      expect(text).not.toContain('properties of other types')
+    }
+  })
+})
+
 describe('what is refused', () => {
   it('no property record selected, and an empty selection', async () => {
     const s = localCase()
