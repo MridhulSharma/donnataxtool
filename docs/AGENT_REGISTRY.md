@@ -126,6 +126,15 @@ and fetches a comparison cohort whole. Failures become `SourceFailure`
 their evidence has `hasSalePrices: false` and `citywide-record-no-sales`, and
 `valueBySales` answers `unavailable: no-sales-coverage` for them.
 
+**Absence is established only by a valid, complete, empty answer.** The exact
+parcel-id query uses `datastoreSearchStrict` (`src/lib/ckan.ts`). The response must
+state a result object; `records` an array of rows; `total` a non-negative whole
+number no smaller than the page; no more rows than were asked for; and named
+`fields`. Anything else (the reviewed `{"success":true,"result":{}}` included) is a
+source failure, so the lookup is `unavailable: absence-not-established`. A page
+smaller than its total is `truncated`; rows for other parcels only are
+`unsupported`; neither is an absence. The browser's `datastoreSearch` is unchanged.
+
 ## Tools
 
 | Tool | Status | Reuses | Notes |
@@ -176,7 +185,11 @@ evidence states:
 - **The citywide source when the local extract finds the parcel.** Fixture f01 lists only
   the local source; the A-05 invariant says a source is "never omitted". The registry
   follows f01 and does not query the city, and no `not-searched` reason describes
-  "not needed".
+  "not needed". The source-outcome schema already has a `not-searched` status, but its
+  reasons are only `outside-coverage` and `disabled`, neither of which is true here.
+  The compatible future correction is a contract revision adding a reason such as
+  `not-needed`, then listing the city as `not-searched: not-needed`, with f01
+  updated by its owner. Not done in 0.2.
 - **A citywide search that was incomplete or disabled** with nothing found locally maps to
   `unavailable: not-implemented` (non-retryable); a reachable failure maps to
   `source-unreachable` or `rate-limited` (retryable).

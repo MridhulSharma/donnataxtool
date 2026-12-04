@@ -13,6 +13,7 @@
  */
 import {
   datastoreSearch,
+  datastoreSearchStrict,
   datastoreSearchAll,
   resolveAssessmentResource,
   type AssessmentResource,
@@ -347,7 +348,10 @@ export async function lookupLiveByParcelId(
   if (!columns.parcelId) return { status: 'unsupported', why: 'no-parcel-column' }
   if (!columns.parcelIdIsText) return { status: 'unsupported', why: 'non-text-column' }
 
-  const result = await datastoreSearch(
+  // Strict: only a response that explicitly states an empty, complete result
+  // can establish absence. A malformed one throws, and is reported as the
+  // source failing, never as the parcel missing.
+  const result = await datastoreSearchStrict(
     { resourceId: resource.resourceId, filters: { [columns.parcelId]: pid }, limit: 10 },
     signal,
   )
