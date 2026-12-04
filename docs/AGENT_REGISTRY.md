@@ -211,7 +211,13 @@ an equity comparison and an evidence packet in a child process.
   anywhere else. Use one registry per process, and `randomIds()` (the default).
 - **A-08 (verification):** pass `registry.store(investigationId)` to C-02 and C-03. The
   end-to-end test (`integration.test.ts`) shows the assembly of the two layers.
-- **A-03:** `nextFilingDeadline` still assumes February 1 with `confirm-date-on-bill`;
-  a `bill-due-date` statement is not yet used (T-04).
+- **A-03:** `nextFilingDeadline` uses the presumed (February 1) basis from
+  `filingDeadlineForFiscalYear`, with `confirm-date-on-bill`. A `bill-due-date` statement
+  cannot be cited under contract 0.2 (T-04; `docs/A03_DEADLINES.md`, dependency D-1).
+  `appealTimeline` keeps every reported (received) written denial; C-02 (`c02-0.2.0`)
+  refuses both appeal milestones on a timeline that carries one, so the publication
+  coordinator cannot commit an appeal date the decision date has not established (D-2).
+  Without a notice, the deemed-denial dates verify as before, with the petition day
+  rolled past Sundays and legal holidays.
 - **Production:** inject a real clock only through `CaseState.asOf`; the registry reads
   no clock of its own.

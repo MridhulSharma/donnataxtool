@@ -5,12 +5,13 @@
  * Every case runs through the published seam (`DeterministicVerifier`), not
  * through C-02's internals, and every result must parse as a
  * VerificationResult. Cases 11 and 12 run C-03's critic on C-02's result,
- * with a mocked provider. Cases owned by a layer that does not exist yet are
- * `it.todo` with their owner, so they show in every test run until done:
- *   - 14, 17: the publication gate (A-08). For these, the contract facts the
- *     gate will rely on are tested now.
+ * with a mocked provider. Cases 14 and 17 now execute against the actual A-08 coordinator; the
+ * supporting contract checks remain in place.
  */
 import { describe, expect, it } from 'vitest'
+import { createPublicationCoordinator } from '../publication'
+import { EvidenceLedger, sequentialIds } from '../registry'
+import { F14 as PUB_F14, F14_CASE as PUB_CASE, f14 as publicationClaim } from './testkit'
 import {
   contentDigest,
   safeParseContract,
@@ -246,8 +247,34 @@ describe('C-01 handoff cases against the C-03 critic (semantic layer, mocked pro
 })
 
 describe('C-01 handoff cases owned by the publication gate (A-08)', () => {
-  it.todo('14. evidence from synthetic-fixture reaching the publication gate in production → refused (synthetic-data-in-production)')
-  it.todo('17. a result whose binding digests do not match its claims and store evidence → refused (binding-mismatch)')
+  async function issued() {
+    const ledger = new EvidenceLedger(sequentialIds('handoffpub'))
+    const stage = ledger.stage(PUB_CASE.investigationId, 'call_handoffpub0001' as never)
+    const record = clone(PUB_F14.evidence.find(e => e.type === 'property-record')!)
+    record.evidenceId = stage.newId(); ledger.commit(stage, [record])
+    const claims = [publicationClaim('clm_f14_assessed', { evidenceIds: [record.evidenceId] })]
+    const coordinator = createPublicationCoordinator({ investigationId: PUB_CASE.investigationId, store: ledger.view(PUB_CASE.investigationId),
+      verifier: { newVerificationId: () => 'ver_handoffpub0001', now: () => '2026-12-02T20:00:00Z' },
+      critic: { provider: { version: 'handoff-1', review: async rs => ({ verdicts: rs.map(r => ({ claimId: r.claimId, verdict: 'pass', reasons: [] })) }) } },
+    })
+    const verification = await coordinator.verify({ claims, caseState: PUB_CASE })
+    expect(verification.status).toBe('pass')
+    return { coordinator, candidate: { verificationId: verification.verificationId, claims, evidence: [record] } }
+  }
+  it('14. evidence from synthetic-fixture reaching the publication gate in production → refused (synthetic-data-in-production)', async () => {
+    const { coordinator, candidate } = await issued()
+    expect(coordinator.commit(candidate)).toEqual({ ok: false, refusal: 'synthetic-data-in-production' })
+    expect(coordinator.history().verificationIds).toEqual([])
+  })
+  it('17. a result whose binding digests do not match its claims and store evidence → refused (binding-mismatch)', async () => {
+    const { coordinator, candidate } = await issued()
+    const changed = clone(candidate)
+    const claim = changed.claims[0]
+    if (claim.type !== 'assessed-value') throw new Error('Expected assessed value')
+    claim.value.amount += 1
+    expect(coordinator.commit(changed)).toEqual({ ok: false, refusal: 'binding-mismatch' })
+    expect(coordinator.history().verificationIds).toEqual([])
+  })
 
   it('14 (contract side): every fixture evidence item on synthetic data says so, so the gate can see it', () => {
     const synthetic = ALL_EVIDENCE.filter((e) => 'dataset' in e.provenance && e.provenance.dataset?.source === 'synthetic-fixture')

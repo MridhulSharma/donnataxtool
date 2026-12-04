@@ -226,17 +226,25 @@ that `findComps` is absent from `valuation.ts`.
 - **Adapter:** `today` = the case's `asOf`. `scope.fiscalYear` = `fiscalYear`
   (**which may differ from the requested year**: on 2026-12-02 it is FY2027).
   `cutoff.hour` = `FILING_CUTOFF_HOUR_ET`, `timeZone` = `BOSTON_TZ`.
-- **Past years:** there is no single exported function. For a historical case the
-  adapter computes `rollToBusinessDay({ year: fy, month: 2, day: 1 })` and labels the
-  calculation `deadline.filingDeadlineForYear`, `timing: 'passed'`.
-- **Limitations:** holidays are not modelled; confirm the date on the bill.
+- **Past years:** the adapter calls `filingDeadlineForFiscalYear(fy)` (the presumed
+  February 1 basis) and labels the calculation `deadline.filingDeadlineForYear`,
+  `timing: 'passed'`.
+- **Limitations:** the contract requires `holidays-not-modelled`; holidays are now
+  modelled in `src/lib/holidays.ts`, and none falls on February 1–3, so the limitation
+  cannot change a presumed date. `confirm-date-on-bill` stands: the bill is never
+  consulted (`docs/A03_DEADLINES.md`, D-1).
 
 ## `appealTimeline`
 
 - **Request args:** `{ parcelId, fiscalYear }`.
 - **Existing:** `appealTimeline({ filedOn?, deniedOn?, fallbackFilingDate? })`.
-- **Adapter:** `filedOn` / `deniedOn` from `filed-on` / `written-denial-on`
-  statements, cited in `provenance.inputs`. **Never pass `fallbackFilingDate`**:
+- **Adapter:** `filedOn` from the `filed-on` statement, cited in `provenance.inputs`.
+  With no `written-denial-on` statement the dates are `appealTimeline({ filedOn })`:
+  counted from the deemed denial, the petition day moved past a Sunday or legal holiday
+  (G.L. c. 4, s. 9). A `written-denial-on` statement (a RECEIPT date) is always kept and
+  cited, and the record carries the contract's receipt-counted arithmetic
+  (`reportedDenialArithmetic`); C-02 verifies **neither** milestone on such a record,
+  because the decision date that governs is unknown (`docs/A03_DEADLINES.md`, D-2). **Never pass `fallbackFilingDate`**:
   that produces projected dates counted from the deadline, which CLAUDE.md forbids
   showing as fixed dates. With no filing date → an `appeal-timeline` record with
   `status: 'awaiting-filing-date'` (no dates, no inputs), `insufficient-evidence:

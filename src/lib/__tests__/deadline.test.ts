@@ -114,7 +114,11 @@ describe('what follows the filing', () => {
     // on 5 January was shown an appeal deadline almost a month too late.
     const timeline = appealTimeline({ filedOn: { year: 2027, month: 1, day: 5 } })
     expect(timeline.deemedDeniedOn).toEqual({ year: 2027, month: 4, day: 5 })
-    expect(timeline.atbPetitionBy).toEqual({ year: 2027, month: 7, day: 5 })
+    // Three months from the deemed denial is Monday 2027-07-05, the observed
+    // Independence Day (July 4 is a Sunday), so the last day to petition is the
+    // next business day (G.L. c. 4, s. 9; A-03 round 2).
+    expect(timeline.atbPetitionNominal).toEqual({ year: 2027, month: 7, day: 5 })
+    expect(timeline.atbPetitionBy).toEqual({ year: 2027, month: 7, day: 6 })
     expect(timeline.atbCountedFrom).toBe('deemed-denial')
   })
 

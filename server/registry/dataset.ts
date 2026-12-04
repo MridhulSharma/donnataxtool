@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url'
 import * as z from 'zod'
 import { DatasetRef, valuationDateOf } from '../../shared/contracts'
 import { widen } from '../../src/data'
+import { calendarTime } from '../../src/lib/salesIntegrity'
 import type { ParcelDetail, Property, Sale } from '../../src/lib/types'
 import { deepFreeze, FrozenIndex } from './immutable'
 
@@ -125,8 +126,8 @@ const SalesPayload = z.strictObject({
   sales: z.array(
     z.strictObject({
       p: z.string().regex(/^[0-9]{10}$/),
-      d: Day,
-      v: z.number().positive(),
+      d: Day.refine(day => calendarTime(day) !== null),
+      v: z.number().int().safe().positive(),
       t: z.string().nullable(),
       al: z.union([z.literal(0), z.literal(1)]),
       n: z.string().nullable(),
@@ -143,10 +144,13 @@ const DetailsPayload = z.record(
 )
 
 export type LocalDatasetRef = Extract<DatasetRef, { source: 'local-extract' }>
+export type SyntheticDatasetRef = Extract<DatasetRef, { source: 'synthetic-fixture' }>
+/** What a registry dataset may cite: the verified extract, or explicitly synthetic demonstration data. */
+export type RegistryDatasetRef = LocalDatasetRef | SyntheticDatasetRef
 
-/** The verified local extract. Frozen; every lookup is a read. */
+/** A verified, indexed dataset: the local extract or a synthetic demonstration set. Frozen; every lookup is a read. */
 export interface LocalDataset {
-  readonly ref: LocalDatasetRef
+  readonly ref: RegistryDatasetRef
   readonly fiscalYear: number
   readonly valuationDate: string
   readonly zips: readonly string[]
@@ -157,6 +161,9 @@ export interface LocalDataset {
   /** Digests the dataset was verified against. */
   readonly identity: { readonly datasetSha256: string; readonly artifactSetSha256: string }
 }
+
+/** A dataset whose reference is known to be of kind R. The real loader's is always local-extract. */
+export type DatasetOf<R extends RegistryDatasetRef> = LocalDataset & { readonly ref: R }
 
 function parseJson(name: string, bytes: Uint8Array): unknown {
   try {
@@ -201,7 +208,7 @@ async function readAll(reader: PayloadReader) {
 }
 
 /** Read, verify and index the local extract. Throws DatasetIntegrityError on any disagreement. */
-export async function loadLocalDataset(reader: PayloadReader = fileReader()): Promise<LocalDataset> {
+export async function loadLocalDataset(reader: PayloadReader = fileReader()): Promise<DatasetOf<LocalDatasetRef>> {
   const files = await readAll(reader)
 
   const parsedManifest = Manifest.safeParse(parseJson('manifest.json', files['manifest.json']))
@@ -229,13 +236,63 @@ export async function loadLocalDataset(reader: PayloadReader = fileReader()): Pr
     throw new DatasetIntegrityError('identity', 'the manifest identity does not follow from its source, rules and artifacts')
   }
 
-  // 4. Runtime shape.
-  const parcels = checkPayload(ParcelsPayload, 'parcels.json', parseJson('parcels.json', files['parcels.json']))
-  const sales = checkPayload(SalesPayload, 'sales.json', parseJson('sales.json', files['sales.json']))
-  const details = checkPayload(DetailsPayload, 'details.json', parseJson('details.json', files['details.json']))
-
-  // 5. Coverage and counts.
+  // 4–6. Runtime shape, coverage and counts, then the reference, the indices and the freeze.
   const c = manifest.coverage
+  return constructDataset({
+    coverage: { fiscalYear: c.fiscalYear, valuationDate: c.valuationDate, zips: c.zips },
+    payloads: {
+      parcels: parseJson('parcels.json', files['parcels.json']),
+      sales: parseJson('sales.json', files['sales.json']),
+      details: parseJson('details.json', files['details.json']),
+    },
+    verify: (counts) => {
+      for (const name of ARTIFACTS) {
+        if (listed.get(name)!.records !== counts[name]) throw new DatasetIntegrityError('record-count', `${name} holds a different number of records than the manifest lists`)
+      }
+    },
+    ref: () => {
+      const ref = DatasetRef.safeParse({
+        source: 'local-extract',
+        datasetVersion: manifest.datasetVersion,
+        fiscalYear: c.fiscalYear,
+        valuationDate: c.valuationDate,
+        generatedOn: manifest.run.extractedOn,
+        zips: c.zips,
+        hasSalePrices: true,
+      })
+      // The real loader produces local-extract provenance and nothing else.
+      if (!ref.success || ref.data.source !== 'local-extract') throw new DatasetIntegrityError('manifest-shape', 'the manifest does not yield a valid dataset reference')
+      return ref.data
+    },
+    identity: { datasetSha256: identity.datasetSha256, artifactSetSha256: identity.artifactSetSha256 },
+  })
+}
+
+export interface DatasetConstruction<R extends RegistryDatasetRef> {
+  /** The fiscal year, valuation date and ZIPs the payloads must cover. */
+  coverage: { fiscalYear: number; valuationDate: string; zips: readonly string[] }
+  /** Decoded parcels, sales and details payloads, in the extract's compact format. Validated here. */
+  payloads: { parcels: unknown; sales: unknown; details: unknown }
+  /** Further checks on the parsed record counts, run after coverage and before the reference is built. */
+  verify?: (counts: Record<ArtifactName, number>) => void
+  /** The reference evidence will cite. Built only once every check has passed. */
+  ref: () => R
+  identity: { datasetSha256: string; artifactSetSha256: string }
+}
+
+/**
+ * Validate decoded payloads, check them against their coverage, and build the
+ * frozen, indexed dataset. Shared by the local-extract loader and the synthetic
+ * demonstration source; the caller decides what the reference says.
+ */
+export function constructDataset<R extends RegistryDatasetRef>(input: DatasetConstruction<R>): DatasetOf<R> {
+  // Runtime shape.
+  const parcels = checkPayload(ParcelsPayload, 'parcels.json', input.payloads.parcels)
+  const sales = checkPayload(SalesPayload, 'sales.json', input.payloads.sales)
+  const details = checkPayload(DetailsPayload, 'details.json', input.payloads.details)
+
+  // Coverage and counts.
+  const c = input.coverage
   if (c.valuationDate !== valuationDateOf(c.fiscalYear)) {
     throw new DatasetIntegrityError('coverage', 'the valuation date is not January 1 before the fiscal year')
   }
@@ -245,25 +302,16 @@ export async function loadLocalDataset(reader: PayloadReader = fileReader()): Pr
     }
   }
   if (JSON.stringify(parcels.zips) !== JSON.stringify(c.zips)) throw new DatasetIntegrityError('coverage', 'parcels.json covers other ZIPs than the manifest')
-  const counts: Record<ArtifactName, number> = {
+  input.verify?.({
     'parcels.json': parcels.parcels.length,
     'sales.json': sales.sales.length,
     'details.json': Object.keys(details).length,
-  }
-  for (const name of ARTIFACTS) {
-    if (listed.get(name)!.records !== counts[name]) throw new DatasetIntegrityError('record-count', `${name} holds a different number of records than the manifest lists`)
-  }
-
-  const ref = DatasetRef.safeParse({
-    source: 'local-extract',
-    datasetVersion: manifest.datasetVersion,
-    fiscalYear: c.fiscalYear,
-    valuationDate: c.valuationDate,
-    generatedOn: manifest.run.extractedOn,
-    zips: c.zips,
-    hasSalePrices: true,
   })
-  if (!ref.success || ref.data.source !== 'local-extract') throw new DatasetIntegrityError('manifest-shape', 'the manifest does not yield a valid dataset reference')
+
+  const ref = input.ref()
+  if (ref.fiscalYear !== c.fiscalYear || ref.valuationDate !== c.valuationDate) {
+    throw new DatasetIntegrityError('coverage', 'the dataset reference describes another fiscal year or valuation date')
+  }
 
   // Index once, then freeze everything reachable. Records are widened exactly as
   // the browser widens them (src/data/index.ts). The indices are FrozenIndexes:
@@ -286,7 +334,8 @@ export async function loadLocalDataset(reader: PayloadReader = fileReader()): Pr
   const detailByPid = new FrozenIndex<string, ParcelDetail>(deepFreeze(Object.entries(details) as [string, ParcelDetail][]))
 
   return deepFreeze({
-    ref: ref.data,
+    // A copy: the caller keeps no reference into what evidence will cite.
+    ref: structuredClone(ref) as R,
     fiscalYear: c.fiscalYear,
     valuationDate: c.valuationDate,
     zips: [...c.zips],
@@ -294,7 +343,7 @@ export async function loadLocalDataset(reader: PayloadReader = fileReader()): Pr
     byPid: new FrozenIndex(byPidEntries),
     salesByPid,
     detail: (pid: string) => detailByPid.get(pid) ?? null,
-    identity: { datasetSha256: identity.datasetSha256, artifactSetSha256: identity.artifactSetSha256 },
+    identity: { datasetSha256: input.identity.datasetSha256, artifactSetSha256: input.identity.artifactSetSha256 },
   })
 }
 
