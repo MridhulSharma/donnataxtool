@@ -7,6 +7,8 @@
 import type { ReactNode } from 'react'
 import { Disclaimer } from '../components/Disclaimer'
 import { Chip, ExternalLink, Note, btnSecondary } from '../components/ui'
+// The file itself, not the agent-ui index: these are plain strings, and the index would pull in the contracts.
+import { PRIVACY_FACTS } from '../agent-ui/privacy'
 import { CASE_CITATIONS, FACTS_CHECKED, LINKS } from '../lib/legal'
 
 function Section({
@@ -290,14 +292,28 @@ export function AboutPage() {
               to be yours. You read, edit, sign and submit.
             </p>
           </Card>
-          <Card title="Minimal data, kept in the browser" float="float-2">
+          <Card title="Minimal data, no account" float="float-2">
             <p className="m-0">
-              There is no account and no analytics. Searches run against public datasets; what
-              you type is never stored, profiled or sent anywhere that identifies you. The
-              records this tool ships carry no owner names.
+              There is no account and no analytics, and the records this tool ships carry no
+              owner names. Exactly what leaves your browser, and when, is set out below.
             </p>
           </Card>
         </div>
+      </Section>
+
+      <Section
+        id="data"
+        title="What leaves your browser"
+        lede="Two modes, with different answers. Each statement below is enforced by the code, not promised by it."
+        float="float-2"
+      >
+        <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[0.97rem]" data-testid="privacy-facts">
+          {PRIVACY_FACTS.map((fact) => (
+            <li key={fact} className="max-w-[72ch] rounded-xl border border-lines bg-paper px-4 py-3">
+              {fact}
+            </li>
+          ))}
+        </ul>
       </Section>
 
       <Section

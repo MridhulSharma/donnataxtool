@@ -59,16 +59,16 @@ function harness(script: readonly ScriptItem[], afterAnswer: readonly ScriptItem
 
 async function mount(transport: AgentTransport) {
   render(<AssistPage transport={transport} />)
+  fireEvent.click(await screen.findByRole('button', { name: /i agree/i }, { timeout: 10_000 }))
   return screen.findByRole('button', { name: /start the check/i }, { timeout: 10_000 })
 }
 
-function fillAndStart(parcelId: string, { message = '', year = true } = {}) {
+function fillAndStart(parcelId: string, { year = true } = {}) {
   fireEvent.change(screen.getByLabelText(/parcel id/i), { target: { value: parcelId } })
   if (year) {
     const select = screen.getByLabelText(/fiscal year on your tax bill/i) as HTMLSelectElement
     fireEvent.change(select, { target: { value: select.options[1].value } })
   }
-  if (message) fireEvent.change(screen.getByLabelText(/anything donna should know/i), { target: { value: message } })
   fireEvent.click(screen.getByRole('button', { name: /start the check/i }))
 }
 
@@ -130,20 +130,27 @@ describe('assisted-mode intake', () => {
     expect(within(log()).getByText(/you answered/i).parentElement?.textContent).toContain('1 Sample St Unit 2')
   })
 
-  it('refuses a 2,001-character message before any transport call', async () => {
+  it('renders no free-text composer, and points at the questions instead', async () => {
     const h = harness(fullStream())
     await mount(h.transport)
-    fillAndStart('0109990000', { message: 'a'.repeat(2001) })
-
-    expect(h.transport.start).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert').textContent).toMatch(/longer than 2,000 characters/)
+    expect(document.querySelector('textarea')).toBeNull()
+    expect(screen.queryByLabelText(/anything donna should know/i)).toBeNull()
+    expect(screen.queryByText(/characters used|do not type names/i)).toBeNull()
+    expect(screen.getByText(/there is no message box/i).textContent).toMatch(/asks a question/i)
   })
 
-  it('accepts exactly 2,000 characters', async () => {
+  it('every start-investigation request carries message: null, the retry included', async () => {
     const h = harness(fullStream())
     await mount(h.transport)
-    fillAndStart('0109990000', { message: 'a'.repeat(2000) })
-    expect(h.transport.start).toHaveBeenCalledTimes(1)
+    fillAndStart('0109990000')
+    h.runAll()
+    fireEvent.click(screen.getByRole('button', { name: /clear this session/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /i agree/i }))
+    fillAndStart('0109990001')
+
+    const starts = h.requests.filter((r) => r.type === 'start-investigation')
+    expect(starts).toHaveLength(2)
+    for (const r of starts) expect(r).toHaveProperty('message', null)
   })
 
   it('keeps a leading-zero parcel id unchanged in the request', async () => {
