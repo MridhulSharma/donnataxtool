@@ -59,7 +59,7 @@ function syntheticMarket(count: number, options: { monthlyGrowth?: number } = {}
     saleDate.setUTCMonth(saleDate.getUTCMonth() - monthsBefore)
     // $500 a square foot at the valuation date, discounted back in time.
     const price = Math.round(area * 500 * Math.exp(-growth * monthsBefore))
-    const pid = `C${i}`
+    const pid = String(i + 100).padStart(10, '0')
     pool.push(property({ pid, la: area, tv: Math.round(price * 0.95) }))
     sales.set(pid, [sale(saleDate.toISOString().slice(0, 10), price)])
   }
@@ -68,9 +68,9 @@ function syntheticMarket(count: number, options: { monthlyGrowth?: number } = {}
 
 describe('screening transfers', () => {
   it('leaves out anything that is not an open-market sale', () => {
-    const pool = [property({ pid: 'A' })]
+    const pool = [property({ pid: '0000000001' })]
     const sales = new Map<string, Sale[]>([
-      ['A', [sale('2024-06-01', 1, false), sale('2024-03-01', 700_000)]],
+      ['0000000001', [sale('2024-06-01', 1, false), sale('2024-03-01', 700_000)]],
     ])
     const observations = buildObservations(pool, sales, '2025-01-01', 'R1')
     expect(observations).toHaveLength(1)
@@ -78,19 +78,19 @@ describe('screening transfers', () => {
   })
 
   it('leaves out sales after the valuation date', () => {
-    const pool = [property({ pid: 'A' })]
-    const sales = new Map<string, Sale[]>([['A', [sale('2025-06-01', 900_000)]]])
+    const pool = [property({ pid: '0000000001' })]
+    const sales = new Map<string, Sale[]>([['0000000001', [sale('2025-06-01', 900_000)]]])
     expect(buildObservations(pool, sales, '2025-01-01', 'R1')).toHaveLength(0)
   })
 
   it('keeps the comparison inside one property class', () => {
-    const pool = [property({ pid: 'A', lu: 'R1' }), property({ pid: 'B', lu: 'CD' })]
+    const pool = [property({ pid: '0000000001', lu: 'R1' }), property({ pid: '0000000002', lu: 'CD' })]
     const sales = new Map<string, Sale[]>([
-      ['A', [sale('2024-06-01', 700_000)]],
-      ['B', [sale('2024-06-01', 400_000)]],
+      ['0000000001', [sale('2024-06-01', 700_000)]],
+      ['0000000002', [sale('2024-06-01', 400_000)]],
     ])
     const observations = buildObservations(pool, sales, '2025-01-01', 'R1')
-    expect(observations.map((o) => o.property.pid)).toEqual(['A'])
+    expect(observations.map((o) => o.property.pid)).toEqual(['0000000001'])
   })
 })
 
@@ -116,7 +116,7 @@ describe('the valuation', () => {
   it('recovers a value it can be checked against', () => {
     const { pool, sales, valuationDate } = syntheticMarket(80)
     // 1,500 sq ft at $500 is $750,000 at the valuation date.
-    const subject = property({ pid: 'SUBJ', la: 1500, tv: 750_000 })
+    const subject = property({ pid: '0000000000', la: 1500, tv: 750_000 })
     const result = valueBySales({
       subject,
       pool,
@@ -133,7 +133,7 @@ describe('the valuation', () => {
 
   it('flags an assessment only when it clears the top of the range', () => {
     const { pool, sales, valuationDate } = syntheticMarket(80)
-    const subject = property({ pid: 'SUBJ', la: 1500, tv: 1_400_000 })
+    const subject = property({ pid: '0000000000', la: 1500, tv: 1_400_000 })
     const result = valueBySales({
       subject,
       pool,
@@ -149,10 +149,10 @@ describe('the valuation', () => {
   })
 
   it('reports a shortfall rather than a verdict on thin evidence', () => {
-    const pool = [property({ pid: 'A' }), property({ pid: 'B' })]
-    const sales = new Map<string, Sale[]>([['A', [sale('2024-06-01', 700_000)]]])
+    const pool = [property({ pid: '0000000001' }), property({ pid: '0000000002' })]
+    const sales = new Map<string, Sale[]>([['0000000001', [sale('2024-06-01', 700_000)]]])
     const result = valueBySales({
-      subject: property({ pid: 'SUBJ' }),
+      subject: property({ pid: '0000000000' }),
       pool,
       salesByPid: sales,
       valuationDate: '2025-01-01',
@@ -166,13 +166,13 @@ describe('the valuation', () => {
   it('counts one parcel once, however often it changed hands', () => {
     const { pool, sales, valuationDate } = syntheticMarket(40)
     // Give one parcel three sales; it must still be a single comparable.
-    sales.set('C1', [
+    sales.set('0000000101', [
       sale('2024-11-01', 700_000),
       sale('2024-05-01', 680_000),
       sale('2023-11-01', 650_000),
     ])
     const result = valueBySales({
-      subject: property({ pid: 'SUBJ', la: 1260 }),
+      subject: property({ pid: '0000000000', la: 1260 }),
       pool,
       salesByPid: sales,
       valuationDate,
@@ -186,7 +186,7 @@ describe('the valuation', () => {
   it('shows its working on every comparable', () => {
     const { pool, sales, valuationDate } = syntheticMarket(80)
     const result = valueBySales({
-      subject: property({ pid: 'SUBJ', la: 1500, tv: 900_000 }),
+      subject: property({ pid: '0000000000', la: 1500, tv: 900_000 }),
       pool,
       salesByPid: sales,
       valuationDate,

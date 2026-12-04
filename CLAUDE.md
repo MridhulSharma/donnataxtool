@@ -24,10 +24,16 @@ The facts that most often get stated wrongly, and the correct version:
 - **The remedy** is an **abatement**, applied for on **State Tax Form 128**, filed with
   the **local Board of Assessors** (not a court, not the state).
 - **The filing deadline** is the **due date of the first actual tax bill**, in Boston
-  typically **February 1**, rolling to the next business day when it falls on a weekend.
-  Boston has used a **5:00 pm cut-off** at City Hall on that day. Missing it forfeits
-  appeal rights for the year, and there is no cure. All of this is **Boston time**:
-  never render it in the reader's own zone.
+  ordinarily **February 1** (G.L. c. 59, ss. 57C, 59). If the actual bill is mailed
+  after December 31 it is **May 1 or 30 days after mailing, whichever is later**. A due
+  date on a Saturday, Sunday or legal holiday — Suffolk County's Evacuation Day and
+  Bunker Hill Day included — rolls to the next day City Hall is open (s. 57C;
+  `src/lib/holidays.ts`). Without the bill, a date is the **presumed ordinary deadline**
+  and must say so; a passed presumed deadline is not proof the year is closed.
+  **5:00 pm** is the **in-person** cut-off (the Assessing office closes); an application
+  mailed by US Mail with a **USPS postmark** dated on or before the deadline is on time
+  (Form 128). Missing the deadline forfeits appeal rights for the year, and there is no
+  cure. All of this is **Boston time**: never render it in the reader's own zone.
 - **Two grounds matter, and they are not equally winnable.**
   1. **Overvaluation** — the assessed value exceeds fair cash value as of **January 1**
      before the fiscal year. *This is the ground the tool leads with.* It is argued with
@@ -42,9 +48,12 @@ The facts that most often get stated wrongly, and the correct version:
 - **The dates after filing run from the FILING DATE, not from February 1.** The assessors
   have **3 months from the day the application was filed** to act; if they do not, it is
   **"deemed denied"** on that date. The owner then has **3 months from the denial**,
-  actual or deemed, to petition the **Appellate Tax Board**. Both limits are
-  **jurisdictional**. Never compute them from the deadline when a filing date is known,
-  and never show them as fixed dates before one is.
+  actual or deemed, to petition the **Appellate Tax Board** — counted from the **date of
+  the decision** on the notice, never the day it arrived (s. 65), and moved past a
+  Sunday or legal holiday (G.L. c. 4, s. 9; not a plain Saturday). A decision dated after
+  the deemed denial does not restart the clock. Both limits are **jurisdictional**.
+  Never compute them from the deadline when a filing date is known, never show them as
+  fixed dates before one is, and never count from a receipt date (`docs/A03_DEADLINES.md`).
 - **The ATB entry fee is set by assessed value**: $10 up to $20,000; $50 to $100,000;
   $100 to $999,999; $0.10 per $1,000 above $1,000,000, capped at $5,000. The widely
   repeated **"$65 small claims" figure is wrong** — that is what a *municipality* pays to

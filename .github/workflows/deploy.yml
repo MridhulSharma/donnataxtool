@@ -8,11 +8,11 @@ permissions:
   contents: read
   pages: write
   id-token: write
-concurrency:
-  group: pages
-  cancel-in-progress: true
 jobs:
   build:
+    concurrency:
+      group: pages-build-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +28,9 @@ jobs:
         with:
           path: dist
   deploy:
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
     # Only the default branch is published; a pull request is built and
     # tested but never deployed.
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

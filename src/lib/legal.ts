@@ -118,22 +118,121 @@ export const CASE_CITATIONS = [
  * ------------------------------------------------------------------ */
 
 /**
- * The abatement application is due on the due date of the first actual tax
- * bill. In Boston that is typically February 1, rolling to the next business
- * day when it falls on a weekend or holiday. Missing it forfeits appeal rights
- * for the year, and there is no cure.
+ * When the filing-deadline facts below were last checked against their
+ * sources. Kept apart from FACTS_CHECKED because only these were re-verified
+ * on this date (A-03); the fees and grounds above were not.
+ */
+export const DEADLINE_FACTS_CHECKED = '2026-12-04'
+
+/**
+ * THE FILING DEADLINE (docs/A03_DEADLINES.md).
  *
- * Boston's FY2025 notice set a 5:00 pm cut-off at City Hall on the deadline
- * day, so the tool states a 5:00 pm Eastern cut-off and tells the reader to
- * confirm the time printed on their own bill.
- * https://cityofboston.gov/Assessing/search
+ * G.L. c. 59, s. 59: the application is due "on or before the last day for
+ * payment, without incurring interest in accordance with the provisions of
+ * section fifty-seven or section fifty-seven C, of the first installment of
+ * the actual tax bill issued upon the establishment of the tax rate for the
+ * fiscal year to which the tax relates". Form 128: "THESE DEADLINES CANNOT BE
+ * EXTENDED OR WAIVED BY THE ASSESSORS FOR ANY REASON."
+ *
+ * Boston collects quarterly under G.L. c. 59, s. 57C (its Assessing Calendar
+ * lists quarterly preliminary and actual bills). In a quarterly community:
+ *   - the actual bill is due in two installments, February 1 and May 1;
+ *   - "In the event that actual tax bills are not mailed by December 31, then
+ *     the full balance ... shall be due and payable on May 1, or 30 days after
+ *     the date of mailing, whichever is later";
+ *   - a payment due date that "occurs on a Saturday, Sunday or legal holiday,
+ *     or on a day on which a municipal office is closed ... for a
+ *     weather-related or public safety emergency" may be met "on the next day
+ *     on which a municipal office is open, without penalty or interest".
+ * Because s. 59 ties the abatement deadline to that interest-free payment day,
+ * the same roll applies to it. Legal holidays: holidays.ts, which counts
+ * Suffolk County's Evacuation Day and Bunker Hill Day, legal holidays "with
+ * respect to Suffolk county" (c. 4, s. 7 cl. 18) whose open-office proviso
+ * does not remove that status. Emergency closures cannot be known in advance
+ * and are never assumed.
+ */
+export const DEADLINE_SOURCES = {
+  abatementDeadline: 'https://malegislature.gov/Laws/GeneralLaws/PartI/TitleIX/Chapter59/Section59',
+  quarterlyDueDates: 'https://malegislature.gov/Laws/GeneralLaws/PartI/TitleIX/Chapter59/Section57C',
+  legalHolidays: 'https://malegislature.gov/Laws/GeneralLaws/PartI/TitleI/Chapter4/Section7',
+  sundayOrHoliday: 'https://malegislature.gov/Laws/GeneralLaws/PartI/TitleI/Chapter4/Section9',
+  assessorsNotice: 'https://malegislature.gov/Laws/GeneralLaws/PartI/TitleIX/Chapter59/Section63',
+  deemedDenial: 'https://malegislature.gov/Laws/GeneralLaws/PartI/TitleIX/Chapter59/Section64',
+  atbAppeal: 'https://malegislature.gov/Laws/GeneralLaws/PartI/TitleIX/Chapter59/Section65',
+  /** 831 CMR 1.00: 1.11 (postmark rule) and 1.36 (computation of time, for periods the Rules set). */
+  atbRules: 'https://www.mass.gov/doc/831-cmr-1-appellate-tax-board-rules-of-practice-and-procedure/download',
+  bostonAbatement: 'https://www.boston.gov/departments/assessing/how-file-real-estate-tax-abatement',
+  bostonCalendar: 'https://www.boston.gov/departments/assessing/assessing-calendar',
+  form128: 'public/forms/form128.pdf (State Tax Form 128, instructions)',
+} as const
+
+/** Quarterly community: the first installment of the actual bill is due February 1 (s. 57C). */
+export const ACTUAL_BILL_FIRST_INSTALLMENT = { month: 2, day: 1 } as const
+
+/** Actual bills mailed after December 31 of the preceding calendar year are "late" (s. 57C). */
+export const ACTUAL_BILL_MAIL_BY = { month: 12, day: 31 } as const
+
+/** A late actual bill is due May 1, or this many days after mailing, whichever is later (s. 57C). */
+export const LATE_BILL_DUE = { month: 5, day: 1 } as const
+export const LATE_BILL_DAYS_AFTER_MAILING = 30
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const md = (d: { month: number; day: number }) => `${MONTHS[d.month - 1]} ${d.day}`
+
+/** The late-bill rule, in the reader's words, built from the constants above. */
+export const LATE_BILL_EXPLANATION =
+  `${md(ACTUAL_BILL_FIRST_INSTALLMENT)} assumes your actual (third-quarter) tax bill was mailed by ${md(ACTUAL_BILL_MAIL_BY)}. ` +
+  `If it was mailed later, your deadline is later: ${md(LATE_BILL_DUE)} or ${LATE_BILL_DAYS_AFTER_MAILING} days after the bill was mailed, whichever is later. ` +
+  'The due date printed on that bill governs.'
+
+/**
+ * The assumption behind every deadline Donna states without the owner's bill
+ * (deadline.ts basis `presumed-february-1`). Shown wherever such a date is.
+ */
+export const PRESUMED_DEADLINE_NOTE =
+  `This is the ordinary deadline. It presumes the actual (third-quarter) tax bill was mailed by ${md(ACTUAL_BILL_MAIL_BY)}; the due date printed on that bill governs.`
+
+/** What a passed ordinary deadline does and does not establish. */
+export const PASSED_PRESUMED_NOTE =
+  `That presumes the actual tax bill was mailed by ${md(ACTUAL_BILL_MAIL_BY)}. If it was mailed later, the due date printed on it may still be ahead: a navigator can check whether that year is open.`
+
+/** How a mailed application counts as on time (Form 128), in the reader's words. */
+export const POSTMARK_RULE =
+  'An application mailed by US Mail, first class postage prepaid, to the assessors is on time if the US Postal Service postmark is dated on or before the deadline. A private courier’s date mark does not count: the application must reach the assessors by the deadline.'
+
+/**
+ * The hour Boston's Assessing Department closes on the deadline day, Boston
+ * time. Boston lists office hours of "Mondays through Fridays from 9 a.m. -
+ * 5 p.m."; the statute itself says only "on or before" the day. It therefore
+ * governs IN-PERSON filing only. Form 128: an application is timely if it is
+ * "(1) RECEIVED BY THE ASSESSORS ON OR BEFORE THE FILING DEADLINE OR (2) MAILED
+ * BY UNITED STATES MAIL, FIRST CLASS POSTAGE PREPAID, TO THE PROPER ADDRESS OF
+ * THE ASSESSORS ON OR BEFORE THE FILING DEADLINE AS SHOWN BY A POSTMARK MADE BY
+ * THE UNITED STATES POSTAL SERVICE." A private courier's date mark is not that
+ * postmark.
+ * https://www.boston.gov/departments/assessing/how-file-real-estate-tax-abatement
  */
 export const FILING_CUTOFF_HOUR_ET = 17
 
 /** The assessors have three months from filing to act. G.L. c. 59, s. 64. */
 export const ASSESSORS_MONTHS = 3
 
-/** Three months from denial, actual or deemed, to petition the ATB. s. 64-65. */
+/**
+ * Three months to petition the ATB, counted from "the date of the assessors'
+ * decision" or from the day the application "is deemed to be denied"
+ * (s. 65). It runs from the DECISION date, which s. 63 requires the notice
+ * to state, not from the day the notice arrived; counting from arrival can
+ * show a later date than the true one. Form 128 says the same: "within 3
+ * months of the date the assessors acted on your application, or the date
+ * your application was deemed denied".
+ *
+ * The last day moves when it falls on a Sunday or legal holiday: the period is
+ * set by statute, so G.L. c. 4, s. 9 applies ("falls on Sunday or a legal
+ * holiday ... the next succeeding business day"). 831 CMR 1.36, which also
+ * rolls Saturdays, governs only periods "prescribed or allowed by these
+ * Rules", so a plain Saturday is not rolled (holidays.ts `atbRollReason`).
+ * A petition mailed by US Mail is filed on its postmark date (831 CMR 1.11).
+ */
 export const ATB_MONTHS = 3
 
 /**
