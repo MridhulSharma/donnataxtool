@@ -6,12 +6,13 @@
  * throws ProviderConfigurationError before a provider exists, so no paid call
  * can run on a guessed model, price or budget.
  */
+import { createHash } from 'node:crypto'
 import { CRITIC_VERSION } from '../verification/semantic'
 import { PRICING_TABLES, maximumCost, validRates, type ModelRates } from './pricing'
 
 /** The critic's version tag for C-03: names this provider and its model. */
 export function criticVersionTag(model: string): string {
-  return `a06-${model}`
+  return model.includes('/') ? `a06-or-${createHash('sha256').update(model).digest('hex').slice(0, 12)}` : `a06-${model}`
 }
 /** C-03's rule for the combined `criticVersion`. */
 const C03_VERSION_TAG = /^[a-z0-9][a-z0-9.+-]{0,39}$/
@@ -29,7 +30,10 @@ export class ProviderConfigurationError extends Error {
 export const EFFORTS = ['low', 'medium', 'high'] as const
 export type Effort = (typeof EFFORTS)[number]
 
+export type ProviderName = 'anthropic' | 'openrouter'
+
 export interface ProviderConfig {
+  readonly provider: ProviderName
   readonly generationModel: string
   readonly criticModel: string
   readonly pricingVersion: string
@@ -51,6 +55,8 @@ export interface BudgetConfig {
 
 export const ENV = Object.freeze({
   apiKey: 'ANTHROPIC_API_KEY',
+  openRouterKey: 'OPENROUTER_API_KEY',
+  provider: 'DONNA_AGENT_PROVIDER',
   generationModel: 'DONNA_AGENT_GENERATION_MODEL',
   criticModel: 'DONNA_AGENT_CRITIC_MODEL',
   pricingVersion: 'DONNA_AGENT_PRICING_VERSION',
@@ -91,16 +97,19 @@ function refuseBrowserSecrets(env: Env): void {
 
 export function loadProviderConfig(env: Env): ProviderConfig {
   refuseBrowserSecrets(env)
+  const provider = env[ENV.provider] ?? 'anthropic'
+  if (provider !== 'anthropic' && provider !== 'openrouter') throw new ProviderConfigurationError(ENV.provider)
   const generationModel = required(env, ENV.generationModel)
   const criticModel = required(env, ENV.criticModel)
-  if (!MODEL_ID.test(generationModel)) throw new ProviderConfigurationError(ENV.generationModel)
-  if (!MODEL_ID.test(criticModel) || !C03_VERSION_TAG.test(`${CRITIC_VERSION}+${criticVersionTag(criticModel)}`)) {
+  const modelPattern = provider === 'openrouter' ? /^anthropic\/claude-(?:sonnet|opus)-5\.5$/ : MODEL_ID
+  if (!modelPattern.test(generationModel)) throw new ProviderConfigurationError(ENV.generationModel)
+  if (!modelPattern.test(criticModel) || !C03_VERSION_TAG.test(`${CRITIC_VERSION}+${criticVersionTag(criticModel)}`)) {
     throw new ProviderConfigurationError(ENV.criticModel)
   }
 
   const pricingVersion = required(env, ENV.pricingVersion)
   const table = Object.hasOwn(PRICING_TABLES, pricingVersion) ? PRICING_TABLES[pricingVersion] : undefined
-  if (!table) throw new ProviderConfigurationError(ENV.pricingVersion)
+  if (!table || !table.version.startsWith(provider + '-')) throw new ProviderConfigurationError(ENV.pricingVersion)
   const generationRates = Object.hasOwn(table.models, generationModel) ? table.models[generationModel] : undefined
   const criticRates = Object.hasOwn(table.models, criticModel) ? table.models[criticModel] : undefined
   if (!validRates(generationRates)) throw new ProviderConfigurationError(ENV.generationModel)
@@ -122,6 +131,7 @@ export function loadProviderConfig(env: Env): ProviderConfig {
   }
 
   return Object.freeze({
+    provider,
     generationModel,
     criticModel,
     pricingVersion: table.version,
@@ -143,7 +153,7 @@ export function budgetFromConfig(config: ProviderConfig): BudgetConfig {
 }
 
 /** The API key, read only by the production transport. Never logged, never part of ProviderConfig. */
-export function loadApiKey(env: Env): string {
+export function loadApiKey(env: Env, provider: ProviderName = 'anthropic'): string {
   refuseBrowserSecrets(env)
-  return required(env, ENV.apiKey)
+  return required(env, provider === 'openrouter' ? ENV.openRouterKey : ENV.apiKey)
 }

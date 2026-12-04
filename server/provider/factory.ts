@@ -56,6 +56,8 @@ export class ProviderFailure extends Error {
 const failure = (code: FailureCode): ModelOutcome => Object.freeze({ kind: 'failure', code })
 
 export interface ProviderFactoryOptions {
+  /** Trusted application task, never homeowner text. Included before input reservation. */
+  generationInstructions?: string
   config: ProviderConfig
   transport: MessagesTransport
 }
@@ -169,7 +171,7 @@ export function createProviderFactory(options: ProviderFactoryOptions): Provider
 
       let built: ReturnType<typeof buildGeneration>
       try {
-        built = buildGeneration(request, mem.transcript)
+        built = buildGeneration(options.generationInstructions ? { ...request, instructions: `${request.instructions}\n${options.generationInstructions}` } : request, mem.transcript)
       } catch {
         return failure('unavailable')
       }
