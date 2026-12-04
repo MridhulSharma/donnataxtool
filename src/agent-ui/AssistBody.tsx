@@ -2,7 +2,7 @@
  * The interactive part of #/assist, loaded only when that route is opened so
  * the manual tool's first paint never carries the contracts or this code.
  */
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { btnSecondary } from '../components/ui'
 import { nextFilingDeadline, useToday } from '../lib/deadline'
 import { ConsentPanel } from './components/ConsentPanel'
@@ -53,6 +53,18 @@ export default function AssistBody({ transport }: { transport?: AgentTransport }
   const ended = endedQuietly(state)
   const error = state.transportError
 
+  // Answering a question removes the panel the homeowner was in, and focus would fall to the
+  // page itself. Put it on the progress heading, where the next step appears. Only focus that
+  // was lost is moved: a result never takes focus, it is announced by the status line.
+  const progressHeading = useRef<HTMLHeadingElement>(null)
+  const asking = pending !== null
+  const wasAsking = useRef(asking)
+  useEffect(() => {
+    const lost = document.activeElement === null || document.activeElement === document.body
+    if (wasAsking.current && !asking && lost) progressHeading.current?.focus()
+    wasAsking.current = asking
+  }, [asking])
+
   return (
     <div className="flex flex-col gap-6">
       {isSynthetic(state.investigation) ? <SampleDataBanner /> : null}
@@ -73,7 +85,7 @@ export default function AssistBody({ transport }: { transport?: AgentTransport }
       {pending ? <QuestionPanel pending={pending} fiscalYears={fiscalYears} onAnswer={answer} /> : null}
 
       <section aria-labelledby="assist-progress-h" className="rounded-card border border-lines bg-surface p-5 shadow-card sm:p-6">
-        <h2 id="assist-progress-h" className="m-0 text-[1.3rem]">
+        <h2 id="assist-progress-h" ref={progressHeading} tabIndex={-1} className="m-0 text-[1.3rem]">
           What Donna has done
         </h2>
         <p role="status" className="m-0 mt-2 font-semibold" data-testid="assist-status">
