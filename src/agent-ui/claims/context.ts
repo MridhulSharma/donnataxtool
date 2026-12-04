@@ -12,6 +12,8 @@ export interface DossierContext {
   asOf: CalendarDay | null
   /** Facts from the homeowner's actual bill, when known. Empty means none. */
   bill: ActualBillFacts
+  /** Every claim in the same published result, so a claim can check what it is measured against. */
+  claims: readonly Claim[]
   /** Published evidence by id, with the number it is shown under. */
   evidence: ReadonlyMap<string, { item: Evidence; number: number }>
   /** Moves focus to the evidence item with this number. */
@@ -35,6 +37,22 @@ export function citedOfType<T extends Evidence['type']>(
   for (const id of claim.evidenceIds) {
     const found = ctx.evidence.get(id)?.item
     if (found && found.type === type) return found as Extract<Evidence, { type: T }>
+  }
+  return null
+}
+
+/**
+ * The estimated range a position or difference is measured against: an
+ * estimated-value-range claim for the same parcel and fiscal year in the same
+ * result. Without one, the comparison is withheld (fail closed), never stated
+ * against a range the homeowner cannot see.
+ */
+export function rangeFor(
+  claim: ClaimOf<'assessment-position' | 'difference-above-range'>,
+  ctx: DossierContext,
+): ClaimOf<'estimated-value-range'> | null {
+  for (const c of ctx.claims) {
+    if (c.type === 'estimated-value-range' && c.parcelId === claim.parcelId && c.fiscalYear === claim.fiscalYear) return c
   }
   return null
 }

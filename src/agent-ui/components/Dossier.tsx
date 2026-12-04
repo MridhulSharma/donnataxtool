@@ -33,6 +33,7 @@ export function Dossier({
     return {
       asOf: asOf ? parseISO(asOf) : null,
       bill: {},
+      claims: result.claims,
       evidence,
       onCite: (n) => document.getElementById(evidenceAnchor(n))?.focus(),
       onRetry,

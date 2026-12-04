@@ -77,7 +77,23 @@ export function ComparableCount({ claim }: ClaimProps<'comparable-count'>) {
   )
 }
 
-/** The only renderer that may call an assessment high, and only for `above-range`. */
+/**
+ * Shown in place of a position or difference whose range is not in the
+ * result: says the comparison could not be shown and gives no verdict.
+ */
+export function ComparisonWithheld({ fiscalYear }: { fiscalYear: number }) {
+  return (
+    <p className="m-0">
+      <strong>{fiscalYearLabel(fiscalYear)} assessment:</strong> The comparison could not be shown, because the estimated
+      range it is measured against is not part of this result. No verdict is given on the assessment.
+    </p>
+  )
+}
+
+/**
+ * The only renderer that may call an assessment high, and only for `above-range`.
+ * ClaimView shows ComparisonWithheld instead when the result has no range (rangeFor).
+ */
 export function AssessmentPosition({ claim }: ClaimProps<'assessment-position'>) {
   return (
     <p className="m-0">

@@ -73,10 +73,17 @@ function parseEvidence(raw: unknown): Evidence {
   return parsed.value
 }
 
-function ctxWith(evidence: readonly Evidence[] = [], bill: ActualBillFacts = {}, asOf = '2026-12-02', onRetry?: () => void): DossierContext {
+function ctxWith(
+  evidence: readonly Evidence[] = [],
+  bill: ActualBillFacts = {},
+  asOf = '2026-12-02',
+  onRetry?: () => void,
+  claims: readonly Claim[] = [],
+): DossierContext {
   return {
     asOf: day(asOf),
     bill,
+    claims,
     evidence: new Map(evidence.map((item, i) => [item.evidenceId, { item, number: i + 1 }])),
     onCite: () => undefined,
     onRetry,
@@ -215,7 +222,7 @@ describe('figures and dates', () => {
         analysis: 'sales',
         position,
       })
-      return renderClaim(claim).textContent ?? ''
+      return renderClaim(claim, ctxWith([], {}, '2026-12-02', undefined, [rangeClaim('0109990000', 2026)])).textContent ?? ''
     }
     expect(row('above-range')).toMatch(/above the top of the range/)
     expect(row('within-range')).toMatch(/not shown as high/)
@@ -227,6 +234,71 @@ describe('figures and dates', () => {
 /* ------------------------------------------------------------------ *
  * Fixture results
  * ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ *
+ * Position needs its range: no verdict without the range it is measured against
+ * ------------------------------------------------------------------ */
+
+const rangeClaim = (parcelId: string, fiscalYear: number) =>
+  parseClaim({
+    claimId: 'clm_test_range',
+    evidenceIds: ['ev_test_range'],
+    type: 'estimated-value-range',
+    parcelId,
+    fiscalYear,
+    valuationDate: `${fiscalYear - 1}-01-01`,
+    low: { unit: 'USD', amount: 900000 },
+    high: { unit: 'USD', amount: 1000000 },
+    comparableCount: 6,
+    confidence: 'moderate',
+    label: 'estimate',
+  })
+
+const VERDICT = /\bhigh(er)?\b|\babove\b/i
+
+describe('assessment position without its range', () => {
+  it('f14 with its estimated-value-range removed: no high or above verdict anywhere, explanations included', () => {
+    const result = structuredClone(published('f14-verified-result-event'))
+    result.claims = result.claims.filter((c) => c.type !== 'estimated-value-range')
+    expect(result.claims.some((c) => c.type === 'assessment-position' && c.position === 'above-range')).toBe(true)
+    const root = renderDossier(result)
+    expect(root.textContent).not.toMatch(VERDICT)
+    const row = root.querySelector('[data-claim-type="assessment-position"]')!
+    expect(row.getAttribute('data-verdict')).toBe('withheld')
+    expect(row.textContent).toMatch(/comparison could not be shown/)
+  })
+
+  it('a range for another fiscal year or parcel does not license the verdict', () => {
+    const position = parseClaim({
+      claimId: 'clm_test_position',
+      evidenceIds: ['ev_test_position'],
+      type: 'assessment-position',
+      parcelId: '0109990000',
+      fiscalYear: 2026,
+      analysis: 'sales',
+      position: 'above-range',
+    })
+    for (const other of [rangeClaim('0109990000', 2025), rangeClaim('0109990001', 2026)]) {
+      cleanup()
+      const text = renderClaim(position, ctxWith([], {}, '2026-12-02', undefined, [position, other])).textContent
+      expect(text).not.toMatch(VERDICT)
+    }
+  })
+
+  it('a difference above the range is withheld the same way', () => {
+    const difference = parseClaim({
+      claimId: 'clm_test_difference',
+      evidenceIds: ['ev_test_difference'],
+      type: 'difference-above-range',
+      parcelId: '0109990000',
+      fiscalYear: 2026,
+      value: { unit: 'USD', amount: 150000 },
+    })
+    const text = renderClaim(difference, ctxWith([], {}, '2026-12-02', undefined, [difference])).textContent ?? ''
+    expect(text).not.toMatch(VERDICT)
+    expect(text).not.toMatch(ALL_MONEY)
+  })
+})
 
 describe('fixture results', () => {
   it('f09b: states both floor areas, each attributed, and reports the withheld statement', () => {
