@@ -12,6 +12,7 @@ import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: ['runtime/**'], // the actual-runtime smoke has its own config: playwright.runtime.config.ts
   fullyParallel: false,
   workers: 1,
   timeout: 60_000,
