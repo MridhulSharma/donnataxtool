@@ -36,3 +36,7 @@ dist-ssr
 # An interrupted `npm run data` publication and its owner record; recovered by the next run.
 src/data/.publish/
 src/data/.publish-owner.json*
+
+# Playwright (C-07): raw run output. The recorded summary is e2e/RESULTS.md.
+/test-results/
+/playwright-report/
