@@ -30,6 +30,11 @@ import {
 beforeAll(() => {
   window.scrollTo = () => undefined
 })
+// Load the lazily imported page body once, up front: under a full parallel run the
+// first lazy() import can outlast findByRole's default wait.
+beforeAll(async () => {
+  await import('../AssistBody')
+}, 30_000)
 afterEach(cleanup)
 
 /** Every id prefix the contracts issue (shared/contracts/primitives.ts, prefixedId). */
@@ -66,7 +71,7 @@ function harness(script: readonly ScriptItem[]) {
 
 async function startCheck(transport: AgentTransport, parcelId: string) {
   render(<AssistPage transport={transport} />)
-  await screen.findByRole('button', { name: /start the check/i })
+  await screen.findByRole('button', { name: /start the check/i }, { timeout: 10_000 })
   fireEvent.change(screen.getByLabelText(/parcel id/i), { target: { value: parcelId } })
   const select = screen.getByLabelText(/fiscal year on your tax bill/i) as HTMLSelectElement
   fireEvent.change(select, { target: { value: select.options[1].value } })

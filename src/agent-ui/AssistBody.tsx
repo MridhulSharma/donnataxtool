@@ -6,6 +6,7 @@ import { useCallback, useMemo, useRef } from 'react'
 import { btnSecondary } from '../components/ui'
 import { nextFilingDeadline, useToday } from '../lib/deadline'
 import { IntakeForm } from './components/IntakeForm'
+import { Dossier } from './components/Dossier'
 import { Progress } from './components/Progress'
 import { QuestionPanel } from './components/QuestionPanel'
 import { Transcript } from './components/Transcript'
@@ -78,6 +79,10 @@ export default function AssistBody({ transport }: { transport?: AgentTransport }
           </div>
         ) : null}
       </section>
+
+      {state.investigation.result ? (
+        <Dossier result={state.investigation.result} asOf={state.investigation.session?.asOf ?? null} onRetry={retry} />
+      ) : null}
     </div>
   )
 }
@@ -107,7 +112,7 @@ function statusSentence(state: IntakeState): string {
         : `Finished with gaps: ${statements(withheld)} could not be confirmed and are not shown.`
     }
     case 'complete':
-      return `Finished: ${statements(inv.result?.claims.length ?? 0)} checked and confirmed. This version lists the steps; it does not yet show the statements themselves.`
+      return `Finished: ${statements(inv.result?.claims.length ?? 0)} checked and confirmed. They are shown under What Donna found.`
     case 'failed':
       return 'Stopped: the check could not finish. The message below says why.'
     case 'cancelled':
