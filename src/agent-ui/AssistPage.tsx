@@ -4,25 +4,21 @@
  * loaded lazily, so neither it nor the contracts it needs reach the manual
  * tool's first paint.
  *
- * Assisted mode needs a backend. A static build has none, so unless one is
- * configured (VITE_AGENT_API_URL) or this is a dev server (which proxies to
- * the synthetic mock), the page says it is not available instead of offering
- * a form that cannot work.
+ * Assisted mode is behind a build flag, VITE_ASSIST_ENABLED, which is set
+ * only in .env.development. A production build leaves it unset, so the page
+ * says assisted mode is not available instead of offering a form that cannot
+ * work. The flag is read once, here, as a comparison Vite can fold at build
+ * time: with it off, the lazy import below is dead code and the body, the
+ * transport and every fetch in them are left out of the bundle.
  */
 import { Suspense, lazy } from 'react'
 import { Disclaimer } from '../components/Disclaimer'
 import { Note, btnPrimary, btnSecondary } from '../components/ui'
 import type { AgentTransport } from './transport'
 
-const AssistBody = lazy(() => import('./AssistBody'))
-
-function backendConfigured(): boolean {
-  const url: unknown = import.meta.env.VITE_AGENT_API_URL
-  return import.meta.env.DEV || (typeof url === 'string' && url !== '')
-}
+const AssistBody = import.meta.env.VITE_ASSIST_ENABLED === 'true' ? lazy(() => import('./AssistBody')) : null
 
 export function AssistPage({ transport }: { transport?: AgentTransport }) {
-  const available = transport !== undefined || backendConfigured()
   return (
     <div className="flex flex-col gap-7">
       <div className="float float-1">
@@ -34,7 +30,7 @@ export function AssistPage({ transport }: { transport?: AgentTransport }) {
         </p>
       </div>
 
-      {available ? (
+      {AssistBody ? (
         <Suspense fallback={<p role="status" className="m-0">Loading assisted mode…</p>}>
           <AssistBody transport={transport} />
         </Suspense>

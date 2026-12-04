@@ -6,6 +6,7 @@
  * forgets everything and cancels a live session; and assisted mode never
  * touches browser storage.
  */
+import './support/enableAssist'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AssistPage } from '../AssistPage'

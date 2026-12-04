@@ -158,6 +158,14 @@ export class EventGate {
     this.#finish()
   }
 
+  /**
+   * The backend ended the session without a stream (HTTP 204). No error is
+   * reported, even if a question was waiting: nothing more can arrive.
+   */
+  end(): void {
+    this.#finish()
+  }
+
   /** Ends the session at the homeowner's request. No error is reported. */
   cancel(): void {
     this.#finish()

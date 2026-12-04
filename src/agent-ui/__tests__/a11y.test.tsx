@@ -6,6 +6,7 @@
  *  - D-07-2: the skip link's #main was read by the hash router as a route, so on
  *    #/assist, #/about and #/review it opened the step-by-step tool instead.
  */
+import './support/enableAssist'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
