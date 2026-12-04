@@ -8,16 +8,9 @@
 import { expect, test } from '@playwright/test'
 import { axeViolations, collectErrors, openAssist, startCheck, status, useScenario } from './support'
 
-/**
- * Known accessibility defect, reported to B-03 (Mridhul): the transcript is an <ol role="log">, and the role replaces
- * the list semantics, so its <li> items are list items outside a list (axe "listitem", serious). Every other
- * violation fails the test; when the defect is fixed, the expectation below fails too, so the allowance is removed.
- */
-const KNOWN_VIOLATIONS = ['listitem']
-async function expectOnlyKnownViolations(page: Parameters<typeof axeViolations>[0], knownPresent: boolean) {
-  const violations = await axeViolations(page)
-  expect(violations.filter((v) => !KNOWN_VIOLATIONS.includes(v.id))).toEqual([])
-  expect(violations.some((v) => v.id === 'listitem'), 'known defect D-07-1 still present (remove the allowance once fixed)').toBe(knownPresent)
+/** WCAG 2.1 AA: no axe violations at all. (D-07-1, the transcript list semantics, is fixed in B-03.) */
+async function expectNoViolations(page: Parameters<typeof axeViolations>[0]) {
+  expect(await axeViolations(page)).toEqual([])
 }
 
 test.describe('intake', () => {
@@ -101,12 +94,13 @@ test.describe('nothing unverified is shown', () => {
     await expect(body).not.toContainText('$65')
   })
 
-  test('a complete check does not show statements this version cannot yet render with their approvals', async ({ page }) => {
+  test('a complete check shows only the statements the verifier confirmed, under What Donna found', async ({ page }) => {
     await useScenario(page, 'above-range')
     await openAssist(page)
     await startCheck(page)
-    await expect(status(page)).toContainText('it does not yet show the statements themselves')
-    await expect(page.locator('body')).not.toContainText('150,000') // f14/f16 difference above range
+    await expect(status(page)).toHaveText(/^Finished: \d+ statements checked and confirmed\. They are shown under What Donna found\.$/)
+    const found = page.getByRole('region', { name: 'What Donna found' })
+    await expect(found.getByRole('list', { name: 'Checked statements' }).getByRole('listitem').first()).toBeVisible()
   })
 })
 
@@ -133,7 +127,7 @@ test.describe('conversation: a clarification', () => {
     await openAssist(page)
     await startCheck(page)
     await expect(page.getByRole('heading', { name: 'Donna needs an answer from you' })).toBeVisible()
-    await expectOnlyKnownViolations(page, true)
+    await expectNoViolations(page)
   })
 })
 
@@ -230,7 +224,6 @@ test.describe('navigation and structure', () => {
    * is then removed.
    */
   test('activating the skip link keeps you on Assisted mode', async ({ page }) => {
-    test.fail(true, 'known defect D-07-2: the skip link navigates to the step-by-step tool')
     await openAssist(page)
     await page.getByRole('link', { name: 'Skip to content' }).focus()
     // Wait until the app has reacted (a hashchange plus two frames to render), or 1 s if nothing happens. Without
@@ -254,13 +247,13 @@ test.describe('navigation and structure', () => {
     expect(await axeViolations(page)).toEqual([]) // idle: no transcript yet, so no known defect either
     await startCheck(page)
     await expect(status(page)).toContainText('Finished:')
-    await expectOnlyKnownViolations(page, true)
+    await expectNoViolations(page)
   })
 })
 
 test.describe('waiting for features that do not exist yet', () => {
   test.fixme('B-06: the same flows against the live backend (A-06/A-07) instead of the mock', () => {})
-  test.fixme('dossier: the evidence packet once it is rendered (not built yet)', () => {})
+  test.fixme('dossier: each statement\'s wording, citations and evidence panel in the browser (unit-tested only)', () => {})
   test.fixme('consent: the consent step before personal details are sent (not built yet)', () => {})
   test.fixme('clear session: removing the case from the browser (not built yet in assisted mode)', () => {})
 })

@@ -122,11 +122,12 @@ test.describe('privacy and clearing a case', () => {
     await page.getByLabel('The date you filed').fill('2027-01-20')
     const track = page.getByRole('region', { name: 'Track your case' })
     await expect(track).toContainText('Saved in this browser only')
-    expect(await stored()).toEqual({ local: ['donna.case.v1'], session: 0 })
+    expect(await stored()).toEqual({ local: ['donna.case.v2'], session: 0 })
     // Clearing the case: the stored record goes, and the form is empty again.
     await track.getByRole('button', { name: 'Forget this case' }).click()
     await expect(track).not.toContainText('Saved in this browser only')
-    expect(JSON.parse((await page.evaluate(() => localStorage.getItem('donna.case.v1'))) ?? '[]')).toEqual([])
+    // Version 2 keeps an empty store after forgetting, so a legacy v1 record cannot come back (A-03).
+    expect(JSON.parse((await page.evaluate(() => localStorage.getItem('donna.case.v2'))) ?? 'null')).toEqual({ version: 2, cases: [] })
     await expect(page.getByLabel('The date you filed')).toHaveValue('')
     expect(external).toEqual([]) // the city's search is only called when the user searches
   })
@@ -156,12 +157,12 @@ test.describe('failures', () => {
    * page says searching still works. Expected failure until fixed.
    */
   test('after the local records failed, a search still finishes', async ({ page }) => {
-    test.fail(true, 'known defect D-07-3: search never finishes when the local records failed to load')
     await ckanDown(page)
     await recordsUnavailable(page)
     await openTool(page)
     await page.getByRole('searchbox', { name: 'Street address' }).fill('Pratt')
-    await expect(searchStatus(page)).toContainText(/No matching records found|records? found/, { timeout: 15_000 })
+    await expect(searchStatus(page)).toContainText(/the search stopped|No matching records found|records? found/, { timeout: 15_000 })
+    await expect(searchStatus(page)).not.toContainText('Still searching')
   })
 
   test('a malformed record file does not crash the page', async ({ page }) => {
@@ -194,8 +195,7 @@ test.describe('layout and accessibility', () => {
       await expect(page.getByRole('region', { name: 'What the city has on record' })).toContainText('Westford')
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
       const violations = await axeViolations(page)
-      expect(violations.filter((v) => v.id !== 'definition-list')).toEqual([])
-      expect(violations.some((v) => v.id === 'definition-list'), 'known defect D-07-4 still present').toBe(true)
+      expect(violations).toEqual([])
       await page.screenshot({ path: testInfo.outputPath(`manual-${width}.png`), fullPage: true })
     })
   }

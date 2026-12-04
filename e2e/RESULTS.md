@@ -5,20 +5,21 @@ here is an integrated result. Integrated runs come with B-06.
 
 | | |
 | --- | --- |
-| Base | `ui/agent-intake` at `44b9863` (B-01 + B-02 + B-03), plus this branch's tests |
+| Base | `main` at `2c7df3a` (B-01 #22, the B-02/B-03/B-04 assisted-mode layer #32, fixes #25), plus this branch's tests |
 | Date | 4 December 2026 |
-| Browser | Google Chrome (Playwright channel `chrome`), headless, 1280×720 unless stated, reduced motion |
+| Browser | Playwright 1.65.2 bundled Chromium, headless, 1280×720 unless stated, reduced motion |
 | Time zones | `TZ=UTC` and `TZ=America/New_York`: identical results |
-| Command | `PW_CHANNEL=chrome npm run test:e2e` |
+| Command | `npm run test:e2e` |
 
 ## Totals
 
 | Expected | Unexpected | Flaky | Skipped (pending) | Duration |
 | --- | --- | --- | --- | --- |
-| 35 | 0 | 0 | 4 | about 2.4 min |
+| 35 | 0 | 0 | 4 | about 1.7 min |
 
-"Expected" counts 33 passing tests and 2 expected failures, which pin known defects D-07-2 and D-07-3. Two axe checks
-also allow one known violation each (D-07-1, D-07-4) and fail on anything else. See `README.md` for the defects.
+All 35 are ordinary passing tests: no expected failures and no axe allowances. The four defects this suite found
+(D-07-1 to D-07-4) are fixed on `main`, and their tests now assert the fixed behaviour (see `README.md`). The 4 skipped
+tests are `test.fixme` placeholders for what is not covered yet; none of them is counted as a pass.
 
 ## By area
 
@@ -26,16 +27,16 @@ also allow one known violation each (D-07-1, D-07-4) and fail on anything else. 
 | --- | --- | --- | --- |
 | assist | Intake | 2 | pass |
 | assist | A complete check | 2 | pass |
-| assist | Nothing unverified is shown | 2 | pass |
-| assist | Clarification | 2 | pass (axe: D-07-1 allowed) |
+| assist | Nothing unverified is shown | 2 | pass (withheld values never shown; a complete check lists only confirmed statements) |
+| assist | Clarification | 2 | pass (axe: no violations) |
 | assist | Cancellation | 1 | pass |
 | assist | Error recovery | 8 | pass (the silent-backend test waits out the 30 s inactivity timeout) |
-| assist | Navigation and structure | 5 | 4 pass, 1 expected failure (D-07-2); axe: D-07-1 allowed |
-| assist | Waiting for features | 4 | pending: B-06 live backend, dossier, consent, assisted clear session |
+| assist | Navigation and structure | 5 | pass (skip link stays on Assisted mode; axe: no violations) |
+| assist | Waiting for features | 4 | skipped (`fixme`): B-06 live backend, dossier detail in the browser, consent, assisted clear session |
 | manual | Keyboard path | 3 | pass |
 | manual | Calendar export | 2 | pass |
 | manual | Privacy and clearing a case | 1 | pass |
-| manual | Failures | 3 | 2 pass, 1 expected failure (D-07-3) |
-| manual | Layout and accessibility (375 / 768 / 1024 / 1440 px) | 4 | pass (axe: D-07-4 allowed) |
+| manual | Failures | 3 | pass (a search ends with a plain message when the local records fail) |
+| manual | Layout and accessibility (375 / 768 / 1024 / 1440 px) | 4 | pass (axe: no violations) |
 
-Unit suite on the same tree (`npx vitest run`, as a non-root user): 41 files, 1504 passed, 2 skipped, 2 todo.
+Frontend unit tests on the same tree (`npx vitest run src/agent-ui src/__tests__`): 12 files, 135 passed.
