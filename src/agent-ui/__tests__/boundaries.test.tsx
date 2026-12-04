@@ -4,7 +4,7 @@
  * The lines assisted mode must not cross: manual mode never instantiates it,
  * and nothing in it renders HTML from a string.
  */
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 const spies = vi.hoisted(() => ({ useInvestigation: vi.fn(), httpTransport: vi.fn(), body: vi.fn() }))
@@ -69,6 +69,7 @@ describe('manual mode', () => {
     const { default: App } = await import('../../App')
     window.location.hash = '#/assist'
     render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /i agree/i }, { timeout: 10_000 }))
     await screen.findByRole('button', { name: /start the check/i }, { timeout: 10_000 })
     expect(spies.body).toHaveBeenCalled()
     expect(spies.useInvestigation).toHaveBeenCalled()

@@ -28,9 +28,9 @@ export function AssistPage({ transport }: { transport?: AgentTransport }) {
       <div className="float float-1">
         <h1 className="m-0 text-[2rem] sm:text-[2.6rem]">Assisted mode</h1>
         <p className="m-0 mt-3 max-w-[60ch] text-[1.05rem] text-muted">
-          Give Donna your parcel ID and it looks through the public records step by step, asking you
-          when it needs something. You make every decision. The step-by-step tool covers the same
-          ground and never depends on this page.
+          A demonstration on made-up sample records: give Donna a parcel ID and it looks through the
+          records step by step, asking you when it needs something. You make every decision. The
+          step-by-step tool covers the same ground with real records and never depends on this page.
         </p>
       </div>
 

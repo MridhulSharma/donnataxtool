@@ -49,8 +49,15 @@ export async function openAssist(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'Assisted mode' })).toBeVisible()
 }
 
-/** Fill the intake form with a synthetic parcel and FY2026, and start the check. */
+/** Explicitly grant this page's in-memory consent; navigation alone never grants it. */
+export async function grantConsent(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'I agree: send my details for this check' }).click()
+  await expect(page.getByRole('heading', { name: 'Start a check', exact: true })).toBeVisible()
+}
+
+/** Grant consent, fill a synthetic parcel and FY2026, and start this page's first check. */
 export async function startCheck(page: Page, parcelId = '2209990000', year = '2026'): Promise<void> {
+  await grantConsent(page)
   await page.getByLabel('Parcel ID').fill(parcelId)
   await page.getByLabel('Fiscal year on your tax bill').selectOption(year)
   await page.getByRole('button', { name: 'Start the check' }).click()
