@@ -24,6 +24,11 @@ import {
 beforeAll(() => {
   window.scrollTo = () => undefined
 })
+// Load the lazily imported page body once, up front: under a full parallel run the
+// first lazy() import can outlast findByRole's default wait.
+beforeAll(async () => {
+  await import('../AssistBody')
+}, 30_000)
 afterEach(cleanup)
 
 function harness(script: readonly ScriptItem[], afterAnswer: readonly ScriptItem[] = []) {
@@ -54,7 +59,7 @@ function harness(script: readonly ScriptItem[], afterAnswer: readonly ScriptItem
 
 async function mount(transport: AgentTransport) {
   render(<AssistPage transport={transport} />)
-  return screen.findByRole('button', { name: /start the check/i })
+  return screen.findByRole('button', { name: /start the check/i }, { timeout: 10_000 })
 }
 
 function fillAndStart(parcelId: string, { message = '', year = true } = {}) {
