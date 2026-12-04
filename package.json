@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:agent": "node scripts/dev-agent-mock.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "data": "node scripts/extract.mjs",
