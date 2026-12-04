@@ -5,7 +5,7 @@
  * Untrusted text (permit descriptions and the like) is rendered as a React
  * text child, which can only ever be text. Nothing here sets HTML.
  */
-import type { Evidence } from '../../../shared/contracts'
+import type { AnalysisMode, Evidence } from '../../../shared/contracts'
 import { fiscalYearLabel, prettyDate, titleCase } from '../../lib/format'
 import type { TranscriptEntry } from '../useInvestigation'
 import {
@@ -15,10 +15,28 @@ import {
   PROVENANCE_WORDS,
   QUESTION_WORDS,
   TOOL_WORDS,
+  MODE_WORDS,
   evidenceSentence,
-  startedSentence,
+  startedWords,
   statements,
 } from '../words'
+
+/** The fiscal year and the mode, named in words, never by colour. */
+function Started({ fy, mode, asOf }: { fy: number; mode: AnalysisMode; asOf: string }) {
+  const [first, ...rest] = startedWords(fy, mode, asOf)
+  return (
+    <>
+      <p className="m-0">
+        <strong>{MODE_WORDS[mode]}.</strong> {first}
+      </p>
+      {rest.map((line) => (
+        <p key={line} className="m-0 mt-2">
+          {line}
+        </p>
+      ))}
+    </>
+  )
+}
 
 export function Transcript({ entries }: { entries: readonly TranscriptEntry[] }) {
   return (
@@ -37,7 +55,7 @@ function Entry({ entry, entries }: { entry: TranscriptEntry; entries: readonly T
   const e = entry.event
   switch (e.type) {
     case 'investigation-started':
-      return <p className="m-0">{startedSentence(e.requestedFiscalYear, e.analysisMode === 'historical')}</p>
+      return <Started fy={e.requestedFiscalYear} mode={e.analysisMode} asOf={e.asOf} />
     case 'tool-started':
       return <p className="m-0">{TOOL_WORDS[e.tool]}…</p>
     case 'tool-completed':
