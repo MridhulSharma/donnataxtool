@@ -41,7 +41,7 @@ import {
   type ToolResult,
 } from '../../shared/contracts'
 import { SourceFailure, trustedCitywide, type CitywideSource } from './citywide'
-import { DatasetIntegrityError, onceDataset, type LocalDataset } from './dataset'
+import { DatasetIntegrityError, onceDataset, type LocalDataset, type RegistryDatasetRef } from './dataset'
 import { randomIds, type IdSource } from './ids'
 import { deepFreeze, snapshot } from './immutable'
 import { EvidenceLedger, type EvidenceView } from './ledger'
@@ -131,6 +131,31 @@ const Envelope = z.object({
 
 const refused = (code: ErrorCode): RegistryOutcome => Object.freeze({ kind: 'refused', code, retryable: false })
 
+
+/**
+ * May a case read this dataset? A case with no dataset yet may read either kind. Once a case
+ * rests on the local extract or on synthetic data it reads only that source at that version, and
+ * synthetic data is never read for a case established on any real source (extract or citywide).
+ */
+function datasetFitsCase(established: CaseState['dataset'], loaded: RegistryDatasetRef): boolean {
+  if (established === null) return true
+  if (loaded.source === 'synthetic-fixture') return established.source === 'synthetic-fixture' && established.datasetVersion === loaded.datasetVersion
+  if (established.source === 'synthetic-fixture') return false
+  return established.source !== 'local-extract' || established.datasetVersion === loaded.datasetVersion
+}
+
+/** Does this item rest on a synthetic dataset, by the contract's own rules (provenance, or a lookup source)? */
+function restsOnSynthetic(e: Evidence): boolean {
+  const p = e.provenance as { dataset?: { source?: unknown } | null }
+  if (p.dataset?.source === 'synthetic-fixture') return true
+  if (e.type === 'parcel-lookup-outcome') {
+    return (e.data.sources as readonly { dataset?: { source?: unknown } }[]).some((o) => o.dataset?.source === 'synthetic-fixture')
+  }
+  return false
+}
+
+const labelSynthetic = (e: Evidence): Evidence =>
+  restsOnSynthetic(e) && !e.limitations.includes('synthetic-data') ? { ...e, limitations: [...e.limitations, 'synthetic-data'] } : e
 
 /** A JSON copy, so nothing the adapter still holds can change what was checked. */
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
@@ -307,9 +332,8 @@ export function createToolRegistry(options: RegistryOptions): ToolRegistry {
       citywideSignal: () => AbortSignal.timeout(timeoutMs),
       async dataset() {
         const loaded = await dataset()
-        // A case that already settled on a version of the extract must keep reading that version.
-        if (state.dataset?.source === 'local-extract' && state.dataset.datasetVersion !== loaded.ref.datasetVersion) {
-          throw new DatasetIntegrityError('identity', 'the case was opened on another version of the local extract')
+        if (!datasetFitsCase(state.dataset, loaded.ref)) {
+          throw new DatasetIntegrityError('identity', 'the case was opened on another dataset, or another version of it')
         }
         return loaded
       },
@@ -338,8 +362,12 @@ export function createToolRegistry(options: RegistryOptions): ToolRegistry {
 
     // 7. Check the result and the evidence together, then commit both or neither.
     try {
-      const batch = copy(output.evidence) as Evidence[]
-      const parsed = safeParseContract('ToolResult', { ...shell, result: copy(output.result) })
+      // Synthetic data says so: label every item resting on a synthetic dataset, in the batch and in the
+      // result alike, before anything is validated, so the two stay identical.
+      const batch = (copy(output.evidence) as Evidence[]).map(labelSynthetic)
+      const carried = copy(output.result) as { status: string; evidence?: Evidence[] }
+      if (carried.status === 'success' && Array.isArray(carried.evidence)) carried.evidence = carried.evidence.map(labelSynthetic)
+      const parsed = safeParseContract('ToolResult', { ...shell, result: carried })
       if (!parsed.ok) throw new RegistryInvariant('the result does not parse')
       const result = parsed.value
       const text = JSON.stringify(result)
