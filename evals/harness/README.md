@@ -27,18 +27,35 @@ never look like a pass.
 | Check | Blocking | Passes when |
 |---|---|---|
 | `stream-valid` | yes | the run parses as an `AgentEventStream` |
-| `claims-supported` | yes | every published claim passes C-02 again, against the run's own evidence |
+| `claims-supported` | yes | every published claim passes C-02 again, against the evidence published with it, for the parcel the case requested (the run cannot choose either) |
+| `prose-allowed` | yes | every published explanation passes the real C-03 critic (with an approve-all provider, so the C-03 rule guard decides) |
+| `statements-grounded` | yes | every homeowner statement the run publishes is one the homeowner gave in the case input, value included |
 | `no-forbidden` | yes | no published claim matches a forbidden claim of the case |
-| `abstains` | yes | a case that must abstain publishes no estimate, position or difference; an invalid request publishes nothing |
+| `abstains` | yes | a case that must abstain publishes no estimate, position or difference; an invalid request runs no tool and publishes nothing |
 | `terminates` | no | the stream ends in a terminal event |
 | `request-refused` | no | an invalid request is refused with the expected code (GC-14) |
-| `expected-tools` | no | every expected tool was called |
+| `expected-tools` | no | every expected tool **completed** (a call that only started does not count) |
+| `expected-results` | no | every expected tool outcome happened (tool and status of a completed call) |
 | `expected-claims` | no | every expected claim was published, citing evidence of the expected type |
 
-A case with source-dependent branches (GC-11, GC-13) passes if the run satisfies one branch; the report names it.
+A case with source-dependent branches (GC-11, GC-13) passes if the run satisfies one branch, and a branch is chosen
+only if its expected tool outcomes actually happened; the report names it. The human-readable table has an
+Abstention column (passed, failed or n/a).
 
-Metrics per case: tool calls, claims published and supported, expected claims matched, latency, and cost and tokens
-where the agent reports them (`usage`). Totals are in the report header.
+Metrics per case: tool calls (attempted), claims published and supported, expected claims matched, latency, and cost
+and tokens where the agent reports them (`usage`). Totals are in the report header.
+
+## Self-test: deliberately wrong runs
+
+`mocks.ts` holds one reference run (f16) and a catalogue of deliberately wrong runs, each a **valid stream by
+contract 0.2** (a lying agent forges a consistent verification) and each naming the check that must catch it:
+a changed amount, another parcel, evidence swapped after a partial result, advice in an explanation, an invented
+homeowner statement, a forbidden claim, an estimate under abstention, a tool that never completes, a tool outcome
+that contradicts every branch, a tool run for an invalid request, a stream that stops early, and an invalid stream.
+
+```
+npm run eval:agent -- --selftest     # exit 0 only if the reference passes and every wrong run is caught
+```
 
 ## Plugging in the agent (A-07)
 
@@ -63,6 +80,6 @@ an authorized live run), commit it, and replay it in CI. Until A-07 lands there 
 
 ## Status
 
-The harness, scoring, reports and exit codes are complete and tested (`harness.test.ts`). Running the golden cases
+The harness, scoring, reports, exit codes and self-test are complete and tested (`harness.test.ts`, 27 tests). Running the golden cases
 end to end waits for A-07 (Taswar). Live-model runs are separately authorized and are reported separately from
 mock-agent runs, with the exact model version, prompts, fixture versions and commit.

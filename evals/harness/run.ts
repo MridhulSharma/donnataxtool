@@ -7,6 +7,7 @@
  * --agent       a module whose default export is an AgentUnderTest (A-07 plugs in here); replaces --recordings
  * --out         where report.json and report.md are written (default evals/reports/agent-harness)
  * --commit      the candidate commit the run is for, recorded in the report
+ * --selftest    run the harness on its own reference and deliberately wrong runs instead (exit 0 if all caught)
  *
  * Exit code: 1 on any blocking (safety) failure, 2 if a case failed, errored or did not run, 0 if all passed.
  * Offline by default: no network, no keys. A live-model run is a separately authorized --agent module.
@@ -17,6 +18,7 @@ import { pathToFileURL } from 'node:url'
 import manifest from '../../src/data/manifest.json'
 import golden from '../golden/cases.v0.json'
 import { createReplayAgent, exitCodeFor, runHarness, toMarkdown, type AgentRun, type AgentUnderTest, type GoldenCase } from './harness'
+import { selfTest } from './mocks'
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`)
@@ -41,6 +43,15 @@ async function loadAgent(): Promise<AgentUnderTest> {
 }
 
 async function main(): Promise<void> {
+  if (process.argv.includes('--selftest')) {
+    // The harness on itself: the reference run must pass, and every deliberately wrong run must be caught.
+    const result = await selfTest()
+    console.log(`reference run: ${result.reference ? 'passes' : 'FAILS'}`)
+    for (const r of result.rows) console.log(`${r.caught && r.blockingAsExpected ? 'caught' : 'MISSED'}  ${r.catches.padEnd(20)} ${r.name}`)
+    console.log(result.ok ? 'Self-test passed.' : 'Self-test FAILED.')
+    process.exitCode = result.ok ? 0 : 1
+    return
+  }
   const agent = await loadAgent()
   const timeout = Number(arg('timeout') ?? 120_000)
   const report = await runHarness(golden.cases as unknown as GoldenCase[], agent, {

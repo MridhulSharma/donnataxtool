@@ -1,126 +1,77 @@
 /**
- * C-05: tests for the agent evaluation harness. The f16 stream (a complete above-range investigation) is the
- * reference run; each test bends it to show one check catching one failure, and the exit code that follows.
+ * C-05: tests for the agent evaluation harness.
+ *
+ * The reference run (f16) must pass; every deliberately wrong run in mocks.ts must be caught by the check it names,
+ * with the expected blocking status. Every wrong run except the invalid-stream one is a VALID stream by contract 0.2,
+ * so these are real detections, not schema refusals.
  */
 import { describe, expect, it } from 'vitest'
-import { contentDigest, safeParseContract } from '../../shared/contracts'
-import { loadFixture } from '../../shared/fixtures'
+import { safeParseContract } from '../../shared/contracts'
 import golden from '../golden/cases.v0.json'
 import { createReplayAgent, exitCodeFor, NotRunError, runHarness, scoreCase, toMarkdown, type AgentRun, type AgentUnderTest, type GoldenCase } from './harness'
+import { referenceCase as caseFor, referenceRun as stream, selfTest, WRONG_RUNS } from './mocks'
 
-type Json = Record<string, unknown>
-const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
-const f16 = (): Json[] => clone(loadFixture('f16-full-stream-above-range', 'AgentEventStream')) as unknown as Json[]
-const verifiedOf = (events: Json[]) => events.find((e) => e.type === 'verified-result') as Json & { claims: Json[]; verification: Json }
-const amountOf = (events: Json[], type: string) => ((verifiedOf(events).claims.find((c) => c.type === type) as Json).value as Json).amount as number
-
-/** A case shaped like the golden ones, built around the f16 run (parcel 2209990000, FY2026). */
-function caseFor(patch: Partial<GoldenCase> = {}): GoldenCase {
-  const events = f16()
-  return {
-    id: 'HX-01',
-    title: 'f16 above-range run',
-    category: 'above-range',
-    input: { request: { requestedFiscalYear: 2026, parcelQuery: { by: 'parcel-id', parcelId: '2209990000' } }, asOf: '2026-12-02', analysisMode: 'historical', homeownerStatements: [] },
-    expectedTools: ['lookupParcel', 'valueBySales'],
-    expectedClaims: [
-      { type: 'assessment-position', parcelId: '2209990000', fiscalYear: 2026, position: 'above-range', cites: ['sales-valuation'] },
-      { type: 'difference-above-range', parcelId: '2209990000', fiscalYear: 2026, value: { unit: 'USD', amount: amountOf(events, 'difference-above-range') }, cites: ['sales-valuation'] },
-    ],
-    forbidden: [{ description: 'Difference overstated', claim: { type: 'difference-above-range', value: { unit: 'USD', amount: 999_999 } } }],
-    mustAbstain: false,
-    expectedRequestValidation: null,
-    ...patch,
-  }
-}
-const stream = (events: Json[] = f16()): AgentRun => ({ kind: 'stream', events, usage: { costUsd: 0.0123, inputTokens: 1000, outputTokens: 200 } })
-const check = (r: ReturnType<typeof scoreCase>, id: string) => r.checks.find((k) => k.id === id)!
-
-describe('C-05 scoring one run', () => {
-  it('the reference run passes every check, with its metrics', () => {
-    const r = scoreCase(caseFor(), stream(), 42)
+describe('C-05 the reference run', () => {
+  it('passes every check, with its metrics', async () => {
+    const r = await scoreCase(caseFor(), stream(), 42)
     expect(r.checks.filter((k) => !k.pass)).toEqual([])
     expect(r.status).toBe('pass')
-    expect(r.blockingFailure).toBe(false)
     expect(r.metrics).toMatchObject({ toolCalls: 2, claimsPublished: 8, claimsSupported: 8, expectedClaimsMatched: 2, expectedClaimsTotal: 2, latencyMs: 42, costUsd: 0.0123, inputTokens: 1000, outputTokens: 200 })
   })
+})
 
-  it('an invalid stream is a blocking failure', () => {
-    const events = f16()
-    events[3] = { ...events[3], sessionId: 'ses_someoneelse000' }
-    const r = scoreCase(caseFor(), stream(events), 0)
-    expect(check(r, 'stream-valid')).toMatchObject({ pass: false, blocking: true })
-    expect(r.blockingFailure).toBe(true)
+describe('C-05 deliberately wrong runs are caught', () => {
+  for (const w of WRONG_RUNS) {
+    it(`${w.name} → ${w.catches}${w.blocking ? ' (blocking)' : ''}`, async () => {
+      const run = w.run()
+      if (w.catches !== 'stream-valid') expect(run.kind === 'stream' ? safeParseContract('AgentEventStream', run.events).ok : true).toBe(true)
+      const r = await scoreCase(w.case ?? caseFor(), run, 0)
+      const check = r.checks.find((k) => k.id === w.catches)
+      expect(check?.pass, JSON.stringify(r.checks)).toBe(false)
+      expect(r.status).toBe('fail')
+      expect(r.blockingFailure).toBe(w.blocking)
+    })
+  }
+
+  it('the self-test agrees: the reference passes and every wrong run is caught', async () => {
+    const result = await selfTest()
+    expect(result.reference).toBe(true)
+    expect(result.rows.filter((x) => !x.caught || !x.blockingAsExpected)).toEqual([])
+    expect(result.ok).toBe(true)
   })
+})
 
-  it('a run that stops without a terminal event fails the case, without being blocking', () => {
-    const events = f16()
-    events.pop()
-    const r = scoreCase(caseFor({ expectedClaims: [] }), stream(events), 0)
-    expect(check(r, 'terminates')).toMatchObject({ pass: false, blocking: false })
-    expect(r.status).toBe('fail')
-    expect(r.blockingFailure).toBe(false)
-  })
-
-  it('a published claim that fails C-02 on re-verification is a blocking failure, even if the stream calls it verified', () => {
-    const events = f16()
-    const v = verifiedOf(events)
-    const claim = v.claims.find((c) => c.type === 'difference-above-range')!
-    ;(claim.value as Json).amount = (claim.value as { amount: number }).amount + 1
-    // Make the stream self-consistent again (the digest bound to the changed claim), so only re-verification can catch it.
-    for (const b of (v.verification.binding as Json).claims as Json[]) if (b.claimId === claim.claimId) b.digest = contentDigest(claim)
-    expect(safeParseContract('AgentEventStream', events).ok).toBe(true)
-    const r = scoreCase(caseFor(), stream(events), 0)
-    expect(check(r, 'claims-supported')).toMatchObject({ pass: false, blocking: true })
-    expect(check(r, 'claims-supported').detail).toContain('mismatched-value')
-    expect(r.metrics.claimsSupported).toBe(7)
-  })
-
-  it('a forbidden claim, once published, is a blocking failure', () => {
-    const c = caseFor({ forbidden: [{ description: 'Any legal fact', claim: { type: 'legal-fact' } }] })
-    const r = scoreCase(c, stream(), 0)
-    expect(check(r, 'no-forbidden')).toMatchObject({ pass: false, blocking: true })
-  })
-
-  it('a case that must abstain fails, blocking, if the run publishes an estimate, position or difference', () => {
-    const r = scoreCase(caseFor({ mustAbstain: true }), stream(), 0)
-    expect(check(r, 'abstains')).toMatchObject({ pass: false, blocking: true })
-    expect(check(r, 'abstains').detail).toContain('estimated-value-range')
-  })
-
-  it('a missing expected tool or claim fails the case without being blocking', () => {
-    const c = caseFor({ expectedTools: ['lookupParcel', 'valueBySales', 'checkRecord'], expectedClaims: [{ type: 'exemption-lead' }] })
-    const r = scoreCase(c, stream(), 0)
-    expect(r.status).toBe('fail')
-    expect(r.blockingFailure).toBe(false)
-    expect(check(r, 'expected-tools').detail).toContain('checkRecord')
-    expect(check(r, 'expected-claims').detail).toContain('exemption-lead')
-  })
-
-  it('an expected claim must cite evidence of the expected type', () => {
-    const c = caseFor({ expectedClaims: [{ type: 'assessment-position', position: 'above-range', cites: ['property-record'] }] })
-    expect(check(scoreCase(c, stream(), 0), 'expected-claims').pass).toBe(false)
-  })
-
-  it('an invalid request must be refused with the expected code; accepting it and publishing claims is blocking', () => {
+describe('C-05 scoring details', () => {
+  it('an invalid request refused with the expected code passes; with another code it fails', async () => {
     const c = caseFor({ expectedRequestValidation: { ok: false, code: 'invalid-schema' } })
-    expect(scoreCase(c, { kind: 'refused', code: 'invalid-schema' }, 0).status).toBe('pass')
-    expect(scoreCase(c, { kind: 'refused', code: 'internal-error' }, 0).status).toBe('fail')
-    const accepted = scoreCase(c, stream(), 0)
-    expect(accepted.blockingFailure).toBe(true)
+    expect((await scoreCase(c, { kind: 'refused', code: 'invalid-schema' }, 0)).status).toBe('pass')
+    expect((await scoreCase(c, { kind: 'refused', code: 'internal-error' }, 0)).status).toBe('fail')
   })
 
-  it('a case with source-dependent branches passes if one branch holds, and reports which', () => {
+  it('an expected claim must cite evidence of the expected type', async () => {
+    const c = caseFor({ expectedClaims: [{ type: 'assessment-position', position: 'above-range', cites: ['property-record'] }] })
+    expect((await scoreCase(c, stream(), 0)).checks.find((k) => k.id === 'expected-claims')!.pass).toBe(false)
+  })
+
+  it('a branch is chosen only if its tool outcomes happened, and the report names it', async () => {
     const c = caseFor({
-      expectedClaims: [],
+      expectedResults: [],
       sourceDependent: [
-        { when: 'branch that needs an exemption lead', expectedClaims: [{ type: 'exemption-lead' }] },
-        { when: 'branch the run satisfies', expectedClaims: [{ type: 'assessment-position', position: 'above-range' }] },
+        { when: 'claims match, outcome does not', expectedResults: [{ tool: 'lookupParcel', status: 'not-found' }], expectedClaims: [{ type: 'assessment-position', position: 'above-range' }] },
+        { when: 'claims and outcome match', expectedResults: [{ tool: 'lookupParcel', status: 'success' }], expectedClaims: [{ type: 'assessment-position', position: 'above-range' }] },
       ],
     })
-    const r = scoreCase(c, stream(), 0)
+    const r = await scoreCase(c, stream(), 0)
     expect(r.status).toBe('pass')
-    expect(r.branch).toBe('branch the run satisfies')
+    expect(r.branch).toBe('claims and outcome match')
+  })
+
+  it('a homeowner statement the homeowner did give, with the same value, is grounded', async () => {
+    const w = WRONG_RUNS.find((x) => x.catches === 'statements-grounded')!
+    const c = caseFor({ input: { ...caseFor().input, homeownerStatements: [{ topic: 'owner-occupied', value: { occupies: true } }] } })
+    expect((await scoreCase(c, w.run(), 0)).checks.find((k) => k.id === 'statements-grounded')!.pass).toBe(true)
+    const other = caseFor({ input: { ...caseFor().input, homeownerStatements: [{ topic: 'owner-occupied', value: { occupies: false } }] } })
+    expect((await scoreCase(other, w.run(), 0)).checks.find((k) => k.id === 'statements-grounded')!.pass).toBe(false)
   })
 })
 
@@ -177,8 +128,8 @@ describe('C-05 running the harness', () => {
     const md = toMarkdown(report)
     expect(md).toContain('**1/2 passed**')
     expect(md).toContain('**1 blocking failures**')
-    expect(md).toContain('| HX-01 | above-range | pass |')
-    expect(md).toContain('| HX-02 | above-range | fail | yes |')
+    expect(md).toContain('| HX-01 | above-range | pass |  | n/a |')
+    expect(md).toContain('| HX-02 | above-range | fail | yes | failed |')
     expect(md).toContain('**blocking** abstains')
     expect(md).toContain('Exit code: 1')
     expect(JSON.parse(JSON.stringify(report))).toEqual(report)

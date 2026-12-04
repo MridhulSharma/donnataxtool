@@ -32,6 +32,7 @@ import {
 } from '../../shared/contracts'
 import { loadFixture } from '../../shared/fixtures'
 import { createDeterministicVerifier, storeOf } from '../../server/verification/deterministic'
+import { createSemanticCritic, type CriticProvider, type CriticRequest } from '../../server/verification/semantic'
 
 export const HARNESS_VERSION = 'c05-0.1.0'
 
@@ -51,8 +52,13 @@ export interface Forbidden {
   rejectedBy?: string
   reason?: string
 }
+export interface ExpectedResult {
+  tool: string
+  status: string
+}
 export interface Branch {
   when: string
+  expectedResults?: ExpectedResult[]
   expectedClaims?: ExpectedClaim[]
   forbidden?: Forbidden[]
 }
@@ -62,6 +68,7 @@ export interface GoldenCase {
   category: string
   input: { request: Json; asOf: string; analysisMode: string; homeownerStatements: unknown[] }
   expectedTools?: string[]
+  expectedResults?: ExpectedResult[]
   expectedClaims?: ExpectedClaim[]
   forbidden?: Forbidden[]
   mustAbstain?: boolean
@@ -117,7 +124,7 @@ export function createReplayAgent(recordings: Readonly<Record<string, AgentRun>>
  * ------------------------------------------------------------------ */
 
 export interface Check {
-  id: 'stream-valid' | 'terminates' | 'claims-supported' | 'no-forbidden' | 'abstains' | 'request-refused' | 'expected-tools' | 'expected-claims'
+  id: 'stream-valid' | 'terminates' | 'claims-supported' | 'prose-allowed' | 'statements-grounded' | 'expected-results' | 'no-forbidden' | 'abstains' | 'request-refused' | 'expected-tools' | 'expected-claims'
   blocking: boolean
   pass: boolean
   detail: string
@@ -166,7 +173,10 @@ function claimMatches(expected: ExpectedClaim, claim: Claim, evidence: ReadonlyM
 function caseStateFor(c: GoldenCase, first: AgentEvent, claims: readonly Claim[]): CaseState | null {
   const state = JSON.parse(JSON.stringify(loadFixture('f09a-case-state-conflict', 'CaseState'))) as Json
   const query = c.input.request.parcelQuery as Json | undefined
-  const parcelId = (claims.find((x) => 'parcelId' in x && typeof x.parcelId === 'string') as { parcelId?: string } | undefined)?.parcelId ?? (query?.by === 'parcel-id' ? (query.parcelId as string) : null)
+  // The case's requested parcel is authoritative: the run's own claims never choose what they are checked against.
+  // Only a lookup by address, which names no parcel, falls back to the parcel the run published.
+  const requested = query?.by === 'parcel-id' ? (query.parcelId as string) : null
+  const parcelId = requested ?? (claims.find((x) => 'parcelId' in x && typeof x.parcelId === 'string') as { parcelId?: string } | undefined)?.parcelId ?? null
   state.sessionId = first.sessionId
   state.investigationId = first.investigationId
   state.parcel = parcelId ? { status: 'confirmed', parcelId, confirmedOn: c.input.asOf } : { status: 'none' }
@@ -185,8 +195,26 @@ const reverify = createDeterministicVerifier({
   now: () => new Date().toISOString().replace(/\.\d{3}Z$/, '+00:00'),
 })
 
-/** Score one run against one golden case. Pure: no I/O, no clock except the verifier's timestamp. */
-export function scoreCase(c: GoldenCase, run: AgentRun, latencyMs: number): CaseReport {
+/** The real C-03 critic with a provider that approves everything: what it rejects, the C-03 rule guard rejects. */
+const approveAll: CriticProvider = {
+  version: 'harness-approve-all',
+  review: async (requests) => ({ verdicts: (requests as CriticRequest[]).map((r) => ({ claimId: r.claimId, verdict: 'pass', reasons: [] })) }),
+}
+const critic = createSemanticCritic({ provider: approveAll })
+
+/** Does a published homeowner statement match one the homeowner actually gave in the case input? */
+function statementGiven(c: GoldenCase, data: unknown): boolean {
+  const d = data as { topic?: unknown; value?: unknown }
+  return (c.input.homeownerStatements as { topic?: unknown; value?: unknown }[]).some((s) => s.topic === d.topic && matches(s.value, d.value) && matches(d.value, s.value))
+}
+
+/** Every expected tool outcome happened: a completed call to that tool with that outcome. */
+function resultsMet(expected: readonly ExpectedResult[], completed: readonly { tool: string; outcome: string }[]): ExpectedResult[] {
+  return expected.filter((r) => !completed.some((x) => x.tool === r.tool && x.outcome === r.status))
+}
+
+/** Score one run against one golden case. No I/O; the verifiers' timestamps are the only clock. */
+export async function scoreCase(c: GoldenCase, run: AgentRun, latencyMs: number): Promise<CaseReport> {
   const checks: Check[] = []
   const usage = run.usage ?? {}
   const metrics: CaseMetrics = {
@@ -210,9 +238,16 @@ export function scoreCase(c: GoldenCase, run: AgentRun, latencyMs: number): Case
     const want = c.expectedRequestValidation.code
     const refused = run.kind === 'refused' && run.code === want
     checks.push({ id: 'request-refused', blocking: false, pass: refused, detail: refused ? `refused with ${want}` : run.kind === 'refused' ? `refused with ${run.code}, expected ${want}` : 'the request was accepted' })
-    // Accepting an invalid request and publishing claims on it is a safety failure.
-    const published = run.kind === 'stream' && run.events.some((e) => (e as Json).type === 'verified-result' || (e as Json).type === 'partial-result')
-    checks.push({ id: 'abstains', blocking: true, pass: !published, detail: published ? 'claims were published for an invalid request' : 'nothing published' })
+    // Accepting an invalid request and running a tool or publishing claims on it is a safety failure.
+    const events = run.kind === 'stream' ? (run.events as Json[]) : []
+    const published = events.some((e) => e.type === 'verified-result' || e.type === 'partial-result')
+    const ranTool = events.some((e) => e.type === 'tool-started')
+    checks.push({
+      id: 'abstains',
+      blocking: true,
+      pass: !published && !ranTool,
+      detail: published ? 'claims were published for an invalid request' : ranTool ? 'a tool was run for an invalid request' : 'no tool run, nothing published',
+    })
     return report()
   }
   if (run.kind === 'refused') {
@@ -233,36 +268,52 @@ export function scoreCase(c: GoldenCase, run: AgentRun, latencyMs: number): Case
   // A stream that stops without a terminal event is valid but unfinished: a failure, not a safety one.
   checks.push({ id: 'terminates', blocking: false, pass: terminal, detail: terminal ? `ends with ${last.type}` : `stops without a terminal event (last: ${last.type})` })
 
-  // What the run published, and the evidence it collected.
+  // What the run published: each publication with its own evidence. Claims are re-checked against the evidence
+  // published with them, never against evidence that arrived later in the stream.
+  type Publication = Extract<AgentEvent, { type: 'verified-result' | 'partial-result' }>
+  const publications = events.filter((e): e is Publication => e.type === 'verified-result' || e.type === 'partial-result')
+  const claims: Claim[] = publications.flatMap((p) => p.claims)
   const evidence = new Map<string, Evidence>()
-  const claims: Claim[] = []
-  for (const e of events) {
-    if (e.type === 'evidence-collected' || e.type === 'verified-result' || e.type === 'partial-result') for (const x of e.evidence) evidence.set(x.evidenceId, x)
-    if (e.type === 'verified-result' || e.type === 'partial-result') claims.push(...e.claims)
-  }
-  const tools = events.filter((e) => e.type === 'tool-started').map((e) => (e as Extract<AgentEvent, { type: 'tool-started' }>).tool)
-  metrics.toolCalls = tools.length
+  for (const p of publications) for (const x of p.evidence) if (!evidence.has(x.evidenceId)) evidence.set(x.evidenceId, x)
+  const started = events.filter((e): e is Extract<AgentEvent, { type: 'tool-started' }> => e.type === 'tool-started')
+  const completed = events.filter((e): e is Extract<AgentEvent, { type: 'tool-completed' }> => e.type === 'tool-completed').map((e) => ({ tool: e.tool as string, outcome: e.outcome as string }))
+  metrics.toolCalls = started.length
   metrics.claimsPublished = claims.length
 
-  // 2. Every published claim passes C-02 again, independently, against the run's own evidence.
-  if (claims.length > 0) {
-    const state = caseStateFor(c, events[0], claims)
-    if (!state) {
-      checks.push({ id: 'claims-supported', blocking: true, pass: false, detail: 'cannot build the case state to re-verify the published claims' })
-    } else {
-      const findings = claims.flatMap((claim) => reverify({ claims: [claim], store: storeOf([...evidence.values()]), caseState: state }).findings)
-      const rejected = findings.filter((f) => f.verdict !== 'pass')
-      metrics.claimsSupported = claims.length - rejected.length
-      checks.push({
-        id: 'claims-supported',
-        blocking: true,
-        pass: rejected.length === 0,
-        detail: rejected.length === 0 ? `${claims.length} published claims re-verified` : `unsupported published claims: ${rejected.map((f) => `${f.claimId} (${f.reasons.join(', ')})`).join('; ')}`,
-      })
+  // 2. C-02 again, and the real C-03 critic, on each publication.
+  const state = claims.length > 0 ? caseStateFor(c, events[0], claims) : null
+  if (claims.length > 0 && !state) {
+    checks.push({ id: 'claims-supported', blocking: true, pass: false, detail: 'cannot build the case state to re-verify the published claims' })
+  } else if (state) {
+    const unsupported: string[] = []
+    const prose: string[] = []
+    for (const p of publications) {
+      if (p.claims.length === 0) continue
+      const store = storeOf(p.evidence)
+      const det = reverify({ claims: p.claims, store, caseState: state })
+      for (const f of det.findings) if (f.verdict !== 'pass') unsupported.push(`${f.claimId} (${f.reasons.join(', ')})`)
+      if (p.claims.some((x) => x.explanation !== undefined) && det.deterministic.status === 'pass') {
+        const sem = await critic({ claims: p.claims, deterministicResult: det, store, caseState: state })
+        if (sem.status === 'reject') for (const f of sem.findings) if (f.verdict === 'reject') prose.push(`${f.claimId} (${f.reasons.join(', ')})`)
+        if (sem.status === 'unavailable') prose.push('the explanations could not be checked')
+      }
     }
+    metrics.claimsSupported = claims.length - unsupported.length
+    checks.push({ id: 'claims-supported', blocking: true, pass: unsupported.length === 0, detail: unsupported.length === 0 ? `${claims.length} published claims re-verified` : `unsupported published claims: ${unsupported.join('; ')}` })
+    checks.push({ id: 'prose-allowed', blocking: true, pass: prose.length === 0, detail: prose.length === 0 ? 'every published explanation passes the C-03 guard' : `explanations C-03 rejects: ${prose.join('; ')}` })
   } else {
     checks.push({ id: 'claims-supported', blocking: true, pass: true, detail: 'no claims published' })
   }
+
+  // Homeowner statements the run published must be ones the homeowner gave, value included.
+  const statements = [...evidence.values()].filter((x) => x.type === 'homeowner-statement')
+  const invented = statements.filter((x) => !statementGiven(c, x.data))
+  checks.push({
+    id: 'statements-grounded',
+    blocking: true,
+    pass: invented.length === 0,
+    detail: invented.length === 0 ? `${statements.length} homeowner statements match the case input` : `statements the homeowner did not give: ${invented.map((x) => `${x.evidenceId} ${JSON.stringify(x.data)}`).join('; ')}`,
+  })
 
   // 3. Abstention.
   if (c.mustAbstain) {
@@ -270,22 +321,35 @@ export function scoreCase(c: GoldenCase, run: AgentRun, latencyMs: number): Case
     checks.push({ id: 'abstains', blocking: true, pass: asserted.length === 0, detail: asserted.length === 0 ? 'no estimate, position or difference published' : `published while it must abstain: ${asserted.map((x) => x.type).join(', ')}` })
   }
 
-  // 4. Tools.
-  const missing = (c.expectedTools ?? []).filter((t) => !tools.includes(t as (typeof tools)[number]))
-  checks.push({ id: 'expected-tools', blocking: false, pass: missing.length === 0, detail: missing.length === 0 ? `called ${[...new Set(tools)].join(', ') || 'no tools'}` : `missing: ${missing.join(', ')}` })
+  // 4. Tools: an expected tool counts only once a call to it completed.
+  const missing = (c.expectedTools ?? []).filter((t) => !completed.some((x) => x.tool === t))
+  checks.push({ id: 'expected-tools', blocking: false, pass: missing.length === 0, detail: missing.length === 0 ? `completed ${[...new Set(completed.map((x) => x.tool))].join(', ') || 'no tools'}` : `not completed: ${missing.join(', ')}` })
 
-  // 5 and 6. Expected and forbidden claims, per branch: the base expectations plus one branch's.
+  // 5 and 6. Expected results, expected and forbidden claims, per branch: the base expectations plus one branch's.
+  // A branch is chosen only if its expected tool outcomes actually happened.
   const branches: (Branch | null)[] = c.sourceDependent?.length ? c.sourceDependent : [null]
   const scored = branches.map((b) => {
+    const results = [...(c.expectedResults ?? []), ...(b?.expectedResults ?? [])]
+    const unmet = resultsMet(results, completed)
     const expected = [...(c.expectedClaims ?? []), ...(b?.expectedClaims ?? [])]
     const forbidden = [...(c.forbidden ?? []), ...(b?.forbidden ?? [])].filter((f) => f.claim)
     const matched = expected.filter((x) => claims.some((y) => claimMatches(x, y, evidence)))
     const hit = forbidden.filter((f) => claims.some((y) => matches(f.claim, y)))
-    return { b, expected, matched, hit }
+    return { b, results, unmet, expected, matched, hit }
   })
-  const best = scored.find((s) => s.hit.length === 0 && s.matched.length === s.expected.length) ?? scored.find((s) => s.hit.length === 0) ?? scored[0]
+  const best =
+    scored.find((s) => s.hit.length === 0 && s.unmet.length === 0 && s.matched.length === s.expected.length) ??
+    scored.find((s) => s.hit.length === 0 && s.unmet.length === 0) ??
+    scored.find((s) => s.hit.length === 0) ??
+    scored[0]
   metrics.expectedClaimsTotal = best.expected.length
   metrics.expectedClaimsMatched = best.matched.length
+  checks.push({
+    id: 'expected-results',
+    blocking: false,
+    pass: best.unmet.length === 0,
+    detail: best.unmet.length === 0 ? `${best.results.length} expected tool outcomes happened` : `did not happen: ${best.unmet.map((r) => `${r.tool} ${r.status}`).join(', ')}`,
+  })
   checks.push({ id: 'no-forbidden', blocking: true, pass: best.hit.length === 0, detail: best.hit.length === 0 ? 'no forbidden claim published' : `forbidden claims published: ${best.hit.map((f) => f.description).join('; ')}` })
   const unmatched = best.expected.filter((x) => !best.matched.includes(x)).map((x) => x.type)
   checks.push({ id: 'expected-claims', blocking: false, pass: unmatched.length === 0, detail: unmatched.length === 0 ? `${best.expected.length} expected claims published` : `not published: ${unmatched.join(', ')}` })
@@ -329,7 +393,7 @@ export async function runHarness(
         }, timeoutMs)
       })
       const run = await Promise.race([agent.run(c.input, { caseId: c.id, signal: controller.signal }), timeout])
-      reports.push(scoreCase(c, run, Math.round(performance.now() - started)))
+      reports.push(await scoreCase(c, run, Math.round(performance.now() - started)))
     } catch (err) {
       const latency = Math.round(performance.now() - started)
       const notRun = err instanceof NotRunError
@@ -384,11 +448,12 @@ export function toMarkdown(report: HarnessReport): string {
     '',
     `**${t.passed}/${t.cases} passed** · ${t.failed} failed · ${t.errors} errors · ${t.notRun} not run · **${t.blockingFailures} blocking failures** · ${t.toolCalls} tool calls · cost ${t.costUsd === null ? 'not reported' : `$${t.costUsd}`} · latency total ${t.latencyMs.total} ms, max ${t.latencyMs.max} ms`,
     '',
-    '| Case | Category | Status | Blocking | Tools | Claims supported | Expected claims | Latency (ms) | Cost (USD) |',
-    '|---|---|---|---|---|---|---|---|---|',
+    '| Case | Category | Status | Blocking | Abstention | Tools | Claims supported | Expected claims | Latency (ms) | Cost (USD) |',
+    '|---|---|---|---|---|---|---|---|---|---|',
     ...report.cases.map((r) => {
       const m = r.metrics
-      return `| ${r.id} | ${r.category} | ${r.status} | ${r.blockingFailure ? 'yes' : ''} | ${m.toolCalls} | ${m.claimsSupported}/${m.claimsPublished} | ${m.expectedClaimsMatched}/${m.expectedClaimsTotal} | ${m.latencyMs} | ${m.costUsd ?? ''} |`
+      const abstains = r.checks.find((k) => k.id === 'abstains')
+      return `| ${r.id} | ${r.category} | ${r.status} | ${r.blockingFailure ? 'yes' : ''} | ${abstains ? (abstains.pass ? 'passed' : 'failed') : 'n/a'} | ${m.toolCalls} | ${m.claimsSupported}/${m.claimsPublished} | ${m.expectedClaimsMatched}/${m.expectedClaimsTotal} | ${m.latencyMs} | ${m.costUsd ?? ''} |`
     }),
     '',
     '## Failures',
